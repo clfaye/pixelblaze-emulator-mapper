@@ -1,0 +1,31 @@
+{
+  "name": "pixelblaze-mapper-ui",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "description": "The Pixelblaze Mapper UI: a Pixelblaze emulator laid out like the device's web page, plus Map from videos.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/",
+    "typecheck": "tsc --noEmit -p .",
+    "lint": "eslint .",
+    "format": "prettier --write \"src/**/*.{ts,html}\" \"tests/**/*.ts\" \"scripts/**/*.mjs\"",
+    "format:check": "prettier --check \"src/**/*.{ts,html}\" \"tests/**/*.ts\" \"scripts/**/*.mjs\"",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm test"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "@types/node": "^24.0.0",
+    "ace-builds": "1.45.2",
+    "esbuild": "^0.24.0",
+    "eslint": "^9.39.0",
+    "eslint-config-prettier": "^10.1.0",
+    "globals": "^16.0.0",
+    "prettier": "^3.6.0",
+    "typescript": "^5.6.3",
+    "typescript-eslint": "^8.40.0"
+  }
+}

@@ -1,0 +1,331 @@
+// Patterns tab, desktop app: the connected Pixelblaze's saved patterns next to the library, and
+// moving patterns between them. A library pattern remembers its copy on each device (by chip id),
+// so saving again updates that copy instead of adding another.
+
+import { type DevicePattern, api, message } from './bridge.ts'
+import { connection, deviceKey } from './connection.ts'
+import { $, el, menu } from './dom.ts'
+import { libraryExtras, libraryTags, previewExtras, renderPatternList } from './patternsTab.ts'
+import { type SavedPattern, save, state, uid } from './state.ts'
+import { queuePreview } from './thumbs.ts'
+
+let list: { id: string; name: string }[] = []
+const details = new Map<string, DevicePattern>() // program id -> full pattern (fetched lazily)
+const confirmDelete = new Set<string>()
+let loadedFor = '' // device address the list belongs to
+let busy = false
+
+function say(text: string, kind: '' | 'ok' | 'err' = ''): void {
+  const m = $('devPatternsMsg')
+  m.textContent = text
+  m.className = 'small ' + (kind || 'muted')
+}
+function libSay(text: string, kind: '' | 'ok' | 'err' = ''): void {
+  // Shown by the library and under the Patterns preview (both have these buttons).
+  for (const id of ['importMsg', 'patPrevMsg']) {
+    const m = $(id)
+    m.textContent = text
+    m.className = 'small ' + (kind || 'muted')
+  }
+}
+
+/** The library pattern linked to a program id on the connected device. */
+function linked(programId: string): SavedPattern | undefined {
+  const dev = connection.device()
+  if (!dev) return undefined
+  const key = deviceKey(dev)
+  return state.patterns.find((p) => p.devices?.[key] === programId)
+}
+
+async function loadList(): Promise<void> {
+  const dev = connection.device()
+  if (!dev) return
+  say(`Reading ${dev.name}'s patterns…`)
+  try {
+    list = await api().device_patterns(dev.address)
+    loadedFor = dev.address
+    say(`${list.length} saved pattern${list.length === 1 ? '' : 's'}.`)
+  } catch (e) {
+    say(message(e), 'err')
+  }
+  render()
+  renderPatternList()
+  void fetchPreviews()
+}
+
+async function fetchOne(id: string): Promise<DevicePattern | undefined> {
+  const dev = connection.device()
+  if (!dev) return undefined
+  if (!details.has(id)) details.set(id, await api().device_pattern(dev.address, id))
+  return details.get(id)
+}
+
+/** Fill in thumbnails a couple at a time, so the device isn't swamped. */
+async function fetchPreviews(): Promise<void> {
+  const todo = list.filter((p) => !details.has(p.id)).map((p) => p.id)
+  const worker = async () => {
+    while (todo.length && connection.device()) {
+      const id = todo.shift()!
+      try {
+        await fetchOne(id)
+        render()
+      } catch {
+        /* a broken one just has no thumbnail */
+      }
+    }
+  }
+  await Promise.all([worker(), worker()])
+}
+
+function render(): void {
+  const dev = connection.device()
+  const show = !!dev && dev.supported
+  $('devPatternsBox').hidden = !show
+  $('devPatternsOff').hidden = show
+  if (!dev || !show) return
+  $('devPatternsName').textContent = dev.name
+  const box = $('devPatternList')
+  box.textContent = ''
+  for (const p of list) {
+    const full = details.get(p.id)
+    const lib = linked(p.id)
+    const playing = p.id === dev.activeProgramId
+    const row = el('div', { cls: 'item' + (playing ? ' active' : '') })
+    const thumb = el('div', {
+      cls: 'thumb' + (full?.preview ? '' : ' pending'),
+      title: `Play ${p.name} on the Pixelblaze`,
+    })
+    if (full?.preview) thumb.style.backgroundImage = `url("${full.preview}")`
+    thumb.addEventListener('click', () => void play(p.id, p.name))
+    const name = el('span', { cls: 'pname', textContent: p.name, title: 'Play on the Pixelblaze' })
+    name.addEventListener('click', () => void play(p.id, p.name))
+    if (playing) name.append(el('span', { cls: 'tag', textContent: 'playing' }))
+    if (lib)
+      name.append(
+        el('span', {
+          cls: 'tag',
+          textContent: lib.source === full?.source || !full ? 'in library' : 'library copy differs',
+        })
+      )
+    const acts = el('span', { cls: 'acts' })
+    const btn = (label: string, cls: string, fn: () => void, title = '') => {
+      const b = el('button', { cls: 'btn xs ' + cls, type: 'button', textContent: label, title })
+      b.addEventListener('click', fn)
+      acts.append(b)
+    }
+    btn('Play', 'primary', () => void play(p.id, p.name), 'Play it on the Pixelblaze')
+    if (!lib) btn('Copy to library', '', () => void copyToLibrary(p.id), 'Add it to your library on this computer')
+    else if (full && lib.source !== full.source)
+      btn(
+        'Update library copy',
+        '',
+        () => void copyToLibrary(p.id),
+        `Replace "${lib.name}" in the library with this version`
+      )
+    if (confirmDelete.has(p.id)) {
+      btn('Delete from Pixelblaze', 'danger', () => void remove(p.id, p.name))
+      btn('Cancel', '', () => {
+        confirmDelete.delete(p.id)
+        render()
+      })
+    } else
+      btn(
+        'Delete',
+        'danger',
+        () => {
+          confirmDelete.add(p.id)
+          render()
+        },
+        'Delete it from the Pixelblaze (asks again first)'
+      )
+    row.append(thumb, name, acts)
+    box.append(row)
+  }
+}
+
+async function play(id: string, name: string): Promise<void> {
+  const dev = connection.device()
+  if (!dev) return
+  try {
+    await api().device_play(dev.address, id)
+    say(`Playing "${name}" on ${dev.name}.`, 'ok')
+    await connection.refresh()
+  } catch (e) {
+    say(message(e), 'err')
+  }
+}
+
+async function copyToLibrary(id: string, quiet = false): Promise<boolean> {
+  const dev = connection.device()
+  if (!dev) return false
+  try {
+    const full = await fetchOne(id)
+    if (!full) return false
+    const key = deviceKey(dev)
+    const lib = linked(id)
+    if (lib) {
+      lib.name = full.name
+      lib.source = full.source
+      lib.preview = full.preview || lib.preview
+      lib.previewKey = undefined
+      queuePreview(lib.id)
+    } else {
+      const p: SavedPattern = { id: uid(), name: full.name, source: full.source, devices: { [key]: id } }
+      if (full.preview) p.preview = full.preview
+      state.patterns.push(p)
+    }
+    save()
+    if (!quiet) say(`"${full.name}" is in your library.`, 'ok')
+    renderPatternList()
+    render()
+    return true
+  } catch (e) {
+    say(message(e), 'err')
+    return false
+  }
+}
+
+async function copyAll(): Promise<void> {
+  if (busy) return
+  busy = true
+  const todo = list.filter((p) => !linked(p.id))
+  let done = 0
+  for (const p of todo) {
+    say(`Copying ${done + 1} of ${todo.length}: ${p.name}…`)
+    if (await copyToLibrary(p.id, true)) done++
+  }
+  say(
+    todo.length
+      ? `Copied ${done} pattern${done === 1 ? '' : 's'} into your library.`
+      : 'Everything is already in your library.',
+    'ok'
+  )
+  busy = false
+}
+
+async function remove(id: string, name: string): Promise<void> {
+  const dev = connection.device()
+  if (!dev) return
+  confirmDelete.delete(id)
+  try {
+    await api().device_delete_pattern(dev.address, id)
+    const lib = linked(id)
+    if (lib?.devices) {
+      delete lib.devices[deviceKey(dev)]
+      save()
+    }
+    details.delete(id)
+    say(`Deleted "${name}" from ${dev.name}.`, 'ok')
+    await loadList()
+  } catch (e) {
+    say(message(e), 'err')
+  }
+}
+
+/** Library actions: try a library pattern on the device, or save it there. */
+async function playThere(p: SavedPattern): Promise<void> {
+  const dev = connection.device()
+  if (!dev) return
+  try {
+    libSay(`Compiling "${p.name}" with ${dev.name}'s compiler…`)
+    const code = await connection.compile(p.source)
+    await api().device_run(dev.address, code, p.name)
+    libSay(`Playing "${p.name}" on ${dev.name} (not saved there).`, 'ok')
+    await connection.refresh()
+  } catch (e) {
+    libSay(message(e), 'err')
+  }
+}
+
+async function saveThere(p: SavedPattern): Promise<void> {
+  const dev = connection.device()
+  if (!dev) return
+  const key = deviceKey(dev)
+  const existing = p.devices?.[key]
+  const replace = existing && list.some((x) => x.id === existing) ? existing : null
+  try {
+    libSay(`Compiling "${p.name}" with ${dev.name}'s compiler…`)
+    const code = await connection.compile(p.source)
+    libSay(`Saving "${p.name}" on ${dev.name}…`)
+    const pid = await api().device_save_pattern(dev.address, p.name, p.source, code, p.preview ?? '', replace)
+    p.devices = { ...(p.devices ?? {}), [key]: pid }
+    save()
+    details.delete(pid)
+    libSay(`${replace ? 'Updated' : 'Saved'} "${p.name}" on ${dev.name}.`, 'ok')
+    await loadList()
+  } catch (e) {
+    libSay(message(e), 'err')
+  }
+}
+
+export function setupDevicePatterns(): void {
+  previewExtras.push((p, bar) => {
+    const dev = connection.device()
+    if (!connection.usable() || !dev) {
+      bar.append(el('span', { cls: 'muted small', textContent: 'Connect a Pixelblaze (top right) to send it there.' }))
+      return
+    }
+    const pid = p.devices?.[deviceKey(dev)]
+    const onDevice = !!pid && list.some((x) => x.id === pid)
+    const play = el('button', {
+      cls: 'btn',
+      type: 'button',
+      textContent: 'Play on Pixelblaze',
+      title: `Try it on ${dev.name} without adding it to its patterns`,
+    })
+    play.addEventListener('click', () => void playThere(p))
+    const keep = el('button', {
+      cls: 'btn success',
+      type: 'button',
+      textContent: onDevice ? 'Update on Pixelblaze' : 'Save to Pixelblaze',
+      title: `Save it among ${dev.name}’s patterns`,
+    })
+    keep.addEventListener('click', () => void saveThere(p))
+    bar.append(play, keep)
+  })
+  libraryTags.push((p) => {
+    const dev = connection.device()
+    const pid = dev ? p.devices?.[deviceKey(dev)] : undefined
+    return pid && list.some((x) => x.id === pid) ? 'on Pixelblaze' : null
+  })
+  libraryExtras.push((p, acts) => {
+    if (!connection.usable()) return
+    const onDevice =
+      !!p.devices?.[deviceKey(connection.device()!)] &&
+      list.some((x) => x.id === p.devices![deviceKey(connection.device()!)])
+    acts.append(
+      menu('Pixelblaze ▾', [
+        [
+          'Play there (don’t save)',
+          () => void playThere(p),
+          'Try it on the Pixelblaze without adding it to its patterns',
+        ],
+        [
+          onDevice ? 'Update it there' : 'Save it there',
+          () => void saveThere(p),
+          'Save it among the Pixelblaze’s patterns',
+        ],
+      ])
+    )
+  })
+  $('devPatternsRefresh').addEventListener('click', () => {
+    details.clear()
+    void loadList()
+  })
+  $('devCopyAll').addEventListener('click', () => void copyAll())
+  connection.onChange((dev) => {
+    if (dev && dev.supported && dev.address !== loadedFor) {
+      details.clear()
+      void loadList()
+      return
+    }
+    const wasLoaded = !!loadedFor
+    if (!dev) {
+      list = []
+      loadedFor = ''
+    }
+    render() // the periodic check only moves the "playing" tag
+    if (wasLoaded && !dev) renderPatternList() // drop the "on Pixelblaze" tags and menus
+  })
+  render()
+}

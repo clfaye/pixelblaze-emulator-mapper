@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+build/
+dist/
+*.spec
+web/node_modules/
+build-log.txt
+
+# Local working files (not part of the project)
+HANDOFF.md
+maps/
+weak_spots/
+.hypothesis/
+.mypy_cache/
+.ruff_cache/

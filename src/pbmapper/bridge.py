@@ -1,0 +1,716 @@
+"""The Python side of the UI: methods the page calls as ``window.pywebview.api.<name>(...)``.
+
+pywebview runs each call on a worker thread and returns the value to JavaScript as a Promise, so
+everything here must be thread-safe and return JSON-serialisable data. Raised exceptions become
+rejected Promises whose message the UI shows, so messages are written for users.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import os
+import platform
+import shutil
+import sys
+import threading
+import time
+import uuid
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Any, Protocol, TypedDict
+
+import cv2
+
+from pbmapper import __version__, online
+from pbmapper.audio import LoopbackListener
+from pbmapper.codebook import make_codebook
+from pbmapper.decode import ClipError, ClipResult, decode_clip
+from pbmapper.device import DeviceError, DeviceInfo, Pixelblaze, discover
+from pbmapper.device.backup import check_backup, make_backup, restore_backup
+from pbmapper.device.live import LiveView
+from pbmapper.device.protocol import decode_map
+from pbmapper.device.settings import NEEDS_RESTART, WRITABLE
+from pbmapper.logs import recent_log_lines
+from pbmapper.loop import layout_for, pattern_source
+from pbmapper.mcp import CONFIG_FILE as MCP_CONFIG_FILE
+from pbmapper.mcp import McpConfig, McpServer, new_token
+from pbmapper.solver import solve
+from pbmapper.weakspots import WeakSpot, weak_spots
+
+log = logging.getLogger(__name__)
+LIBRARY_FILE = "library.json"
+LIBRARY_BACKUP = "library.bak.json"
+
+VIDEO_TYPES = ("Videos (*.mov;*.mp4;*.m4v;*.avi;*.mkv)", "All files (*.*)")
+
+
+class Window(Protocol):
+    """The parts of ``webview.Window`` the bridge uses (lets tests pass a fake)."""
+
+    def evaluate_js(self, script: str) -> Any: ...
+    def run_js(self, script: str) -> Any: ...
+    def create_file_dialog(
+        self,
+        dialog_type: int = ...,
+        directory: str = ...,
+        allow_multiple: bool = ...,
+        save_filename: str = ...,
+        file_types: Sequence[str] = ...,
+    ) -> Sequence[str] | None: ...
+
+
+class ClipInfo(TypedDict, total=False):
+    id: str
+    name: str
+    found: int
+    loops: int
+    thumb: str
+    error: str
+
+
+class MapInfo(TypedDict):
+    mode: str
+    points: list[list[float]]
+    status: list[int]
+    views: list[int]
+    counts: dict[str, int]
+    last_seen: int
+    clips_used: list[str]
+    clips_rejected: dict[str, str]
+    rms_px: float
+    weak: list[WeakInfo]
+
+
+class WeakInfo(TypedDict):
+    summary: str
+    first: int
+    last: int
+    count: int
+    clip: str
+    visible: int
+    thumb: str
+
+
+def thumbnail(clip: ClipResult, width: int = 320) -> str:
+    """A small JPEG (data URL) of the clip with every found LED marked."""
+    img = clip.preview
+    if img is None:
+        return ""
+    h, w = img.shape[:2]
+    s = width / w
+    small = cv2.resize(img, (width, max(1, round(h * s))), interpolation=cv2.INTER_AREA)
+    small = cv2.convertScaleAbs(small, alpha=0.6)
+    for cands in clip.leds.values():
+        c = cands[0]
+        cv2.circle(small, (round(c.x * s), round(c.y * s)), 2, (80, 255, 80), -1, cv2.LINE_AA)
+    ok, buf = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 80])
+    return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode() if ok else ""
+
+
+def _jpeg_url(img: Any, width: int | None = None, quality: int = 85) -> str:
+    if width is not None and img.shape[1] > width:
+        h, w = img.shape[:2]
+        img = cv2.resize(img, (width, max(1, round(h * width / w))), interpolation=cv2.INTER_AREA)
+    ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, quality])
+    return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode() if ok else ""
+
+
+def _jpeg_from_data_url(url: str) -> bytes:
+    if not url.startswith("data:image/jpeg;base64,"):
+        return b""
+    try:
+        return base64.b64decode(url.split(",", 1)[1])
+    except ValueError:
+        return b""
+
+
+def _blank_preview() -> bytes:
+    """A black 100 x 150 JPEG, the size of the device's own previews (used when a pattern has none)."""
+    import numpy as np
+
+    ok, buf = cv2.imencode(".jpg", np.zeros((150, 100, 3), np.uint8))
+    return buf.tobytes() if ok else b""
+
+
+def _supported(address: str) -> DeviceInfo:
+    info = Pixelblaze(address).info()
+    if not info.supported:
+        raise DeviceError(
+            f"{info.name} runs firmware {info.firmware}; connecting needs firmware 3.5 or later. "
+            "You can still copy the scan pattern and the map in by hand."
+        )
+    return info
+
+
+class Api:
+    """Bridge object handed to pywebview as ``js_api``.
+
+    Only public methods are exposed to the page; attributes starting with ``_`` are not
+    (pywebview would otherwise try to serialise the window object itself).
+    """
+
+    def __init__(
+        self, video_picker: Callable[[], list[str] | None] | None = None, data_dir: Path | None = None
+    ) -> None:
+        self._window: Window | None = None
+        self._data_dir = data_dir  # where the library file lives (None: the page keeps it itself)
+        self._library_backed_up = False
+        self._audio: LoopbackListener | None = None  # started when the page asks
+        self._live: LiveView | None = None  # the connected Pixelblaze's live LED colours
+        self._clips: dict[str, tuple[int, ClipResult]] = {}  # clip id -> (pixel count read with, result)
+        self._weak: list[WeakSpot] = []  # weak-spot pictures of the last map built
+        self._lock = threading.Lock()
+        self._video_picker = video_picker  # replaces the file dialog (UI tests)
+        self._compilers: dict[str, str] = {}  # "address|firmware" -> device compiler JavaScript
+        self._backup: dict[str, Any] | None = None  # the backup file opened for restoring
+        # The AI connector (MCP): its settings, server, and tool calls waiting for the page's answer.
+        self._mcp_config = McpConfig(data_dir / MCP_CONFIG_FILE if data_dir else None)
+        self._mcp: McpServer | None = None
+        self._mcp_error = ""
+        self._mcp_pending: dict[str, tuple[threading.Event, list[str]]] = {}
+
+    def attach(self, window: Window) -> None:
+        self._window = window
+
+    # -- scan pattern ---------------------------------------------------------------------
+    def scan_pattern(self, n: int) -> str:
+        return pattern_source(int(n))
+
+    # -- files ----------------------------------------------------------------------------
+    def pick_videos(self) -> list[str] | None:
+        if self._video_picker is not None:
+            return self._video_picker()
+        import webview
+
+        assert self._window is not None
+        res = self._window.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=True, file_types=VIDEO_TYPES)
+        return list(res) if res else None
+
+    def save_text(self, default_name: str, text: str) -> str | None:
+        import webview
+
+        assert self._window is not None
+        res = self._window.create_file_dialog(webview.SAVE_DIALOG, save_filename=default_name)
+        if not res:
+            return None
+        path = res if isinstance(res, str) else res[0]
+        Path(path).write_text(text, encoding="utf-8")
+        log.info("saved %s", path)
+        return path
+
+    # -- decoding -------------------------------------------------------------------------
+    def _progress(self, clip_id: str) -> Callable[[float, str], None]:
+        def report(frac: float, msg: str) -> None:
+            if self._window is not None:
+                args = ", ".join(json.dumps(v) for v in (clip_id, round(frac, 3), msg))
+                self._window.evaluate_js(f"window.pbScan && window.pbScan.progress({args})")
+
+        return report
+
+    def _build_progress(self, frac: float, msg: str) -> None:
+        if self._window is not None:
+            args = ", ".join(json.dumps(v) for v in (round(frac, 3), msg))
+            self._window.evaluate_js(f"window.pbScan && window.pbScan.building && window.pbScan.building({args})")
+
+    def decode_clip(self, clip_id: str, path: str, n: int) -> ClipInfo:
+        n = int(n)
+        name = Path(path).name
+        cb = make_codebook(n)
+        t0 = time.perf_counter()
+        try:
+            res = decode_clip(path, cb, layout_for(cb), progress=self._progress(clip_id))
+        except ClipError as e:
+            log.warning("clip %s not usable: %s", name, e)
+            return {"id": clip_id, "name": name, "error": str(e)}
+        except Exception as e:  # unreadable or unexpected file: report it, keep the app running
+            log.exception("decoding %s failed", name)
+            return {
+                "id": clip_id,
+                "name": name,
+                "error": f"Couldn't read this video ({e}). Settings > Copy diagnostics has details.",
+            }
+        log.info("decoded %s: %d LEDs, %d loops, %.1f s", name, res.found, res.loops, time.perf_counter() - t0)
+        with self._lock:
+            self._clips[clip_id] = (n, res)
+        return {"id": clip_id, "name": res.name, "found": res.found, "loops": res.loops, "thumb": thumbnail(res)}
+
+    def forget_clip(self, clip_id: str) -> None:
+        with self._lock:
+            self._clips.pop(clip_id, None)
+
+    # -- solving --------------------------------------------------------------------------
+    def build_map(self, ids: list[str], n: int, spacing_mm: float) -> MapInfo:
+        n = int(n)
+        with self._lock:
+            chosen = [self._clips[i] for i in ids if i in self._clips]
+        # Clips read with a larger pixel count still work after lowering it (e.g. trimming to the
+        # real count): solve at the count they were read with, then keep the first n LEDs.
+        read_n = {cn for cn, _ in chosen}
+        if not chosen or len(read_n) > 1 or min(read_n) < n:
+            raise ValueError("Import the clips again: the pixel count changed since they were read.")
+        cn = read_n.pop()
+        t0 = time.perf_counter()
+        try:
+            m = solve([r for _, r in chosen], cn, led_spacing_mm=float(spacing_mm), progress=self._build_progress)
+        except Exception:
+            log.exception("solving %d clips failed", len(chosen))
+            raise
+        if n < cn:
+            m = m.trimmed(n)
+        self._build_progress(0.98, "Drawing the weak-spot pictures")
+        try:
+            spots = weak_spots([r for _, r in chosen], m)
+        except Exception:  # the pictures are a help, not the map: never lose a map over them
+            log.exception("drawing weak-spot pictures failed")
+            spots = []
+        with self._lock:
+            self._weak = spots
+        log.info(
+            "built %s map from %d clips: %s, rms %.2f px, %.1f s",
+            m.mode,
+            len(chosen),
+            m.counts(),
+            m.rms_px,
+            time.perf_counter() - t0,
+        )
+        return {
+            "mode": m.mode,
+            "points": m.pixelblaze_map(),
+            "status": m.status.astype(int).tolist(),
+            "views": m.views.astype(int).tolist(),
+            "counts": m.counts(),
+            "last_seen": m.last_seen,
+            "clips_used": m.clips_used,
+            "clips_rejected": m.clips_rejected,
+            "rms_px": float(m.rms_px),
+            "weak": [
+                {
+                    "summary": w.summary,
+                    "first": w.first,
+                    "last": w.last,
+                    "count": len(w.leds),
+                    "clip": w.clip,
+                    "visible": w.visible,
+                    "thumb": _jpeg_url(w.image, 320, 75) if w.image is not None else "",
+                }
+                for w in spots
+            ],
+        }
+
+    def weak_spot_image(self, k: int) -> str:
+        """Weak-spot picture ``k`` of the last map, as a JPEG data URL (up to 1920 wide)."""
+        with self._lock:
+            spots = self._weak
+        k = int(k)
+        if not 0 <= k < len(spots) or spots[k].image is None:
+            return ""
+        return _jpeg_url(spots[k].image, 1920, 88)
+
+    def save_weak_spots(self, folder: str | None = None) -> str | None:
+        """Write the last map's weak-spot pictures as JPEGs into a folder the user picks; returns it."""
+        with self._lock:
+            spots = list(self._weak)
+        if not spots:
+            return None
+        if folder is None:
+            import webview
+
+            assert self._window is not None
+            res = self._window.create_file_dialog(webview.FOLDER_DIALOG)
+            if not res:
+                return None
+            folder = res if isinstance(res, str) else res[0]
+        out = Path(folder)
+        out.mkdir(parents=True, exist_ok=True)
+        for k, w in enumerate(spots, 1):
+            if w.image is not None:
+                cv2.imwrite(str(out / f"{k:02d}_{w.file_name}"), w.image, [cv2.IMWRITE_JPEG_QUALITY, 88])
+        log.info("saved %d weak-spot pictures to %s", len(spots), out)
+        return str(out)
+
+    # -- the Pixelblaze -------------------------------------------------------------------
+    def device_find(self) -> list[dict[str, Any]]:
+        """Pixelblazes on the local network, with their settings."""
+        found = discover()
+        out: list[dict[str, Any]] = []
+        lock = threading.Lock()
+
+        def probe(addr: str) -> None:
+            try:
+                info = Pixelblaze(addr).info().as_dict()
+            except DeviceError as e:
+                log.info("found %s but couldn't read it: %s", addr, e)
+                return
+            with lock:
+                out.append(info)
+
+        threads = [threading.Thread(target=probe, args=(a,)) for a in found]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        log.info("found Pixelblazes: %s", [d["address"] for d in out])
+        return sorted(out, key=lambda d: str(d["name"]))
+
+    def device_info(self, address: str) -> dict[str, Any]:
+        return Pixelblaze(address).info().as_dict()
+
+    def device_compiler(self, address: str) -> str:
+        """The device's own pattern compiler (JavaScript), cached per device and firmware."""
+        info = _supported(address)
+        key = f"{address}|{info.firmware}"
+        with self._lock:
+            cached = self._compilers.get(key)
+        if cached is None:
+            cached = Pixelblaze(address).compiler_env()
+            with self._lock:
+                self._compilers[key] = cached
+            log.info("loaded the compiler of %s (firmware %s)", address, info.firmware)
+        return cached
+
+    def device_run(self, address: str, bytecode: list[int], name: str) -> str:
+        """Play compiled bytecode without saving it on the device. Returns its program id."""
+        pid = Pixelblaze(address).run_bytecode(bytes(bytecode), name)
+        log.info("playing %r on %s (%d bytes)", name, address, len(bytecode))
+        return pid
+
+    def device_play(self, address: str, program_id: str) -> None:
+        Pixelblaze(address).play(program_id)
+
+    def device_set_pixels(self, address: str, n: int) -> None:
+        Pixelblaze(address).set_pixel_count(int(n))
+        log.info("set %s to %d pixels", address, int(n))
+
+    def device_send_map(self, address: str, points: list[list[float]], mode: str, text: str) -> int:
+        """Install the map on the device. Returns how many points it now holds (read back)."""
+        _supported(address)
+        pb = Pixelblaze(address)
+        sent = pb.send_map(points, text, "contain" if mode == "contain" else "fill")
+        back = pb.map_blob()
+        if back != sent:
+            raise DeviceError("The Pixelblaze didn't keep the map. Try sending it again.")
+        log.info("sent a %d-point map to %s", len(points), address)
+        return len(points)
+
+    def device_patterns(self, address: str) -> list[dict[str, str]]:
+        """The device's saved patterns, by name."""
+        return [{"id": i, "name": n} for i, n in sorted(Pixelblaze(address).programs(), key=lambda x: x[1].lower())]
+
+    def device_pattern(self, address: str, program_id: str) -> dict[str, str]:
+        """One saved pattern from the device: name, source and preview (a JPEG data URL)."""
+        sp = Pixelblaze(address).pattern(program_id)
+        preview = "data:image/jpeg;base64," + base64.b64encode(sp.preview_jpeg).decode() if sp.preview_jpeg else ""
+        return {"id": sp.id, "name": sp.name, "source": sp.source, "preview": preview}
+
+    def device_save_pattern(
+        self, address: str, name: str, source: str, bytecode: list[int], preview: str, program_id: str | None
+    ) -> str:
+        """Save a pattern on the device (replacing ``program_id`` if given). Returns its id."""
+        _supported(address)
+        jpeg = _jpeg_from_data_url(preview) or _blank_preview()
+        pid = Pixelblaze(address).save_pattern(name, source, jpeg, bytes(bytecode), program_id or None)
+        log.info("saved %r on %s as %s", name, address, pid)
+        return pid
+
+    def device_delete_pattern(self, address: str, program_id: str) -> None:
+        Pixelblaze(address).delete_pattern(program_id)
+        log.info("deleted %s on %s", program_id, address)
+
+    def device_map(self, address: str) -> dict[str, Any]:
+        """The device's map: its source text (as its Mapper shows it), size, dimensions and Fill/Contain."""
+        pb = Pixelblaze(address)
+        info = pb.info()
+        blob = pb.map_blob()
+        points = decode_map(blob) if blob else []
+        return {
+            "text": pb.map_text() or "",
+            "count": len(points),
+            "dims": len(points[0]) if points else 0,
+            "fit": info.map_fit,
+            # Normalized 0..1 points, for a device whose map text is missing.
+            "points": [[v / 65535 for v in pt] for pt in points] if points else [],
+        }
+
+    def device_settings(self, address: str) -> dict[str, Any]:
+        """All settings, which ones the app may change, and which need a restart."""
+        return {
+            "values": Pixelblaze(address).settings(),
+            "writable": sorted(WRITABLE),
+            "needsRestart": sorted(NEEDS_RESTART),
+        }
+
+    def device_set_settings(self, address: str, values: dict[str, Any]) -> list[str]:
+        try:
+            sent = Pixelblaze(address).set_settings(values)
+        except ValueError as e:
+            raise DeviceError(str(e)) from e
+        log.info("changed %s on %s", sorted(sent), address)
+        return sorted(sent)
+
+    def device_wifi_status(self, address: str) -> dict[str, Any]:
+        return Pixelblaze(address).wifi_status()
+
+    def device_wifi(self, address: str, mode: str, ssid: str, passphrase: str) -> None:
+        """Switch the device's WiFi. It leaves this network at once. The password is never logged."""
+        _supported(address)
+        Pixelblaze(address).wifi_save(mode, ssid, passphrase)
+        log.info("asked %s to switch WiFi to %s %r", address, mode, ssid)
+
+    def _device_progress(self, frac: float, msg: str) -> None:
+        if self._window is not None:
+            args = ", ".join(json.dumps(v) for v in (round(frac, 3), msg))
+            self._window.evaluate_js(f"window.pbDevice && window.pbDevice.progress({args})")
+
+    def device_backup(self, address: str) -> str | None:
+        """Back up the device (settings, map, every pattern) to a file the user picks. Returns the path."""
+        import webview
+
+        assert self._window is not None
+        info = Pixelblaze(address).info()
+        stamp = time.strftime("%Y-%m-%d")
+        res = self._window.create_file_dialog(
+            webview.SAVE_DIALOG, save_filename=f"{info.name}-backup-{stamp}.pbbackup.json"
+        )
+        if not res:
+            return None
+        path = res if isinstance(res, str) else res[0]
+        backup = make_backup(Pixelblaze(address), self._device_progress)
+        Path(path).write_text(json.dumps(backup, indent=1), encoding="utf-8")
+        log.info("backed up %s (%d patterns) to %s", address, len(backup["patterns"]), path)
+        return path
+
+    def device_backup_open(self) -> dict[str, Any] | None:
+        """Pick a backup file; returns what's in it (kept until restored or another is opened)."""
+        import webview
+
+        assert self._window is not None
+        res = self._window.create_file_dialog(
+            webview.OPEN_DIALOG, file_types=("Device backups (*.json)", "All files (*.*)")
+        )
+        if not res:
+            return None
+        path = res[0] if not isinstance(res, str) else res
+        try:
+            backup = json.loads(Path(path).read_text(encoding="utf-8"))
+            summary = check_backup(backup)
+        except (OSError, ValueError) as e:
+            raise DeviceError(f"Couldn't use {Path(path).name}: {e}") from e
+        with self._lock:
+            self._backup = backup
+        return {"path": path, **summary}
+
+    def device_restore(self, address: str, parts: list[str]) -> dict[str, Any]:
+        with self._lock:
+            backup = self._backup
+        if backup is None:
+            raise DeviceError("Open a backup file first.")
+        _supported(address)
+        return restore_backup(Pixelblaze(address), backup, parts, self._device_progress)
+
+    # -- the library file -------------------------------------------------------------------
+    # The page's patterns, playlist, map and settings, as one JSON file in the data folder. The
+    # window's own web storage is limited to a few MB; a file isn't. The first save of each run
+    # keeps the previous file as library.bak.json.
+    def _library_path(self) -> Path | None:
+        return self._data_dir / LIBRARY_FILE if self._data_dir else None
+
+    def library_load(self) -> str | None:
+        """The saved library as JSON text, or None if there is no library file yet."""
+        path = self._library_path()
+        if path is None or not path.exists():
+            return None
+        return path.read_text(encoding="utf-8")
+
+    def library_save(self, text: str) -> bool:
+        """Save the library. Refuses text that isn't a library, so a bug can't wipe the file."""
+        path = self._library_path()
+        if path is None:
+            return False
+        try:
+            data = json.loads(text)
+        except ValueError as e:
+            raise ValueError(f"not a library: {e}") from e
+        if not isinstance(data, dict) or data.get("version") != 2 or not isinstance(data.get("patterns"), list):
+            raise ValueError("not a library: missing version 2 or patterns")
+        with self._lock:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if not self._library_backed_up and path.exists():
+                shutil.copyfile(path, path.with_name(LIBRARY_BACKUP))
+                self._library_backed_up = True
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(text, encoding="utf-8")
+            os.replace(tmp, path)  # never leaves a half-written library
+        return True
+
+    # -- live view of the Pixelblaze's LEDs ------------------------------------------------------
+    def _live_feed(self, rgb: bytes) -> None:
+        if self._window is not None:
+            data = base64.b64encode(rgb).decode()
+            self._window.run_js(f"window.pbLive && window.pbLive.feed('{data}')")
+
+    def device_live_start(self, address: str) -> dict[str, Any]:
+        """Stream what the Pixelblaze's LEDs show to the page (until device_live_stop)."""
+        if self._live is None:
+            self._live = LiveView(self._live_feed)
+        self._live.start(address)
+        return self.device_live_status()
+
+    def device_live_stop(self) -> dict[str, Any]:
+        if self._live is not None:
+            self._live.stop()
+        return self.device_live_status()
+
+    def device_live_status(self) -> dict[str, Any]:
+        v = self._live
+        return {"running": bool(v and v.running), "address": v.address if v else "", "error": v.error if v else ""}
+
+    # -- PC audio for sound-reactive patterns ---------------------------------------------------
+    def _audio_feed(self, frame: dict[str, Any]) -> None:
+        if self._window is not None:
+            self._window.run_js(f"window.pbAudio && window.pbAudio.feed({json.dumps(frame)})")
+
+    def _listener(self) -> LoopbackListener:
+        if self._audio is None:
+            self._audio = LoopbackListener(self._audio_feed)
+        return self._audio
+
+    def audio_start(self, gain: float = 1.0) -> dict[str, Any]:
+        """Listen to what the PC is playing (the default speaker) and send sound values to the page."""
+        listener = self._listener()
+        listener.gain = max(0.01, min(float(gain), 10.0))
+        listener.start()
+        return self.audio_status()
+
+    def audio_stop(self) -> dict[str, Any]:
+        if self._audio is not None:
+            self._audio.stop()
+        return self.audio_status()
+
+    def audio_set_gain(self, gain: float) -> None:
+        self._listener().gain = max(0.01, min(float(gain), 10.0))
+
+    def audio_status(self) -> dict[str, Any]:
+        a = self._audio
+        return {
+            "running": bool(a and a.running),
+            "device": a.device if a else "",
+            "error": a.error if a else "",
+            "gain": a.gain if a else 1.0,
+            "autoGain": round(a.auto_gain, 2) if a else 1.0,
+        }
+
+    # -- online pattern library -------------------------------------------------------------
+    def library_popular(self, limit: int = 100) -> list[dict[str, Any]]:
+        """The online library's most popular patterns, with their code (downloaded when asked)."""
+        try:
+            found = online.popular(limit)
+        except online.OnlineError as e:
+            raise DeviceError(str(e)) from e
+        log.info("online library: %d popular patterns", len(found))
+        return found
+
+    # -- the AI connector (MCP) ----------------------------------------------------------------
+    # The server runs on its own thread; each tool call is handed to the page (window.pbMcp.call),
+    # which answers through mcp_result. See mcp.py and web/src/app/mcpTools.ts.
+    def start_mcp(self) -> None:
+        """Start the connector if it is switched on (at startup, and when switched on)."""
+        if not self._mcp_config.enabled or self._mcp is not None:
+            return
+        server = McpServer(self._call_ui, self._mcp_config.port, self._mcp_config.token)
+        try:
+            server.start()
+            self._mcp = server
+            self._mcp_error = ""
+        except OSError as e:
+            self._mcp_error = f"Couldn't listen on port {self._mcp_config.port}: {e.strerror or e}"
+            log.warning("AI connector: %s", self._mcp_error)
+
+    def stop_mcp(self) -> None:
+        if self._mcp is not None:
+            self._mcp.stop()
+            self._mcp = None
+
+    def _call_ui(self, name: str, args: dict[str, Any], timeout: float) -> dict[str, Any]:
+        if self._window is None:
+            return {"error": "The app window isn't open."}
+        call_id = uuid.uuid4().hex
+        done = threading.Event()
+        box: list[str] = []
+        self._mcp_pending[call_id] = (done, box)
+        try:
+            cid, fn, arg = json.dumps(call_id), json.dumps(name), json.dumps(args)
+            not_ready = json.dumps(json.dumps({"error": "The app is still starting; try again in a moment."}))
+            self._window.run_js(
+                f"window.pbMcp ? window.pbMcp.call({cid}, {fn}, {arg}) : window.pywebview.api.mcp_result({cid}, {not_ready})"
+            )
+            if not done.wait(timeout):
+                return {"error": f"The app didn't answer within {int(timeout)} seconds."}
+            out = json.loads(box[0])
+            return out if isinstance(out, dict) else {"error": "The app gave a malformed answer."}
+        except Exception as e:  # the window closing, bad JSON…
+            return {"error": f"The app couldn't run that: {e}"}
+        finally:
+            self._mcp_pending.pop(call_id, None)
+
+    def mcp_result(self, call_id: str, result: str) -> None:
+        """The page's answer to a tool call (JSON text)."""
+        pending = self._mcp_pending.get(call_id)
+        if pending:
+            pending[1].append(result)
+            pending[0].set()
+
+    def mcp_status(self) -> dict[str, Any]:
+        """The connector's settings for the Settings tab, including the token to give an AI tool."""
+        c = self._mcp_config
+        return {
+            "enabled": c.enabled,
+            "running": self._mcp is not None,
+            "port": c.port,
+            "url": f"http://127.0.0.1:{c.port}/mcp",
+            "token": c.token,
+            "error": self._mcp_error,
+            "configFile": str(c.path) if c.path else "",
+        }
+
+    def mcp_set_enabled(self, on: bool) -> dict[str, Any]:
+        self._mcp_config.enabled = bool(on)
+        self._mcp_config.save()
+        if on:
+            self.start_mcp()
+        else:
+            self.stop_mcp()
+            self._mcp_error = ""
+        return self.mcp_status()
+
+    def mcp_new_token(self) -> dict[str, Any]:
+        """A new token: AI tools set up with the old one stop working."""
+        self._mcp_config.token = new_token()
+        self._mcp_config.save()
+        if self._mcp is not None:
+            self._mcp.token = self._mcp_config.token
+        return self.mcp_status()
+
+    # -- support --------------------------------------------------------------------------
+    def diagnostics(self) -> str:
+        """Versions and recent log lines, for bug reports."""
+        import numpy
+        import scipy
+
+        try:
+            import webview
+
+            wv = getattr(webview, "__version__", "?")
+        except Exception:  # pragma: no cover - only when pywebview is missing
+            wv = "not installed"
+        lines = [
+            f"Pixelblaze Mapper {__version__}",
+            f"Python {sys.version.split()[0]} on {platform.platform()}",
+            f"numpy {numpy.__version__}, opencv {cv2.__version__}, scipy {scipy.__version__}, pywebview {wv}",
+            f"packaged: {getattr(sys, 'frozen', False)}",
+            "",
+            "Recent log:",
+            *recent_log_lines(200),
+        ]
+        return "\n".join(lines)

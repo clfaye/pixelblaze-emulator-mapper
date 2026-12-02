@@ -1,0 +1,1787 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pixelblaze Emulator</title>
+    <style>
+      :root {
+        --nav-bg: #f8f8f8;
+        --nav-text: #555;
+        --nav-border: #e7e7e7;
+        --nav-active: #e7e7e7;
+        --bg: #111;
+        --panel: #1b1b1b;
+        --panel-2: #232323;
+        --line: #333;
+        --text: #ddd;
+        --muted: #999;
+        --primary: #337ab7;
+        --primary-hover: #286090;
+        --danger: #d9534f;
+        --success: #3c9a3c;
+        --code-bg: #2b2b2b;
+        --mono: Menlo, Monaco, Consolas, 'Courier New', monospace;
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      } /* styled buttons/cards must still honor the hidden attribute */
+      html,
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font:
+          14px/1.42857 'Helvetica Neue',
+          Helvetica,
+          Arial,
+          sans-serif;
+      }
+      /* ── top navigation (like the Pixelblaze web UI), pinned with the emulator strip ── */
+      header.pinned {
+        position: sticky;
+        top: 0;
+        z-index: 50;
+      }
+      .audiobar {
+        margin-top: 6px;
+      }
+      /* Emulator | Pixelblaze switch next to each preview's heading */
+      .previewsrc {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        margin-left: 10px;
+        font-size: 12px;
+        font-weight: normal;
+        vertical-align: middle;
+      }
+      body.live-preview .audiobar {
+        display: none; /* the device has its own sound input */
+      }
+      .audiocanvas {
+        display: block;
+        width: 100%;
+        height: 44px;
+        background: #000;
+        border: 1px solid #444;
+        border-radius: 3px;
+      }
+      .audiorow {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 4px 0 2px;
+      }
+      .audiorow input[type='range'] {
+        flex: 1;
+        max-width: 180px;
+      }
+      nav.top {
+        display: flex;
+        align-items: stretch;
+        background: var(--nav-bg);
+        border-bottom: 1px solid var(--nav-border);
+        min-height: 44px;
+        flex-wrap: wrap;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        padding: 0 14px;
+        font-size: 17px;
+        color: var(--nav-text);
+        white-space: nowrap;
+      }
+      .brand b {
+        color: #e24e1b;
+        font-weight: 600;
+      }
+      .tabs {
+        display: flex;
+        flex-wrap: wrap;
+      }
+      .tabs button {
+        background: none;
+        border: 0;
+        color: var(--nav-text);
+        padding: 0 14px;
+        font: inherit;
+        cursor: pointer;
+        min-height: 44px;
+      }
+      .tabs button:hover {
+        color: #333;
+      }
+      .tabs button.active {
+        background: var(--nav-active);
+        color: #333;
+      }
+      .navright {
+        margin-left: auto;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 14px;
+        color: var(--nav-text);
+        font-size: 12px;
+      }
+      /* ── active pattern bar ── */
+      .nowbar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: #000;
+        padding: 3px 8px;
+        font-size: 13px;
+        border-bottom: 1px solid #222;
+      }
+      .badge1d {
+        flex: none;
+        border: 1px solid #888;
+        background: #000;
+        color: #ddd;
+        font: 10px/1 inherit;
+        padding: 3px 3px;
+        border-radius: 2px;
+        cursor: pointer;
+      }
+      .badge1d.off {
+        color: #666;
+        border-color: #444;
+      }
+      /* live 1D preview: a pixelCount x 1 canvas stretched across the bar, like the device UI */
+      .strip {
+        position: relative;
+        flex: 1;
+        min-width: 0;
+        height: 22px;
+      }
+      .strip canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+        background: #000;
+      }
+      .strip.off canvas {
+        visibility: hidden;
+      }
+      .nowbar .name {
+        position: absolute;
+        left: 6px;
+        top: 0;
+        bottom: 0;
+        right: 6px;
+        display: flex;
+        align-items: center;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: #fff;
+        pointer-events: none;
+        text-shadow:
+          0 0 2px #000,
+          0 0 2px #000,
+          1px 1px 1px #000;
+      }
+      .nowbar .bulb {
+        color: #f0c419;
+      }
+      .nowbar input[type='range'] {
+        width: 130px;
+      }
+      /* ── layout ── */
+      .page {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 14px 16px 40px;
+      }
+      .page.wide {
+        max-width: none;
+      }
+      h2 {
+        font-weight: 300;
+        font-size: 26px;
+        margin: 10px 0 10px;
+        color: #eee;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      h3 {
+        font-weight: 400;
+        font-size: 18px;
+        margin: 14px 0 8px;
+        color: #eee;
+      }
+      .cols {
+        display: grid;
+        grid-template-columns: var(--split-cols, minmax(0, 1fr) minmax(0, 1fr));
+        gap: 24px;
+      }
+      /* draggable divider between two panes (splitters.ts) */
+      .splitter {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 10px;
+        margin-left: -5px;
+        cursor: col-resize;
+        z-index: 5;
+        touch-action: none;
+      }
+      .splitter::after {
+        content: '';
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 4px;
+        width: 2px;
+        border-radius: 1px;
+        background: transparent;
+        transition: background 0.15s;
+      }
+      .splitter:hover::after,
+      .splitter.on::after {
+        background: #2f81f7;
+      }
+      .muted {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .small {
+        font-size: 12px;
+      }
+      /* ── buttons (bootstrap-ish, like the device) ── */
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        background: #444;
+        color: #eee;
+        border: 1px solid #555;
+        border-radius: 3px;
+        padding: 4px 10px;
+        font: inherit;
+        font-size: 13px;
+        cursor: pointer;
+        white-space: nowrap;
+        text-decoration: none;
+      }
+      .btn:hover {
+        background: #505050;
+      }
+      .btn.primary {
+        background: var(--primary);
+        border-color: #2e6da4;
+        color: #fff;
+      }
+      .btn.primary:hover {
+        background: var(--primary-hover);
+      }
+      .btn:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      .btn.danger {
+        background: var(--danger);
+        border-color: #d43f3a;
+        color: #fff;
+      }
+      .btn.success {
+        background: var(--success);
+        border-color: #2f7d2f;
+        color: #fff;
+      }
+      .btn.xs {
+        padding: 1px 6px;
+        font-size: 12px;
+      }
+      .btn.active {
+        background: var(--primary-hover);
+        border-color: #204d74;
+        color: #fff;
+        box-shadow: inset 0 3px 5px rgba(0, 0, 0, 0.25);
+      }
+      .btn-group {
+        display: inline-flex;
+      }
+      .btn-group .btn {
+        border-radius: 0;
+        margin-left: -1px;
+      }
+      .btn-group .btn:first-child {
+        border-radius: 3px 0 0 3px;
+        margin-left: 0;
+      }
+      .btn-group .btn:last-child {
+        border-radius: 0 3px 3px 0;
+      }
+      .toolbar {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+        margin-bottom: 10px;
+      }
+      input[type='text'],
+      input[type='number'],
+      select,
+      textarea {
+        background: #222;
+        color: #eee;
+        border: 1px solid #444;
+        border-radius: 3px;
+        padding: 4px 8px;
+        font: inherit;
+      }
+      input[type='range'] {
+        accent-color: var(--primary);
+      }
+      /* ── patterns list ── */
+      .list {
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        background: var(--panel);
+      }
+      .item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 8px;
+        border-top: 1px solid var(--line);
+      }
+      .item:first-child {
+        border-top: 0;
+      }
+      .item.active {
+        background: #25364a;
+      }
+      /* Saved-pattern previews, like the device: a 100x150 image (100 pixels x 150 frames, 5 s) shown
+     200x30 so each frame is one 30px row, stepped through with a looping background animation. */
+      @keyframes animateBackground {
+        0% {
+          background-position: 0 0;
+        }
+        100% {
+          background-position: 0 100%;
+        }
+      }
+      .thumb {
+        flex: none;
+        width: 200px;
+        height: 30px;
+        background-color: #000;
+        background-repeat: repeat;
+        background-size: 200px 4500px;
+        image-rendering: pixelated;
+        cursor: pointer;
+        border-radius: 2px;
+        animation: animateBackground 5s steps(149) infinite;
+      }
+      .thumb.pending {
+        animation: none;
+        background-image: linear-gradient(90deg, #1a1a1a, #2a2a2a, #1a1a1a);
+      }
+      @media (max-width: 600px) {
+        .thumb {
+          width: 120px;
+          background-size: 120px 4500px;
+        }
+      }
+      .item .pname {
+        flex: 1;
+        min-width: 90px;
+        overflow: hidden;
+        cursor: pointer;
+        line-height: 1.25;
+        overflow-wrap: anywhere;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+      }
+      .item .pname:hover {
+        text-decoration: underline;
+      }
+      .item .acts {
+        display: flex;
+        gap: 2px;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+      }
+      .playlist .item input[type='number'] {
+        width: 70px;
+      }
+      .playlist .item .pname {
+        cursor: default;
+      }
+      .playlist .item .pname:hover {
+        text-decoration: none;
+      }
+      .empty {
+        padding: 12px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .cur-tag {
+        font-size: 11px;
+        color: #8fc1ff;
+      }
+      /* ── edit ── */
+      .patgrid {
+        display: grid;
+        grid-template-columns: var(--split-cols, minmax(0, 1fr) clamp(320px, 30vw, 560px));
+        gap: 18px;
+        align-items: start;
+      }
+      .patside {
+        position: sticky;
+        top: calc(var(--pin-h, 0px) + 8px); /* below the pinned tabs and strip */
+      }
+      .patside .toolbar {
+        margin-top: 8px;
+      }
+      #patView {
+        height: 120px;
+      }
+      .editgrid {
+        display: grid;
+        grid-template-columns: var(--split-cols, minmax(0, 1fr) clamp(360px, 40vw, 760px));
+        gap: 18px;
+      }
+      .editor-wrap {
+        border: 1px solid #444;
+        border-radius: 3px;
+        background: var(--code-bg);
+      }
+      .editor-head {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding: 6px;
+        border-bottom: 1px solid #444;
+        flex-wrap: wrap;
+      }
+      .editor-head input[type='text'] {
+        flex: 1;
+        min-width: 140px;
+      }
+      /* Ace editors (idle_fingers theme, like the device) */
+      .ace-host {
+        width: 100%;
+      }
+      #code {
+        height: 62vh;
+        min-height: 480px;
+      }
+      .status {
+        padding: 4px 8px;
+        font: 12px var(--mono);
+        border-top: 1px solid #444;
+        color: var(--success);
+        cursor: default;
+        white-space: pre-wrap;
+      }
+      .status.err {
+        color: #ff7b72;
+        cursor: pointer;
+      }
+      .preview-box {
+        background: #000;
+        border: 1px solid #444;
+        border-radius: 3px;
+      }
+      canvas.view {
+        display: block;
+        width: 100%;
+        touch-action: none;
+        cursor: grab;
+      }
+      #editView {
+        height: 260px;
+      }
+      table.vars {
+        width: 100%;
+        border-collapse: collapse;
+        font: 12px var(--mono);
+      }
+      table.vars th {
+        text-align: left;
+        color: var(--muted);
+        font-weight: normal;
+        border-bottom: 1px solid #555;
+        padding: 3px 0;
+      }
+      table.vars td {
+        border-bottom: 1px solid #333;
+        padding: 3px 0;
+        vertical-align: top;
+        word-break: break-all;
+      }
+      table.vars td:first-child {
+        color: #aaa;
+        width: 42%;
+        padding-right: 8px;
+      }
+      /* ── controls ── */
+      .controls .control {
+        display: grid;
+        grid-template-columns: 110px 1fr auto;
+        gap: 8px;
+        align-items: center;
+        margin-bottom: 8px;
+      }
+      .controls .control > span:first-child {
+        color: #ccc;
+        font-size: 13px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .controls .control input[type='range'] {
+        width: 100%;
+      }
+      .controls .control input[type='color'] {
+        width: 60px;
+        height: 26px;
+        padding: 0;
+        border: 1px solid #555;
+        background: none;
+      }
+      .controls .val {
+        font: 12px var(--mono);
+        color: var(--muted);
+        min-width: 44px;
+        text-align: right;
+      }
+      .gauge {
+        height: 10px;
+        border-radius: 5px;
+        background: #333;
+        overflow: hidden;
+      }
+      .gauge > div {
+        height: 100%;
+        background: var(--primary);
+      }
+      /* ── mapper / settings ── */
+      /* Fills the window like the Edit tab: map editor takes the rest, preview grows with the window. */
+      .mapgrid {
+        display: grid;
+        grid-template-columns: var(--split-cols, minmax(0, 1fr) clamp(374px, 40vw, 760px));
+        gap: 26px;
+        align-items: start;
+      }
+      #mapText {
+        height: clamp(488px, 40vw, 760px);
+      }
+      .preview-box.square {
+        aspect-ratio: 1 / 1;
+        border: 2px solid #777;
+        position: relative;
+      }
+      .viewbtns {
+        position: absolute;
+        top: 6px;
+        right: 6px;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+      .viewbtns[hidden] {
+        display: none;
+      }
+      .viewbtns button {
+        background: rgba(40, 40, 40, 0.8);
+        color: #ddd;
+        border: 1px solid #555;
+        border-radius: 3px;
+        font: 11px/1 inherit;
+        padding: 4px 6px;
+        min-width: 52px;
+        cursor: pointer;
+        text-align: center;
+      }
+      .viewbtns button:hover {
+        background: rgba(70, 70, 70, 0.9);
+        color: #fff;
+      }
+      .viewbtns button.active {
+        background: var(--primary);
+        border-color: #2e6da4;
+        color: #fff;
+      }
+      .viewbtns button[data-view='spin'] {
+        margin-top: 4px;
+      }
+      .preview-box.square canvas {
+        height: 100%;
+      }
+      select.fullwidth {
+        width: 100%;
+        margin-top: 4px;
+      }
+      .mapnote {
+        color: #eee;
+        font-size: 13px;
+        margin: 8px 0;
+      }
+      .previewmode {
+        margin: 8px 0 0;
+      }
+      #mapShowHelp {
+        color: #bbb;
+      }
+      #mapControlsBox {
+        border-top: 1px solid var(--line);
+        padding-top: 8px;
+        margin-bottom: 8px;
+      }
+      ul.mapnote {
+        padding-left: 32px;
+      }
+      .mapdocs {
+        max-width: 932px;
+        margin-top: 28px;
+        border-top: 1px solid var(--line);
+        padding-top: 6px;
+        color: #ccc;
+      }
+      .mapdocs h3 {
+        margin-top: 18px;
+      }
+      .mapdocs pre {
+        background: var(--code-bg);
+        border: 1px solid #444;
+        border-radius: 3px;
+        padding: 8px 10px;
+        font: 12px/1.5 var(--mono);
+        overflow: auto;
+      }
+      .mapstatus {
+        font: 12px var(--mono);
+        margin-top: 6px;
+      }
+      .mapstatus.err {
+        color: #ff7b72;
+      }
+      .mapstatus.ok {
+        color: var(--success);
+      }
+      .form {
+        display: grid;
+        grid-template-columns: 200px minmax(0, 340px);
+        gap: 10px 14px;
+        align-items: center;
+      }
+      .form label {
+        color: #ccc;
+      }
+      .form .hint {
+        grid-column: 2;
+        margin-top: -6px;
+      }
+      .aligned .arow {
+        display: grid;
+        grid-template-columns: var(--split-cols, minmax(0, 1fr) minmax(0, 1fr));
+        gap: 0 24px;
+      }
+      .aligned .card .arow + .arow {
+        border-top: 1px solid var(--line);
+      }
+      .aligned .acell {
+        padding: 7px 0;
+        min-width: 0;
+      }
+      .aligned .card .dcell {
+        border-left: 1px solid var(--line);
+        padding-left: 18px;
+      }
+      .aligned .ahead .acell {
+        padding: 0;
+      }
+      .aligned .srow {
+        grid-template-columns: 150px minmax(0, 1fr);
+        gap: 4px 12px;
+      }
+      .aligned .srow .hint {
+        margin-top: 0;
+      }
+      .devset .row2 {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .devset input[type='number'],
+      .devset input[type='time'] {
+        max-width: 120px;
+      }
+      .devset .restart {
+        color: var(--warn, #e3b341);
+      }
+      .wifiform {
+        margin-top: 10px;
+        border-top: 1px solid var(--line);
+        padding-top: 10px;
+      }
+      .wifiform .confirm {
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+        margin: 8px 0;
+      }
+      .backupsum ul {
+        margin: 4px 0 8px 18px;
+        padding: 0;
+      }
+      .devprogress {
+        width: 100%;
+        height: 6px;
+        margin-top: 8px;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 12px 14px;
+        margin-bottom: 16px;
+      }
+      .stats {
+        font: 12px var(--mono);
+        color: var(--muted);
+      }
+      section[hidden] {
+        display: none !important;
+      }
+      /* ── map from videos ── */
+      .scan {
+        max-width: 932px;
+      }
+      .scansteps {
+        padding-left: 22px;
+        margin: 0;
+        color: #ccc;
+        font-size: 13px;
+      }
+      .scansteps li {
+        margin-bottom: 10px;
+      }
+      .scansteps .toolbar {
+        margin: 6px 0 0;
+      }
+      .scanclips {
+        display: grid;
+        gap: 8px;
+      }
+      .clip {
+        display: grid;
+        grid-template-columns: 160px 1fr auto;
+        gap: 12px;
+        align-items: center;
+        background: #1c1c1c;
+        border: 1px solid #444;
+        border-radius: 3px;
+        padding: 6px;
+      }
+      .clip img {
+        width: 160px;
+        height: 90px;
+        object-fit: contain;
+        background: #000;
+        display: block;
+      }
+      .clip .thumb {
+        width: 160px;
+        height: 90px;
+        background: #000;
+      }
+      .clip .name {
+        font-weight: bold;
+        color: #eee;
+        word-break: break-all;
+      }
+      .clip .msg {
+        font: 12px var(--mono);
+        color: var(--muted);
+        margin-top: 4px;
+      }
+      .clip .msg.err {
+        color: #ff7b72;
+      }
+      .clip .msg.ok {
+        color: var(--success);
+      }
+      .clip .bar {
+        height: 6px;
+        background: #333;
+        border-radius: 3px;
+        margin-top: 6px;
+        overflow: hidden;
+      }
+      .clip .bar > div {
+        height: 100%;
+        width: 0;
+        background: var(--primary);
+        transition: width 0.2s;
+      }
+      .scanresult {
+        margin-top: 10px;
+        border-top: 1px solid var(--line);
+        padding-top: 8px;
+        font-size: 13px;
+        color: #ddd;
+      }
+      .buildprompt {
+        margin-top: 8px;
+        padding: 6px 8px;
+        border: 1px solid #2f81f7;
+        border-radius: 6px;
+      }
+      .buildbar {
+        height: 6px;
+        margin-top: 6px;
+        border-radius: 3px;
+        background: var(--line);
+        overflow: hidden;
+      }
+      .buildbar > div {
+        height: 100%;
+        width: 0;
+        background: #2f81f7;
+        transition: width 0.3s;
+      }
+      .countnote {
+        margin-top: 4px;
+      }
+      .scanresult .warn,
+      .countnote .warn {
+        color: #e3b341;
+      }
+      .scanweak {
+        margin-top: 8px;
+      }
+      .weaklist {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+        gap: 8px;
+        margin-top: 6px;
+      }
+      .weakcard {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        padding: 4px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: none;
+        color: inherit;
+        font: inherit;
+        font-size: 12px;
+        text-align: left;
+        cursor: zoom-in;
+      }
+      .weakcard:hover {
+        border-color: #e3b341;
+      }
+      .weakcard img {
+        width: 100%;
+        border-radius: 4px;
+      }
+      .weakview {
+        max-width: 96vw;
+        max-height: 96vh;
+        padding: 8px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: #111;
+        color: #ddd;
+      }
+      .weakview::backdrop {
+        background: rgba(0, 0, 0, 0.7);
+      }
+      .weakview img {
+        display: block;
+        max-width: calc(96vw - 20px);
+        max-height: calc(96vh - 60px);
+        margin-top: 6px;
+      }
+      /* Pixelblaze connection chip (top bar) */
+      .devchip {
+        position: relative;
+        display: flex;
+        align-items: center;
+        padding: 0 10px;
+      }
+      .devchip-btn {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        max-width: 320px;
+        background: #2b2b2b;
+        color: #ccc;
+        border: 1px solid #555;
+        border-radius: 12px;
+        padding: 3px 10px;
+        font: 12px inherit;
+        cursor: pointer;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .devchip-btn:hover {
+        border-color: #888;
+        color: #fff;
+      }
+      .devchip .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #666;
+        flex: none;
+      }
+      .devchip.on .dot {
+        background: #3fb950;
+      }
+      .devchip.on.warn .dot {
+        background: #e3b341;
+      }
+      .devmenu {
+        position: absolute;
+        right: 8px;
+        top: calc(100% + 4px);
+        z-index: 20;
+        width: 380px;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 10px 12px;
+        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+      }
+      .devmenu[hidden] {
+        display: none;
+      }
+      .devmenu-title {
+        font-weight: bold;
+        margin-bottom: 4px;
+      }
+      .devmenu input {
+        flex: 1;
+      }
+      .ok {
+        color: var(--success);
+      }
+      .err {
+        color: #ff7b72;
+      }
+      .where {
+        font-size: 11px;
+        color: var(--muted);
+        margin-right: 6px;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+      }
+      .tag.kind {
+        border-color: #3b5b85;
+        color: #9ecbff;
+      }
+      .tag.kSound {
+        border-color: #7a4f9a;
+        color: #d2a8ff;
+      }
+      .aiask {
+        position: fixed;
+        inset: 0;
+        z-index: 1000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(0, 0, 0, 0.55);
+      }
+      .aiask .card {
+        max-width: 460px;
+        border: 1px solid #8a6a2a;
+        box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
+      }
+      .aiask h3 {
+        margin: 4px 0 8px;
+      }
+      .onlinelist {
+        max-height: 420px;
+        overflow: auto;
+        margin: 8px 0;
+      }
+      .onlinelist label {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding: 3px 0;
+      }
+      .onlinelist .votes {
+        margin-left: auto;
+      }
+      .tag {
+        display: inline-block;
+        font-size: 10px;
+        padding: 0 5px;
+        margin-left: 6px;
+        border-radius: 8px;
+        border: 1px solid #3a6a3a;
+        color: #7fd17f;
+        vertical-align: middle;
+      }
+      details.menu {
+        display: inline-block;
+        position: relative;
+      }
+      details.menu > summary {
+        list-style: none;
+      }
+      details.menu > summary::-webkit-details-marker {
+        display: none;
+      }
+      details.menu > div {
+        position: absolute;
+        right: 0;
+        z-index: 10;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 170px;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 3px;
+        padding: 4px;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+      }
+      details.menu > div button {
+        text-align: left;
+      }
+      /* Pixelblaze connection, inside Map from videos */
+      .devstatus {
+        margin-top: 4px;
+      }
+      .devstatus.ok {
+        color: var(--success);
+      }
+      .devstatus.err,
+      .scansteps .err,
+      #importMsg.err {
+        color: #ff7b72;
+      }
+      .devfound {
+        display: inline-flex;
+        gap: 4px;
+        flex-wrap: wrap;
+      }
+      .byhand {
+        margin-top: 6px;
+      }
+      .byhand summary {
+        cursor: pointer;
+        color: var(--muted);
+      }
+      /* Frozen headings: only the lists (Patterns) and the settings rows (Settings) scroll under them.
+         --pin-h is the pinned top bar; --seq-h the Patterns sequencer block; --set-h the Settings head. */
+      .stickhead,
+      .colhead,
+      .sethead {
+        position: sticky;
+        z-index: 15;
+        background: var(--bg);
+        display: flow-root; /* keep the headings' margins inside the opaque box */
+      }
+      .stickhead,
+      .sethead {
+        top: var(--pin-h, 0px);
+      }
+      .colhead {
+        top: calc(var(--pin-h, 0px) + var(--seq-h, 0px));
+        z-index: 14;
+      }
+      .aligned .asec > h3 {
+        position: sticky;
+        top: calc(var(--pin-h, 0px) + var(--set-h, 0px));
+        z-index: 14;
+        background: var(--bg);
+        margin: 0;
+        padding: 14px 0 8px;
+      }
+      /* hover tips (tips.ts): one small note that follows the control under the mouse */
+      #hoverTip {
+        position: fixed;
+        z-index: 2000;
+        max-width: 280px;
+        padding: 5px 9px;
+        background: #2d2d2d;
+        color: #eee;
+        border: 1px solid #5a5a5a;
+        border-radius: 4px;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+        font-size: 12px;
+        line-height: 1.4;
+        white-space: pre-line;
+        pointer-events: none;
+      }
+      @media (max-width: 900px) {
+        .patside {
+          position: static;
+        }
+        .cols,
+        .patgrid,
+        .editgrid,
+        .mapgrid {
+          grid-template-columns: 1fr;
+        }
+        .form {
+          grid-template-columns: 1fr;
+        }
+        .form .hint {
+          grid-column: 1;
+        }
+        .navright {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- The tabs and the emulator strip stay at the top while the page scrolls. -->
+    <header class="pinned" id="pinnedTop">
+      <nav class="top">
+        <div class="brand">
+          <span><b>Pixelblaze</b> Emulator - <span id="brandName">Pixelblaze</span></span>
+        </div>
+        <div class="tabs" role="tablist">
+          <button data-tab="patterns" class="active" role="tab">Patterns</button>
+          <button data-tab="edit" role="tab">Edit</button>
+          <button data-tab="mapper" role="tab">Mapper</button>
+          <button data-tab="settings" role="tab">Settings</button>
+        </div>
+        <div class="navright"><span id="navStats">⏱ –</span></div>
+        <div class="devchip" id="devChip" hidden>
+          <button id="devChipBtn" class="devchip-btn" type="button" aria-haspopup="true" aria-expanded="false">
+            <span class="dot" aria-hidden="true"></span><span id="devChipText">No Pixelblaze</span>
+          </button>
+          <div class="devmenu" id="devMenu" hidden>
+            <div class="devmenu-title">Pixelblaze</div>
+            <div id="devMenuState" class="small muted">Not connected.</div>
+            <div class="toolbar">
+              <input
+                id="devAddress"
+                type="text"
+                placeholder="IP address, e.g. 192.168.1.50"
+                aria-label="Pixelblaze address"
+              />
+              <button class="btn primary" id="devConnect" type="button">Connect</button>
+            </div>
+            <div class="toolbar">
+              <button class="btn" id="devFind" type="button">Find on this network</button>
+              <span id="devFound" class="devfound"></span>
+            </div>
+            <div class="toolbar">
+              <button class="btn" id="devRefresh" type="button" hidden>Refresh</button>
+              <button class="btn danger" id="devDisconnect" type="button" hidden>Disconnect</button>
+            </div>
+            <p class="small muted" style="margin: 0">
+              Firmware 3.5 or later can be controlled. The app only talks to the Pixelblaze when you ask it to (and
+              checks what it's playing every 15 seconds).
+            </p>
+          </div>
+        </div>
+      </nav>
+      <div class="nowbar">
+        <button id="stripToggle" class="badge1d" type="button" title="Show or hide the live 1D preview">1D</button>
+        <div class="strip">
+          <canvas id="strip1d" width="100" height="1" aria-hidden="true"></canvas>
+          <span class="name"
+            ><span class="where" title="What this app is playing (not the Pixelblaze)">Emulator</span
+            ><span id="nowName">–</span></span
+          >
+        </div>
+        <span class="bulb" aria-hidden="true">💡</span>
+        <input id="brightness" type="range" min="0" max="1" step="0.01" value="1" aria-label="Brightness" />
+      </div>
+    </header>
+
+    <!-- ───────────── Patterns ───────────── -->
+    <section id="tab-patterns" class="page wide">
+      <div class="patgrid">
+        <div class="patmain">
+          <!-- Frozen while the pattern lists scroll: the sequencer, then each column's heading. -->
+          <div class="stickhead" id="seqHead">
+            <h2>Sequencer <span class="muted small">(the emulator)</span></h2>
+            <div class="toolbar">
+              <div class="btn-group" id="seqMode">
+                <button class="btn primary" data-mode="off" type="button">Off</button>
+                <button class="btn primary" data-mode="shuffle" type="button">Shuffle All</button>
+                <button class="btn primary" data-mode="playlist" type="button">Playlist</button>
+              </div>
+            </div>
+            <div class="toolbar">
+              <div class="btn-group">
+                <button class="btn" id="seqRestart" type="button">⏮ Restart</button>
+                <button class="btn" id="seqPrev" type="button">⏪ Previous</button>
+                <button class="btn" id="seqPlay" type="button">⏸ Pause</button>
+                <button class="btn" id="seqNext" type="button">Next ⏩</button>
+              </div>
+              <label class="muted small"
+                >Shuffle every <input id="shuffleSecs" type="number" min="1" value="15" style="width: 64px" /> s</label
+              >
+              <span id="seqInfo" class="muted small"></span>
+            </div>
+          </div>
+          <div class="cols">
+            <div>
+              <div class="colhead">
+                <h2>
+                  Library <span class="muted small">on this computer</span>
+                  <button class="btn xs primary" id="newPattern" type="button">New pattern</button>
+                  <button
+                    class="btn xs"
+                    id="importPattern"
+                    type="button"
+                    title="Pattern code (.js) or Pixelblaze exports (.epe)"
+                  >
+                    Import .js / .epe
+                  </button>
+                  <button
+                    class="btn xs"
+                    id="onlineBtn"
+                    type="button"
+                    title="Download popular patterns from the Pixelblaze pattern library (patterns.electromage.com)"
+                    hidden
+                  >
+                    Get from online library…
+                  </button>
+                  <input id="importFile" type="file" accept=".js,.txt,.epe" multiple hidden />
+                  <span id="importMsg" class="small muted"></span>
+                </h2>
+                <div class="toolbar" id="libFilter"></div>
+              </div>
+              <div class="card" id="onlineBox" hidden></div>
+              <div class="list" id="patternList"></div>
+            </div>
+            <div>
+              <div id="devPatternsBox" hidden>
+                <div class="colhead">
+                  <h2>
+                    On <span id="devPatternsName">the Pixelblaze</span>
+                    <button class="btn xs" id="devPatternsRefresh" type="button">Refresh</button>
+                    <button
+                      class="btn xs"
+                      id="devCopyAll"
+                      type="button"
+                      title="Copy every pattern not yet in the library"
+                    >
+                      Copy all to library
+                    </button>
+                  </h2>
+                  <div id="devPatternsMsg" class="small muted"></div>
+                </div>
+                <div class="list" id="devPatternList"></div>
+              </div>
+              <div id="devPatternsOff" class="card small muted" hidden>
+                Connect to a Pixelblaze (top right) to see its patterns here, copy them into your library, and send
+                yours to it.
+              </div>
+              <div class="colhead">
+                <h2>Playlist <span class="muted small">(the emulator)</span></h2>
+              </div>
+              <div class="list playlist" id="playlist"></div>
+            </div>
+          </div>
+        </div>
+        <aside class="patside">
+          <h2>
+            Preview <span class="muted small" id="patPrevName"></span>
+            <span class="previewsrc" data-preview-src hidden></span>
+          </h2>
+          <div class="preview-box" id="patStripBox">
+            <canvas id="patView" class="view" aria-label="Pattern preview"></canvas>
+          </div>
+          <div class="preview-box square" id="patMapBox" hidden>
+            <canvas id="patMapView" class="view" aria-label="Pattern preview on the map (drag to rotate)"></canvas>
+            <div class="viewbtns" id="patViewBtns" role="group" aria-label="View">
+              <button type="button" data-view="front" title="Look at the front (from +z: z points toward the front)">
+                Front
+              </button>
+              <button type="button" data-view="back" title="Look at the back (from -z)">Back</button>
+              <button type="button" data-view="top" title="Look down from the top">Top</button>
+              <button type="button" data-view="bottom" title="Look up from the bottom">Bottom</button>
+              <button type="button" data-view="left" title="Look at the left side (from -x)">Left</button>
+              <button type="button" data-view="right" title="Look at the right side (from +x)">Right</button>
+              <button type="button" data-view="spin" title="Spin slowly (also: double-click the preview)">Spin</button>
+            </div>
+          </div>
+          <div class="audiobar" data-audio-bar hidden></div>
+          <div class="toolbar" id="patPrevActs"></div>
+          <div class="small" id="patPrevMsg"></div>
+          <div id="patternControlsCard" class="card" hidden>
+            <h3 style="margin-top: 0">Controls</h3>
+            <div class="controls" id="patternControls"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ───────────── Edit ───────────── -->
+    <section id="tab-edit" class="page wide" hidden>
+      <div class="editgrid">
+        <div>
+          <h2 id="editTitle">New Pattern</h2>
+          <div class="editor-wrap">
+            <div class="editor-head">
+              <button class="btn" id="openFile" type="button">Open file</button>
+              <input id="fileInput" type="file" accept=".js,.txt,.epe" hidden />
+              <button class="btn" id="editNew" type="button">New Pattern</button>
+              <label class="muted small" for="patternName">Name</label>
+              <input id="patternName" type="text" placeholder="Pattern name" />
+              <button class="btn primary" id="saveBtn" type="button">Save</button>
+              <button class="btn" id="saveNewBtn" type="button">Save as new</button>
+              <button class="btn" id="exportBtn" type="button">Export</button>
+            </div>
+            <div id="code" class="ace-host" aria-label="Pattern code"></div>
+            <div id="status" class="status">Enter code above. Everything you type is compiled on the fly.</div>
+          </div>
+        </div>
+        <div>
+          <h3>Preview <span class="previewsrc" data-preview-src hidden></span></h3>
+          <div class="preview-box" id="editStripBox">
+            <canvas id="editView" class="view" aria-label="Pattern preview"></canvas>
+          </div>
+          <!-- With a 2D or 3D map: the same device-style renderer and camera as the Mapper preview. -->
+          <div class="preview-box square" id="editMapBox" hidden>
+            <canvas id="editMapView" class="view" aria-label="Pattern preview on the map (drag to rotate)"></canvas>
+            <div class="viewbtns" id="editViewBtns" role="group" aria-label="View">
+              <button type="button" data-view="front" title="Look at the front (from +z: z points toward the front)">
+                Front
+              </button>
+              <button type="button" data-view="back" title="Look at the back (from -z)">Back</button>
+              <button type="button" data-view="top" title="Look down from the top (from +y: y points up)">Top</button>
+              <button type="button" data-view="bottom" title="Look up from the bottom (from -y)">Bottom</button>
+              <button type="button" data-view="left" title="Look at the left side (from -x)">Left</button>
+              <button type="button" data-view="right" title="Look at the right side (from +x)">Right</button>
+              <button
+                type="button"
+                data-view="spin"
+                title="Spin slowly, like the Pixelblaze preview (also: double-click the preview)"
+              >
+                Spin
+              </button>
+            </div>
+          </div>
+          <div class="audiobar" data-audio-bar hidden></div>
+          <h3>Controls</h3>
+          <div class="controls" id="editControls"></div>
+          <h3 style="display: flex; align-items: center; gap: 8px">
+            Vars Watch <button class="btn xs success" id="varsToggle" type="button">Enabled</button>
+          </h3>
+          <div id="vars"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───────────── Mapper ───────────── -->
+    <section id="tab-mapper" class="page wide" hidden>
+      <!-- Desktop app only: build the map from phone videos of the scan pattern. -->
+      <div class="card scan" id="scanCard" hidden>
+        <h3 style="margin-top: 0">Map from videos</h3>
+        <ol class="scansteps">
+          <li>
+            <b>Connect to your Pixelblaze</b> (firmware 3.5 or later), so the app can play the scan pattern and send the
+            map for you.
+            <div class="toolbar">
+              <button class="btn" id="scanConnect" type="button">Connect…</button>
+              <span id="devStatus" class="devstatus muted small"
+                >Not connected. You can also do these steps by hand.</span
+              >
+            </div>
+          </li>
+          <li>
+            <b>Set the pixel count.</b> If you know exactly how many LEDs you have, use that number here (Settings) and
+            on the Pixelblaze. If you don't, use a number you're sure is more than you have: the scan finds how many
+            there really are, as long as you have no more than that number. Don't go under; any LEDs past the count
+            won't be scanned.
+            <div id="scanCountNote" class="countnote"></div>
+            <div class="toolbar" id="devCountRow" hidden>
+              <span class="muted small" id="devCountMsg"></span>
+              <button class="btn xs" id="devUseTheirs" type="button"></button>
+              <button class="btn xs" id="devSetTheirs" type="button"></button>
+            </div>
+          </li>
+          <li>
+            <b>Play the scan pattern on your Pixelblaze.</b>
+            <div class="toolbar" id="devScanRow" hidden>
+              <button class="btn primary" id="devScanStart" type="button">Play scan pattern on the Pixelblaze</button>
+              <button class="btn" id="devScanStop" type="button" hidden></button>
+              <span class="muted small" id="devScanMsg"></span>
+            </div>
+            <details id="scanByHand" class="byhand">
+              <summary>Or copy it in by hand</summary>
+              Copy it into a new pattern in the Pixelblaze editor and save it.
+              <div class="toolbar">
+                <button class="btn" id="scanCopy" type="button">Copy scan pattern</button>
+                <button class="btn" id="scanSaveJs" type="button">Save as .js</button>
+                <button class="btn" id="scanTry" type="button">Play it here</button>
+                <span class="muted small" id="scanCopied"></span>
+              </div>
+            </details>
+          </li>
+          <li>
+            <b>Film it.</b> Record about 10 seconds from each of 5 to 10 spots around the lights, holding the phone
+            still and upright, with every LED in the frame if you can. Space the spots about 45 to 60 degrees apart, so
+            every LED is seen from at least three of them; one clip on its own gives a flat 2D map. On iPhone, set
+            Camera &gt; Formats to <i>Most Compatible</i>.
+          </li>
+          <li>
+            <b>Import the clips</b> and build the map.
+            <div class="toolbar">
+              <button class="btn primary" id="scanImport" type="button">Import videos…</button>
+              <button class="btn success" id="scanBuild" type="button" disabled>Build map</button>
+              <label class="muted small"
+                >LED spacing
+                <input id="scanSpacing" type="number" min="1" step="0.1" value="16.7" style="width: 64px" /> mm</label
+              >
+            </div>
+          </li>
+        </ol>
+        <div id="scanClips" class="scanclips"></div>
+        <div id="scanBuildPrompt" class="toolbar buildprompt" hidden>
+          <span id="scanBuildPromptMsg"></span>
+          <button
+            class="btn primary"
+            id="scanBuildNow"
+            type="button"
+            title="Work out every LED's position from the clips"
+          >
+            Build map
+          </button>
+        </div>
+        <div id="scanResult" class="scanresult" hidden>
+          <div id="scanSummary"></div>
+          <div id="scanBuildBar" class="buildbar" hidden><div></div></div>
+          <div class="toolbar">
+            <button class="btn" id="scanCoverage" type="button">Show coverage</button>
+            <button class="btn primary" id="devSendMap" type="button" hidden>Send map to the Pixelblaze</button>
+            <button class="btn" id="scanCopyMap" type="button">Copy map for Pixelblaze</button>
+            <span class="muted small" id="scanMapCopied"></span>
+          </div>
+          <div id="scanWeak" class="scanweak" hidden>
+            <div class="toolbar">
+              <b>Weak spots</b>
+              <span class="muted small" id="scanWeakNote"></span>
+              <span style="flex: 1"></span>
+              <button
+                class="btn xs"
+                id="scanWeakSave"
+                type="button"
+                title="Save every weak-spot picture as a JPEG into a folder you pick"
+              >
+                Save pictures
+              </button>
+              <span class="muted small" id="scanWeakSaved"></span>
+            </div>
+            <div id="scanWeakList" class="weaklist"></div>
+          </div>
+        </div>
+        <dialog id="weakView" class="weakview">
+          <div class="toolbar">
+            <span id="weakViewTitle"></span>
+            <span style="flex: 1"></span>
+            <button class="btn xs" id="weakPrev" type="button" title="Previous weak spot">&larr;</button>
+            <button class="btn xs" id="weakNext" type="button" title="Next weak spot">&rarr;</button>
+            <button class="btn xs" id="weakClose" type="button" title="Close (Esc)">Close</button>
+          </div>
+          <img id="weakViewImg" alt="Weak spot picture" />
+        </dialog>
+      </div>
+      <!-- Same layout as the device's Mapper tab: example picker, editor + Save, square preview, Fill / Contain. -->
+      <div class="toolbar" style="margin-top: 4px">
+        <select id="mapExample" aria-label="Map example">
+          <optgroup label="Pixelblaze examples">
+            <option value="ring">Ring</option>
+            <option value="matrix">Matrix</option>
+            <option value="panels">Multiple Panel Matrix</option>
+            <option value="cube">Volumetric Cube</option>
+            <option value="walled">Walled Cube</option>
+          </optgroup>
+        </select>
+        <button class="btn success" id="loadMapExample" type="button">Load Example</button>
+        <span style="width: 12px"></span>
+        <button class="btn" id="mapOpen" type="button" title="A map file: a JSON array of points, or a map function">
+          Open map file…
+        </button>
+        <input id="mapFile" type="file" accept=".json,.txt,.js" hidden />
+        <button class="btn" id="mapSaveFile" type="button">Save map file…</button>
+        <span id="mapDevBox" hidden>
+          <span style="width: 12px; display: inline-block"></span>
+          <button class="btn" id="mapFromDev" type="button">Get map from Pixelblaze</button>
+          <button class="btn primary" id="mapToDev" type="button">Send map to Pixelblaze</button>
+        </span>
+      </div>
+      <div class="toolbar" style="margin-top: 0">
+        <span id="mapXferMsg" class="small muted"></span>
+        <span id="mapDevState" class="small muted"></span>
+      </div>
+      <h2>Pixel Mapper <span class="muted small">(this app's map)</span></h2>
+      <div class="mapgrid">
+        <div>
+          <div class="editor-wrap">
+            <div id="mapText" class="ace-host" aria-label="Pixel map"></div>
+          </div>
+          <div id="mapStatus" class="mapstatus"></div>
+          <button class="btn" id="saveMap" type="button" style="margin-top: 6px">Save</button>
+        </div>
+        <div>
+          <div class="preview-box square">
+            <canvas id="mapView" class="view" aria-label="Map preview (drag to rotate)"></canvas>
+            <div class="viewbtns" id="viewBtns" role="group" aria-label="View">
+              <button type="button" data-view="front" title="Look at the front (from +z: z points toward the front)">
+                Front
+              </button>
+              <button type="button" data-view="back" title="Look at the back (from -z)">Back</button>
+              <button type="button" data-view="top" title="Look down from the top (from +y: y points up)">Top</button>
+              <button type="button" data-view="bottom" title="Look up from the bottom (from -y)">Bottom</button>
+              <button type="button" data-view="left" title="Look at the left side (from -x)">Left</button>
+              <button type="button" data-view="right" title="Look at the right side (from +x)">Right</button>
+              <button
+                type="button"
+                data-view="spin"
+                title="Spin slowly, like the Pixelblaze Mapper (also: double-click the preview)"
+              >
+                Spin
+              </button>
+            </div>
+          </div>
+          <div class="toolbar previewmode">
+            <div class="btn-group" id="mapShow" role="radiogroup" aria-label="Preview shows">
+              <button class="btn" data-show="rainbow" type="button" role="radio">Rainbow</button>
+              <button class="btn" data-show="pattern" type="button" role="radio">Pattern</button>
+            </div>
+            <span class="muted small" id="mapShowName"></span>
+          </div>
+          <p class="mapnote" id="mapShowHelp"></p>
+          <div id="mapControlsBox" hidden>
+            <div class="controls" id="mapControls"></div>
+          </div>
+          <select id="mapMode" class="fullwidth" aria-label="Map scaling">
+            <option value="fill">Fill</option>
+            <option value="contain">Contain</option>
+          </select>
+          <p class="mapnote">Map coordinates are scaled into world units: a 1×1 world for 2D maps, 1×1×1 for 3D.</p>
+          <ul class="mapnote">
+            <li>Fill: each axis is stretched or squeezed to fill the whole world.</li>
+            <li>Contain: the aspect ratio is kept, and the map is scaled so its largest dimension fills the world.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="mapdocs">
+        <h3>How pixel maps work</h3>
+        <p>
+          A pixel map tells patterns where each LED physically is, so a 2D or 3D pattern can follow the real shape of a
+          matrix, ring, costume or anything else. Give every pixel a pair of coordinates for 2D, or three for 3D.
+        </p>
+        <p>
+          Once a map is saved, patterns that export <code>render2D(index, x, y)</code> or
+          <code>render3D(index, x, y, z)</code> use it in place of <code>render(index)</code>. Many patterns provide all
+          three so they work on any layout.
+        </p>
+        <h3>World units</h3>
+        <p>
+          Enter coordinates in whatever units are convenient (inches, millimeters, grid steps). They are scaled to
+          values from 0 to 1 using the map's own extent, with Fill or Contain above deciding how each axis is scaled.
+        </p>
+        <h3>Editing a map</h3>
+        <p>
+          Valid changes in the editor are applied straight away, so the preview and the playing pattern update as you
+          type. Click <b>Save</b> to keep the map; until then, reloading the page brings back the last saved map.
+        </p>
+        <h3>JSON array</h3>
+        <p>
+          One entry per pixel, each an array of x, y and optionally z. Four pixels at the corners of a square, going
+          clockwise from the top left:
+        </p>
+        <pre>[[0, 0], [10, 0], [10, 10], [0, 10]]</pre>
+        <h3>JavaScript function</h3>
+        <p>
+          For repeating or computed layouts, write a function that takes <code>pixelCount</code> and returns the array.
+          It runs once in your browser as ordinary JavaScript, not the Pixelblaze language, so use
+          <code>Math.sin()</code> rather than <code>sin()</code>. If the map depends on <code>pixelCount</code>, save
+          the map again after changing the pixel count in Settings. The examples above are all written this way.
+        </p>
+        <h3>Using the map in a pattern</h3>
+        <p>
+          In the pattern (Edit tab), <code>x</code>, <code>y</code> and <code>z</code> arrive in world units from 0 to
+          1. For example, this colors a 2D map by position:
+        </p>
+        <pre>
+export function render2D(index, x, y) {
+  hsv(x, 1, y)
+}</pre>
+      </div>
+    </section>
+
+    <!-- ───────────── Settings ───────────── -->
+    <section id="tab-settings" class="page" hidden>
+      <h2>Settings</h2>
+      <div id="settingsCols">
+        <div id="appSettingsCol">
+          <h3 id="appSettingsTitle" hidden>This app (emulator)</h3>
+          <div class="card">
+            <div class="form">
+              <label for="setName">Name</label><input id="setName" type="text" /> <label for="setPixels">Pixels</label
+              ><input id="setPixels" type="number" min="1" max="10000" />
+              <div class="hint muted small">Number of LEDs. Patterns restart when this changes.</div>
+              <label for="setLedType">LED type</label>
+              <select id="setLedType">
+                <option>WS2812/SK6812/NeoPixel</option>
+                <option>APA102/SK9822/DotStar</option>
+                <option>Output Expander</option>
+              </select>
+              <div class="hint muted small">Shown for familiarity; the emulator draws colors directly.</div>
+              <label for="setOrder">Color order</label>
+              <select id="setOrder">
+                <option>GRB</option>
+                <option>RGB</option>
+                <option>BGR</option>
+                <option>BRG</option>
+                <option>RBG</option>
+                <option>GBR</option>
+              </select>
+              <label for="setMaxBright">Brightness limit</label
+              ><input id="setMaxBright" type="range" min="0.05" max="1" step="0.01" />
+            </div>
+          </div>
+          <h3>Display</h3>
+          <div class="card">
+            <div class="form">
+              <label for="setView">View</label>
+              <select id="setView">
+                <option value="auto">Auto (from map)</option>
+                <option value="1d">Strip</option>
+                <option value="2d">2D</option>
+                <option value="3d">3D</option>
+              </select>
+              <label for="setDot">Dot size</label><input id="setDot" type="range" min="0.3" max="2.5" step="0.05" />
+              <label for="setGamma">LED-like brightness</label><input id="setGamma" type="checkbox" />
+              <div class="hint muted small">Brightens dim colors to look more like real LEDs than a monitor.</div>
+              <label for="setOff">Show unlit pixels</label><input id="setOff" type="checkbox" />
+              <label for="setSpeed">Simulation speed</label>
+              <select id="setSpeed">
+                <option value="0.25">0.25×</option>
+                <option value="0.5">0.5×</option>
+                <option value="1">1×</option>
+                <option value="2">2×</option>
+                <option value="4">4×</option>
+              </select>
+              <label for="setTips">Hover tips</label><input id="setTips" type="checkbox" />
+            </div>
+          </div>
+          <h3>Backup of this app</h3>
+          <div class="card">
+            <div class="toolbar">
+              <button class="btn" id="backupBtn" type="button">Download backup</button>
+              <button class="btn" id="restoreBtn" type="button">Restore from backup</button>
+              <input id="restoreFile" type="file" accept=".json" hidden />
+              <button class="btn danger" id="resetBtn" type="button">Reset to examples</button>
+            </div>
+            <p class="muted small" style="margin: 0">
+              Patterns, playlist, map and settings are kept on this computer. A backup file moves them to another
+              computer or browser.
+            </p>
+          </div>
+          <div id="aiBox" hidden>
+            <h3>AI connector</h3>
+            <div class="card">
+              <label class="small"
+                ><input type="checkbox" id="aiOn" /> Let AI tools (Claude Code, Cursor, VS Code…) work this app</label
+              >
+              <p class="muted small">
+                Uses MCP (Model Context Protocol). An AI tool on this computer can then read and change your pattern
+                library, try patterns, look at the preview and set the map. There is no access to the Pixelblaze's WiFi
+                or settings. Only this computer can connect, with the token below.
+              </p>
+              <label class="small"
+                ><input type="checkbox" id="aiAskFirst" /> Ask me before the AI plays, saves or deletes patterns, or
+                sends a map, on the Pixelblaze</label
+              >
+              <div class="small" id="aiState"></div>
+              <div id="aiDetails" hidden>
+                <div class="small">Address: <code id="aiUrl"></code></div>
+                <div class="toolbar small">
+                  Token: <code id="aiToken"></code>
+                  <button class="btn xs" id="aiShowToken" type="button">Show</button>
+                  <button
+                    class="btn xs"
+                    id="aiNewToken"
+                    type="button"
+                    title="Make a new token; old setups stop working"
+                  >
+                    New token
+                  </button>
+                </div>
+                <div class="toolbar">
+                  <button
+                    class="btn xs primary"
+                    id="aiCopyClaude"
+                    type="button"
+                    title="A command to run once in a terminal"
+                  >
+                    Copy Claude Code command
+                  </button>
+                  <button
+                    class="btn xs"
+                    id="aiCopyJson"
+                    type="button"
+                    title="For tools set up with an mcpServers JSON file"
+                  >
+                    Copy JSON settings
+                  </button>
+                </div>
+                <p class="muted small" style="margin: 0">
+                  Keep the token private: anyone with it can use the connector while the app is open.
+                </p>
+              </div>
+              <span class="small" id="aiMsg"></span>
+            </div>
+          </div>
+          <div id="supportBox" hidden>
+            <h3>Support</h3>
+            <div class="card">
+              <div class="toolbar">
+                <button class="btn" id="diagBtn" type="button">Copy diagnostics</button>
+                <span class="muted small" id="diagStatus"></span>
+              </div>
+              <p class="muted small" style="margin: 0">
+                Copies the app and library versions and the recent log, to paste into a bug report.
+              </p>
+            </div>
+          </div>
+        </div>
+        <div id="devSettingsCol" hidden>
+          <h3>Pixelblaze <span class="muted" id="devSetWho"></span></h3>
+          <div class="card muted" id="devSettingsOff">
+            Connect to a Pixelblaze (the chip in the top bar) to see and change its settings, WiFi and backups.
+          </div>
+          <div id="devSettingsBox" hidden>
+            <div class="small" id="devSetStatus"></div>
+            <div class="card" id="devWifiCard"></div>
+            <div class="card" id="devBackupCard"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <script>
+      /*__BUNDLE__*/
+    </script>
+  </body>
+</html>

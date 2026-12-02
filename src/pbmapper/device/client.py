@@ -1,0 +1,375 @@
+"""Talking to a Pixelblaze on the local network.
+
+Each operation opens its own short websocket connection and closes it again: the device copes
+badly with connections held open for long, and the app only needs a handful of commands.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import socket
+import time
+import urllib.parse
+import urllib.request
+import uuid
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass
+from typing import Any
+
+from websockets.exceptions import WebSocketException
+from websockets.sync.client import ClientConnection, connect
+
+from pbmapper.device import protocol as p
+from pbmapper.device.pbp import SavedPattern, decode_pbp, encode_pbp
+from pbmapper.device.settings import validate
+
+log = logging.getLogger(__name__)
+
+
+class DeviceError(RuntimeError):
+    """Something went wrong talking to the Pixelblaze; the message is meant for the user."""
+
+
+@dataclass(frozen=True)
+class DeviceInfo:
+    address: str
+    name: str
+    pixel_count: int
+    firmware: str
+    active_program_id: str | None
+    active_program_name: str | None
+    chip_id: str = ""  # stays the same if the device's address changes
+    map_fit: str = "fill"  # the device Mapper's Fill / Contain choice
+
+    @property
+    def supported(self) -> bool:
+        """Firmware 3.5+: the compiler can be found in its web page and maps use 16-bit coordinates."""
+        # Pixelblaze versions read as decimals: 3.47 < 3.5 < 3.51 < 3.70.
+        try:
+            version = float(".".join(self.firmware.split(".")[:2]))
+        except ValueError:
+            return False
+        return version >= 3.5
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "address": self.address,
+            "name": self.name,
+            "pixelCount": self.pixel_count,
+            "firmware": self.firmware,
+            "activeProgramId": self.active_program_id,
+            "activeProgramName": self.active_program_name,
+            "supported": self.supported,
+            "chipId": self.chip_id,
+            "mapFit": self.map_fit,
+        }
+
+
+class Pixelblaze:
+    def __init__(self, address: str, timeout: float = 5.0, ws_port: int = 81, http_port: int = 80) -> None:
+        self.address = address.strip()
+        self.timeout = timeout
+        self.ws_port = ws_port  # the ports are fixed on real devices; tests use a fake on others
+        self.http_port = http_port
+
+    # -- plumbing ----------------------------------------------------------------------------
+    @contextmanager
+    def _ws(self) -> Iterator[ClientConnection]:
+        try:
+            with connect(
+                f"ws://{self.address}:{self.ws_port}", open_timeout=self.timeout, close_timeout=1, max_size=None
+            ) as ws:
+                yield ws
+        except (OSError, TimeoutError, WebSocketException) as e:
+            raise DeviceError(f"Couldn't reach a Pixelblaze at {self.address} ({e}).") from e
+
+    def _read(self, ws: ClientConnection, until: float) -> Iterator[str | bytes]:
+        while (left := until - time.monotonic()) > 0:
+            try:
+                yield ws.recv(timeout=left)
+            except TimeoutError:
+                return
+
+    def _wait_json(self, ws: ClientConnection, key: str, seconds: float) -> dict[str, Any] | None:
+        for msg in self._read(ws, time.monotonic() + seconds):
+            if isinstance(msg, str):
+                data = json.loads(msg)
+                if key in data:
+                    return dict(data)
+        return None
+
+    def _http(self, path: str, data: bytes | None = None, content_type: str | None = None) -> bytes:
+        req = urllib.request.Request(f"http://{self.address}:{self.http_port}{path}", data=data)
+        if content_type:
+            req.add_header("Content-Type", content_type)
+        try:
+            with urllib.request.urlopen(req, timeout=max(self.timeout, 15)) as resp:
+                return bytes(resp.read())
+        except OSError as e:
+            raise DeviceError(f"The Pixelblaze at {self.address} didn't answer {path} ({e}).") from e
+
+    # -- reading -----------------------------------------------------------------------------
+    def info(self) -> DeviceInfo:
+        with self._ws() as ws:
+            ws.send(json.dumps({"getConfig": True}))
+            settings: dict[str, Any] = {}
+            active: dict[str, Any] = {}
+            for msg in self._read(ws, time.monotonic() + 3):
+                if isinstance(msg, str):
+                    data = json.loads(msg)
+                    if "pixelCount" in data:
+                        settings = data
+                    if "activeProgram" in data:
+                        active = data["activeProgram"] or {}
+                if settings and active:
+                    break
+        if not settings:
+            raise DeviceError(f"{self.address} answered, but not like a Pixelblaze.")
+        return DeviceInfo(
+            self.address,
+            str(settings.get("name", "Pixelblaze")),
+            int(settings["pixelCount"]),
+            str(settings.get("ver", "?")),
+            active.get("activeProgramId") or None,
+            active.get("name") or None,
+            str(settings.get("chipId", "")),
+            "contain" if settings.get("mapperFit") == 1 else "fill",
+        )
+
+    def settings(self) -> dict[str, Any]:
+        """All settings the device reports (``getConfig``)."""
+        with self._ws() as ws:
+            ws.send(json.dumps({"getConfig": True}))
+            for msg in self._read(ws, time.monotonic() + 3):
+                if isinstance(msg, str):
+                    data = json.loads(msg)
+                    if "pixelCount" in data:
+                        return dict(data)
+        raise DeviceError("The Pixelblaze didn't send its settings.")
+
+    def set_settings(self, values: dict[str, Any]) -> dict[str, Any]:
+        """Change settings (only the ones the app allows; see settings.py). Returns what was sent."""
+        clean = validate(values)
+        if not clean:
+            return {}
+        current = self.settings() if ("ledType" in clean or "sequencerMode" in clean) else {}
+        if "ledType" in clean and "dataSpeed" not in clean:
+            clean["dataSpeed"] = current.get("dataSpeed")  # the device expects them together
+        # Setting the sequencer mode also starts the sequencer (seen on firmware 3.70), so say
+        # afterwards whether it should be running: as requested, or as it was.
+        run = clean.pop("runSequencer", current.get("runSequencer") if "sequencerMode" in clean else None)
+        with self._ws() as ws:
+            ws.send(json.dumps({**clean, "save": True}))
+            self._wait_json(ws, "ack", 1.5)
+            if run is not None:
+                ws.send(json.dumps({"runSequencer": bool(run)}))
+                self._wait_json(ws, "ack", 1.0)
+        if run is not None:
+            clean["runSequencer"] = bool(run)
+        return clean
+
+    def wifi_status(self) -> dict[str, Any]:
+        """How the device is on the network: status, ip, ssid (client mode), mac."""
+        return dict(json.loads(self._http("/wifistatus")))
+
+    def wifi_save(self, mode: str, ssid: str = "", passphrase: str = "", discover: bool = True) -> None:
+        """Change the device's WiFi, as its WiFi page does. The device leaves this network straight away.
+
+        mode: "CLIENT" (join ``ssid``), "AP" (make its own network ``ssid``, optional password of 8+
+        characters) or "SETUP" (restart into the open setup network). The password is sent to the
+        device only; it is never logged or stored.
+        """
+        mode = mode.upper()
+        if mode not in ("CLIENT", "AP", "SETUP"):
+            raise DeviceError(f"Unknown WiFi mode {mode!r}.")
+        if mode != "SETUP" and not 1 <= len(ssid) <= 32:
+            raise DeviceError("The network name must be 1 to 32 characters.")
+        if mode != "SETUP" and passphrase and not 8 <= len(passphrase) <= 63:
+            raise DeviceError("A WiFi password must be 8 to 63 characters (or leave it empty).")
+        form = urllib.parse.urlencode(
+            {"mode": mode, "ssid": ssid, "passphrase": passphrase, "discover": "true" if discover else "false"}
+        ).encode()
+        self._http("/wifisave", form, "application/x-www-form-urlencoded; charset=UTF-8")
+
+    def program_file(self, program_id: str) -> bytes:
+        """A saved pattern's file exactly as the device stores it."""
+        return self._http(f"/p/{program_id}")
+
+    def put_program_file(self, program_id: str, blob: bytes) -> None:
+        """Store a saved-pattern file under ``program_id`` (new, or replacing it)."""
+        with self._ws() as ws:
+            for frame in p.frames(p.PUT_SOURCE_CODE, program_id.encode() + blob):
+                ws.send(frame)
+            self._wait_json(ws, "ack", 3.0)
+
+    def programs(self) -> list[tuple[str, str]]:
+        """Saved patterns as (id, name)."""
+        with self._ws() as ws:
+            ws.send(json.dumps({"listPrograms": True}))
+            payload = b""
+            for msg in self._read(ws, time.monotonic() + 5):
+                if isinstance(msg, bytes) and len(msg) >= 2 and msg[0] == p.GET_PROGRAM_LIST:
+                    payload += msg[2:]
+                    if msg[1] & p.LAST:
+                        return p.decode_program_list(payload)
+        raise DeviceError("The Pixelblaze didn't send its list of patterns.")
+
+    def pattern(self, program_id: str) -> SavedPattern:
+        """A saved pattern: name, source, preview and bytecode."""
+        return decode_pbp(program_id, self._http(f"/p/{program_id}"))
+
+    def save_pattern(
+        self, name: str, source: str, preview_jpeg: bytes, bytecode: bytes, program_id: str | None = None
+    ) -> str:
+        """Save a pattern among the device's patterns (a new one, or replacing ``program_id``). Returns its id."""
+        if not p.bytecode_is_well_formed(bytecode):
+            raise DeviceError("The compiled pattern looks damaged; not saving it.")
+        pid = program_id or p.make_program_id("")
+        payload = pid.encode() + encode_pbp(name, source, preview_jpeg, bytecode)
+        with self._ws() as ws:
+            for frame in p.frames(p.PUT_SOURCE_CODE, payload):
+                ws.send(frame)
+            self._wait_json(ws, "ack", 3.0)
+        # The device writes to flash after the last frame; confirm it shows up.
+        for _ in range(10):
+            if any(i == pid for i, _ in self.programs()):
+                return pid
+            time.sleep(0.5)
+        raise DeviceError(f'The Pixelblaze didn\'t confirm saving "{name}". Check its pattern list.')
+
+    def delete_pattern(self, program_id: str) -> None:
+        with self._ws() as ws:
+            ws.send(json.dumps({"deleteProgram": program_id}))
+            self._wait_json(ws, "ack", 1.0)
+
+    def map_text(self) -> str | None:
+        """The map source shown in the device's Mapper tab (JSON array or a JavaScript function)."""
+        try:
+            return self._http("/pixelmap.txt").decode("utf-8", errors="replace") or None
+        except DeviceError:
+            return None
+
+    def compiler_env(self) -> str:
+        """The JavaScript of the device's own pattern compiler (see protocol.compiler_env)."""
+        return p.compiler_env(self._http("/index.html.gz"))
+
+    def map_blob(self) -> bytes | None:
+        try:
+            blob = self._http("/pixelmap.dat")
+        except DeviceError:
+            return None
+        return blob or None
+
+    # -- changing things ---------------------------------------------------------------------
+    def set_pixel_count(self, n: int) -> None:
+        with self._ws() as ws:
+            ws.send(json.dumps({"pixelCount": int(n), "save": True}))
+            self._wait_json(ws, "ack", 1.0)
+
+    def run_bytecode(self, code: bytes, name: str, program_id: str | None = None) -> str:
+        """Load compiled bytecode and play it, without saving it among the device's patterns.
+
+        The device's saved patterns are untouched; switching back to one (``play``) ends this.
+        """
+        if not p.bytecode_is_well_formed(code):
+            raise DeviceError("The compiled pattern looks damaged; not sending it.")
+        pid = program_id or p.make_program_id()
+        with self._ws() as ws:
+            ws.send(
+                json.dumps(
+                    {"pause": True, "setCode": {"size": len(code), "crc": p.crc32(code), "name": name, "id": pid}}
+                )
+            )
+            self._wait_json(ws, "ack", 2.0)
+            for frame in p.frames(p.PUT_BYTE_CODE, code):
+                ws.send(frame)
+            self._wait_json(ws, "ack", 2.0)
+            ws.send(json.dumps({"setControls": {}}))
+            ws.send(json.dumps({"pause": False}))
+            self._wait_json(ws, "ack", 2.0)
+        return pid
+
+    def play(self, program_id: str) -> None:
+        """Switch to a saved pattern (and remember it as the one to start with)."""
+        with self._ws() as ws:
+            ws.send(json.dumps({"activeProgramId": program_id, "save": True}))
+            self._wait_json(ws, "activeProgram", 2.0)
+
+    def send_map(self, points: Sequence[Sequence[float]], source_text: str, mode: str = "fill") -> bytes:
+        """Install a pixel map: the files the device's Mapper keeps, then the live map, saved."""
+        return self.send_map_data(p.encode_map(points, mode), source_text, mode)
+
+    def send_map_data(self, blob: bytes, source_text: str, mode: str = "fill") -> bytes:
+        """Install an already-encoded map (``pixelmap.dat`` contents) with its source text."""
+        self._upload("/pixelmap.txt", source_text.encode("utf-8"))
+        self._upload("/pixelmap.dat", blob)
+        with self._ws() as ws:
+            for frame in p.frames(p.PUT_PIXEL_MAP, blob):
+                ws.send(frame)
+            self._wait_json(ws, "ack", 2.0)
+            ws.send(json.dumps({"savePixelMap": True}))
+            self._wait_json(ws, "ack", 2.0)
+            # Keep the device Mapper's own Fill / Contain choice in step (0 Fill, 1 Contain).
+            ws.send(json.dumps({"mapperFit": 1 if mode == "contain" else 0}))
+            self._wait_json(ws, "ack", 1.0)
+        return blob
+
+    def _upload(self, path: str, data: bytes) -> None:
+        """Store a file on the device (multipart POST to /edit, as its own web page does)."""
+        boundary = uuid.uuid4().hex
+        body = (
+            (
+                f'--{boundary}\r\nContent-Disposition: form-data; name="data"; filename="{path}"\r\n'
+                "Content-Type: application/octet-stream\r\n\r\n"
+            ).encode()
+            + data
+            + f"\r\n--{boundary}--\r\n".encode()
+        )
+        self._http("/edit", body, f"multipart/form-data; boundary={boundary}")
+
+
+def discover(seconds: float = 2.0) -> list[str]:
+    """Addresses of Pixelblazes on the local network.
+
+    Listens for their discovery broadcasts and sends one probe, which every Pixelblaze answers.
+    """
+    found: set[str] = set()
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        try:
+            sock.bind(("", p.BEACON_PORT))
+        except OSError:
+            sock.bind(("", 0))  # another program holds the port; replies to our probe still arrive
+        sock.settimeout(0.2)
+        me = _local_ip()
+        if me:
+            with suppress(OSError):  # no broadcast route: passive listening still finds them
+                sock.sendto(p.beacon_packet(me, int(time.time() * 1000)), ("255.255.255.255", p.BEACON_PORT))
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            try:
+                data, (ip, _port) = sock.recvfrom(64)
+            except TimeoutError:
+                continue
+            except OSError:
+                break
+            if ip != me and p.parse_discovery(data) is not None:
+                found.add(ip)
+    finally:
+        sock.close()
+    return sorted(found, key=lambda a: tuple(int(x) for x in a.split(".")))
+
+
+def _local_ip() -> str:
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))  # no packet is sent; this picks the outgoing interface
+        return str(s.getsockname()[0])
+    except OSError:
+        return ""
+    finally:
+        s.close()

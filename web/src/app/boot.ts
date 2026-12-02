@@ -1,0 +1,27 @@
+// (Re)loading the page's state into the UI: at startup, and after Restore or Reset in Settings.
+
+import { loadIntoEditor, newEditorBuffer } from './editTab.ts'
+import { refreshMapGutter, setMapStatus } from './mapperTab.ts'
+import { renderAll } from './render.ts'
+import { activate, applyMapFromState, rt, views } from './runtime.ts'
+import { loadSettingsForm } from './settingsTab.ts'
+import { patternById, save, state } from './state.ts'
+
+export function boot(): void {
+  loadSettingsForm()
+  for (const v of Object.values(views)) v.setGamma(state.settings.gamma)
+  const err = applyMapFromState()
+  if (err) setMapStatus(false, `Saved map couldn't be loaded: ${err}`)
+  else if (state.mapText.trim()) setMapStatus(true, 'Looks ok, pixel map is live!')
+  refreshMapGutter()
+  const first = patternById(state.activeId) ?? state.patterns[0]
+  if (first) {
+    activate(first.id, { keepEditor: true })
+    loadIntoEditor(first)
+  } else {
+    rt.liveName = ''
+    newEditorBuffer()
+  }
+  save()
+  renderAll()
+}

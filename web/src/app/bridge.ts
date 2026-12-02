@@ -1,0 +1,185 @@
+// The Python side of the desktop app (window.pywebview.api), as the page sees it. In a plain
+// browser there is no bridge: isDesktop() is false and the desktop-only features stay hidden.
+
+import type { SoundSensors } from '../engine/emulator.ts'
+
+export interface DeviceInfo {
+  address: string
+  name: string
+  pixelCount: number
+  firmware: string
+  activeProgramId: string | null
+  activeProgramName: string | null
+  supported: boolean
+  chipId: string
+  mapFit: 'fill' | 'contain'
+}
+
+export interface DevicePattern {
+  id: string
+  name: string
+  source: string
+  /** JPEG data URL, or empty. */
+  preview: string
+}
+
+export interface DeviceMap {
+  text: string
+  count: number
+  dims: number
+  fit: 'fill' | 'contain'
+  /** Normalized 0..1 points (used when the device has no map text). */
+  points: number[][]
+}
+
+export interface AudioStatus {
+  running: boolean
+  device: string
+  error: string
+  gain: number
+  /** The automatic level on top of the sensitivity (louder when the PC plays quietly). */
+  autoGain: number
+}
+
+export interface OnlinePattern {
+  id: string
+  name: string
+  votes: number
+  features: string[]
+  source: string
+  /** JPEG data URL from the site, or empty. */
+  preview: string
+  url: string
+}
+
+export interface ClipInfo {
+  id: string
+  name: string
+  found?: number
+  loops?: number
+  error?: string
+  thumb?: string
+}
+
+export interface BuildResult {
+  mode: '2d' | '3d'
+  points: number[][]
+  status: number[]
+  views: number[]
+  counts: { measured: number; one_view?: number; interpolated: number; guessed: number; beyond_last_seen: number }
+  last_seen: number
+  clips_used: string[]
+  clips_rejected: Record<string, string>
+  rms_px: number
+  /** Clumps of weak LEDs (one clip, filled in, guessed), each with a picture from its best clip. */
+  weak?: WeakSpotInfo[]
+}
+
+export interface WeakSpotInfo {
+  summary: string
+  first: number
+  last: number
+  count: number
+  clip: string
+  visible: number
+  thumb: string
+}
+
+export interface PyApi {
+  scan_pattern(n: number): Promise<string>
+  pick_videos(): Promise<string[] | null>
+  decode_clip(id: string, path: string, n: number): Promise<ClipInfo>
+  forget_clip(id: string): Promise<void>
+  build_map(ids: string[], n: number, spacingMm: number): Promise<BuildResult>
+  weak_spot_image(k: number): Promise<string>
+  save_weak_spots(): Promise<string | null>
+  save_text(defaultName: string, text: string): Promise<string | null>
+  diagnostics(): Promise<string>
+  device_find(): Promise<DeviceInfo[]>
+  device_info(address: string): Promise<DeviceInfo>
+  device_compiler(address: string): Promise<string>
+  device_run(address: string, bytecode: number[], name: string): Promise<string>
+  device_play(address: string, programId: string): Promise<void>
+  device_set_pixels(address: string, n: number): Promise<void>
+  device_send_map(address: string, points: number[][], mode: string, text: string): Promise<number>
+  device_patterns(address: string): Promise<{ id: string; name: string }[]>
+  device_pattern(address: string, programId: string): Promise<DevicePattern>
+  device_save_pattern(
+    address: string,
+    name: string,
+    source: string,
+    bytecode: number[],
+    preview: string,
+    programId: string | null
+  ): Promise<string>
+  device_delete_pattern(address: string, programId: string): Promise<void>
+  device_map(address: string): Promise<DeviceMap>
+  library_popular(limit: number): Promise<OnlinePattern[]>
+  audio_start(gain: number): Promise<AudioStatus>
+  device_live_start(address: string): Promise<{ running: boolean; address: string; error: string }>
+  device_live_stop(): Promise<{ running: boolean; address: string; error: string }>
+  audio_stop(): Promise<AudioStatus>
+  audio_set_gain(gain: number): Promise<void>
+  audio_status(): Promise<AudioStatus>
+  /** The library file's JSON text, or null if there is none yet. */
+  library_load(): Promise<string | null>
+  /** Save the library file (false when the app has no data folder). */
+  library_save(text: string): Promise<boolean>
+  device_settings(
+    address: string
+  ): Promise<{ values: Record<string, unknown>; writable: string[]; needsRestart: string[] }>
+  /** Saves the changes; returns the keys that were sent. */
+  device_set_settings(address: string, values: Record<string, unknown>): Promise<string[]>
+  device_wifi_status(address: string): Promise<{ status?: number; ip?: string; ssid?: string; mac?: string }>
+  device_wifi(address: string, mode: 'AP' | 'CLIENT' | 'SETUP', ssid: string, passphrase: string): Promise<void>
+  /** Returns the saved path, or null if the user cancelled. Progress arrives via window.pbDevice. */
+  device_backup(address: string): Promise<string | null>
+  device_backup_open(): Promise<BackupSummary | null>
+  device_restore(address: string, parts: string[]): Promise<{ settings?: string[]; map?: boolean; patterns?: number }>
+  /** The AI connector (MCP): answer a tool call, and its settings. */
+  mcp_result(callId: string, result: string): Promise<void>
+  mcp_status(): Promise<McpSettings>
+  mcp_set_enabled(on: boolean): Promise<McpSettings>
+  mcp_new_token(): Promise<McpSettings>
+}
+
+export interface McpSettings {
+  enabled: boolean
+  running: boolean
+  port: number
+  url: string
+  token: string
+  error: string
+  configFile: string
+}
+
+export interface BackupSummary {
+  path: string
+  device: { name?: string; chipId?: string | number; firmware?: string; boardType?: string }
+  created: string
+  settings: Record<string, unknown>
+  mapPoints: number
+  patterns: string[]
+}
+
+declare global {
+  interface Window {
+    pywebview?: { api: PyApi }
+    pbScan?: { progress(id: string, frac: number, msg: string): void; building?(frac: number, msg: string): void }
+    pbDevice?: { progress(frac: number, msg: string): void }
+    pbAudio?: { feed(frame: SoundSensors): void }
+    pbLive?: { feed(rgbBase64: string): void }
+  }
+}
+
+export const isDesktop = (): boolean => !!window.pywebview?.api
+export const api = (): PyApi => window.pywebview!.api
+
+/** A user-facing message from a failed bridge call. */
+export const message = (e: unknown): string => String((e as Error)?.message ?? e)
+
+/** Run ``fn`` once pywebview's bridge is ready (it may arrive after the page loads). */
+export function whenDesktop(fn: () => void): void {
+  if (window.pywebview?.api) fn()
+  else window.addEventListener('pywebviewready', () => fn(), { once: true })
+}

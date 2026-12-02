@@ -1,0 +1,197 @@
+# Pixelblaze Emulator Mapper
+
+A desktop app for your own computer that works alongside the [Pixelblaze](https://electromage.com/pixelblaze)'s web
+page, for three things we always wanted from it:
+
+- **An emulator.** Write and run patterns on your PC, with or without a Pixelblaze on the desk. Same language, same
+  fixed-point math, same sliders, and your PC's sound standing in for a sensor board.
+- **Previews on your real layout.** See any pattern on your own map, in 3D, from the emulator or live from the
+  Pixelblaze.
+- **A 3D map from a few phone videos.** Play a scan pattern, walk around any jumble of LEDs (a tree, bushes, a
+  sculpture) filming short clips, and get a 3D map you can send straight to the Pixelblaze. No measuring, no
+  lighting one LED at a time.
+
+Everything runs and stays on your machine: your library, maps and clips. It also lets an AI assistant work the app
+for you (see *AI connector* below).
+
+It's laid out like the Pixelblaze's own web page (the same Patterns, Edit, Mapper and Settings tabs), so it should
+feel familiar if you already use that. If you want a more advanced IDE, with **shows** that combine and remix
+patterns on a timeline, plus extras like brightness, knobs and power limits added to any pattern, have a look at
+[PXLBLZ-IDE](https://pxlblz-ide.whiteroomsoftware.com/) by White Room Software. It does that beautifully, and we
+didn't try to copy it; this app's library borrows some of its stock patterns and example shapes.
+
+## Quick start
+
+1. **Install:** download `PixelblazeMapper-windows.zip` from [Releases](../../releases), unzip, run
+   `PixelblazeMapper.exe`.
+2. **Connect:** click *No Pixelblaze* in the top bar and pick your Pixelblaze, or type its address (firmware 3.5+).
+3. **Scan:** in the *Mapper* tab, under *Map from videos*, set the pixel count and click *Play scan pattern on the
+   Pixelblaze*.
+4. **Film:** about 10 seconds from each of 5 to 10 spots around the lights, 45 to 60 degrees apart. Hand-held is fine.
+5. **Build:** *Import videos…*, then *Build map*. Check *Weak spots* for places to film again, then *Send map to the
+   Pixelblaze*.
+
+**AI connector:** switch on *Settings > AI connector* and an AI assistant on your computer (Claude Code, Cursor,
+VS Code…) can work the app for you over MCP: write and check patterns, try them in the emulator, look at the
+preview, set the map, and play or save patterns on your Pixelblaze, asking you first if you want it to.
+See [AI connector](#ai-connector-mcp) below.
+
+> **Status: alpha.** Mapping is tested end to end on synthetic video (rendered with lens distortion, glow,
+> reflections, rolling shutter, noise and compression) and on one real 700-LED string filmed at night with a
+> hand-held iPhone (682 of 700 LEDs measured from 20 clips).
+> **Windows first:** the packaged app is built and tested on Windows 10/11. Running from source may work on macOS and
+> Linux (pywebview supports them) but is untested.
+
+## The emulator
+
+The emulator runs Pixelblaze patterns on your PC the way a Pixelblaze does: the same pattern language, 16.16
+fixed-point numbers (so overflow and rounding behave as on the device), the same `render`, `render2D` and `render3D`
+functions, sliders, color pickers and other controls, and the same map. Use it to write and debug patterns without
+hardware, to try a pattern on your map before it goes to the device, or to browse a big library quickly.
+
+- **Where it shows:** the strip under the top bar, and the previews on the Patterns, Edit and Mapper tabs (1D, 2D or
+  3D, following the map). Sound-reactive patterns hear what the PC is playing.
+- **Emulator or Pixelblaze?** The Patterns and Edit previews have an **Emulator | Pixelblaze** switch; the
+  highlighted button is what you're seeing. On *Pixelblaze*, the preview shows the connected device's own LEDs live,
+  on the device's map and pixel count, and a line under it names the device and the pattern it's playing; the
+  audio bar hides, since the device has its own sound input. On *Emulator*, the preview runs the pattern here, on
+  this app's map. The top-bar chip always shows which Pixelblaze is connected and what it's playing.
+- **Moving patterns back and forth:** the Patterns tab shows your **Library** (on this computer) next to the
+  patterns **On the Pixelblaze**. From the device: *Copy to library* (or *Update library copy* when they differ).
+  From the library: *Play on Pixelblaze* tries a pattern there without saving it, and *Save to Pixelblaze* adds it
+  to the device's patterns (saving again updates that copy). Patterns also come in and go out as `.js` or `.epe`
+  files, and from the [online pattern library](https://patterns.electromage.com/).
+
+![The emulator's Patterns tab](docs/images/patterns.jpg)
+
+## Mapping from videos
+
+The Quick start covers the steps; the details:
+
+- **Pixel count.** If you know exactly how many LEDs you have, use that number. If you don't, use a number you're
+  sure is more than you have: the scan finds how many there really are. Don't go under; LEDs past the count aren't
+  scanned. When the app and the Pixelblaze disagree, *Use N for both* makes them match.
+- **The scan pattern** plays by itself, forever: dark, red, green, blue, then the color-code steps (9 for up to
+  729 pixels), 300 ms each, about 4 s per loop. Every LED blinks its own code, so one clip identifies every LED it
+  sees. It isn't saved on the device; *Stop scan* switches back to what was playing. Older firmware (before 3.5)
+  works by hand: copy the scan pattern and the map in yourself.
+- **Filming.** About 10 seconds from each of 5 to 10 spots around the lights, about 45 to 60 degrees apart, so every
+  LED is seen from at least three of them, with as many LEDs in frame as you can. Hand-held is fine: the app steadies
+  the clips. One clip on its own gives a flat 2D map. On iPhone, *Most Compatible* (Settings > Camera > Formats)
+  avoids HEVC clips.
+- **After the build.** *Show coverage* colors each LED by how it was placed (green measured, yellow filled in, red
+  never seen). *Weak spots* shows a picture for each place the map is least sure of: the clip that sees it best,
+  with those LEDs circled and numbered, so you know where to film again. Maps use the Pixelblaze's 3D axes: x right,
+  y up, z toward the front.
+
+![The 3D map in the Mapper, colored by coverage](docs/images/mapper-coverage.jpg)
+
+## Your Pixelblaze and your library
+
+Connect from the Pixelblaze chip at the top right (*Find on this network*, or type its address); it shows which
+device you're connected to and what it's playing, and *Disconnect* is one click. The app only talks to the device when
+you ask (plus a quick check of what's playing every 15 seconds), and reconnects to it next time.
+
+- **Library and device side by side** (see *The emulator* above for moving patterns between them). You can also
+  copy all of the device's patterns into the library at once, or delete patterns from the device (it asks first).
+- **Categories.** The library can be filtered to 1D, 2D, 3D or sound-reactive patterns, worked out from each
+  pattern's code (which render functions it exports, and whether it reads the sound sensor).
+- **Starter patterns.** The library comes with 89 stock patterns from
+  [PXLBLZ-IDE](https://github.com/jon-whiteroomsoftware/PXLBLZ-IDE) (ISC license; the ones that compile on a real
+  Pixelblaze), and on first start the desktop app adds the 30 most popular patterns from the [online library](https://patterns.electromage.com/). Each set
+  is added once, so deleted patterns stay deleted.
+- **Sound-reactive patterns hear the PC.** The desktop app listens to whatever the PC is playing (the default
+  speaker) and gives patterns the same `frequencyData`, `energyAverage`, `maxFrequency` and `maxFrequencyMagnitude`
+  a Pixelblaze sensor board would, worked out the way the board's firmware does. A bar under the Patterns and Edit
+  previews shows the 32 bands it hears, with an on/off switch and a sensitivity slider; the level adjusts itself to
+  how loud the PC plays. Nothing is recorded or sent anywhere.
+- **Built-in patterns.** The app adds its own patterns to the library once: *Three-body noise plasma (fast)*,
+  *Aurora bands* and *Deep sparkle* (3D), and three sound-reactive *3D audio (Lawson)* patterns (Spectrum, Scroll,
+  Energy) ported from Scott Lawson's audio-reactive-led-strip. The sources are in `patterns/builtin/`;
+  `packaging/bundle_builtin_patterns.py` bundles them into the app.
+- **Sample shapes.** The Mapper's example picker has, besides the Pixelblaze's own five examples, PXLBLZ-IDE's
+  surfaces (square, wide, panel winding, cylinder), shells (cube, sphere, star, tetra) and volumes (cube, sphere,
+  star, tetra). Each is a mapper function, so it fits whatever pixel count is set.
+- **Online library.** *Get from online library…* lists the most popular patterns from the Pixelblaze pattern site
+  ([patterns.electromage.com](https://patterns.electromage.com/)), with the top 30 ticked, and copies the ones you pick into your library. The app ships
+  none of them: their authors licensed them for use with Pixelblaze, so they are downloaded only when you ask.
+- **Files.** Import `.js` or `.epe` (Pixelblaze exports, from its web page or other tools); export either.
+- **Maps.** In the Mapper: open or save a map file, *Get map from Pixelblaze*, *Send map to Pixelblaze* (which also
+  sets the device's Fill / Contain to match, and offers to fix the pixel count if the two differ). A line shows what
+  map the device has.
+- **What you're looking at.** The bar under the tabs is the emulator (labelled *Emulator*); the chip at the top right
+  is the device. Settings > *Download backup* saves the whole library.
+- **Device settings.** The Settings tab shows this app's settings next to the connected Pixelblaze's own, each on
+  the same row as its counterpart: name, LED
+  type and data speed, color order, brightness, sequencer, auto-off timer, CPU speed and the web-page modes. Changes
+  save to the device straight away; the ones that need a restart say so.
+- **Device backup.** *Back up this Pixelblaze* saves one file with its settings, map and every saved pattern (never
+  WiFi details). *Restore from a backup* shows what's in it and lets you pick settings, map and/or patterns; it adds
+  or replaces patterns but never deletes any, and keeps the target's own name when restoring onto another controller.
+- **WiFi and standalone use.** *Switch to its own network (access point)* makes the Pixelblaze run its own WiFi
+  network, for using it away from home; *Join a network* and *Restart in setup mode* bring it back. Each asks you to
+  confirm first, because the device leaves the network at once. The password goes to the device only. (Not yet
+  tried on hardware.)
+
+## AI connector (MCP)
+
+AI tools that speak the Model Context Protocol (Claude Code, Cursor, VS Code, Claude Desktop…) can work the app
+directly instead of through screenshots: read and change the pattern library, check code (in the emulator and with a
+connected Pixelblaze's own compiler), try patterns, look at the preview, set the map, and play or save patterns on
+the Pixelblaze.
+
+- **Off until you switch it on:** *Settings > AI connector*. It listens on this computer only
+  (`http://127.0.0.1:48651/mcp`) and needs the token shown there. *New token* locks out earlier setups.
+- **You stay in charge of the Pixelblaze:** playing or saving a pattern on it, or replacing its map, asks you in the
+  window first (*Allow* / *Don't allow*, optionally for the rest of the session; you can turn the question off in
+  *Settings > AI connector*). There is no access to its WiFi or settings. Deleting a library pattern the AI didn't add asks too.
+- **A map it sets can be undone** from the Mapper.
+- **Setting up a tool:** *Copy Claude Code command* gives a `claude mcp add …` line to run once in a terminal.
+  *Copy JSON settings* gives an `mcpServers` entry (URL plus `Authorization` header) for tools configured with JSON,
+  such as Cursor. Claude Desktop reaches a local server through `mcp-remote`
+  (`npx mcp-remote http://127.0.0.1:48651/mcp --header "Authorization: Bearer <token>"`). ChatGPT's connectors
+  expect a server on the internet, so they can't reach this one.
+- The app gives the AI a short guide to writing Pixelblaze code (fixed-point numbers, built-ins, speed on the
+  device), so it avoids the usual JavaScript habits that break on a Pixelblaze.
+
+## Install
+
+Download `PixelblazeMapper-windows.zip` from the [releases](../../releases), unzip it anywhere and run
+`PixelblazeMapper.exe`. Nothing else needs installing (Windows 10/11 include the WebView2 runtime the window uses).
+Saved patterns, maps and logs live in `%LOCALAPPDATA%\PixelblazeMapper`: the library is `library.json` there (with
+`library.bak.json`, the copy from before the current run), so its size isn't limited by the window's web storage.
+
+## How it works
+
+Every LED blinks its own sequence of red, green and blue, so one short clip identifies every visible LED at once.
+Each clip is decoded on its own (when the loop starts, which LED each lit pixel belongs to), then the clips are
+combined by structure from motion, with the LEDs themselves as the matched features. The details, and the known
+limits, are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Develop
+
+Requires Python 3.11+ with [uv](https://docs.astral.sh/uv/), and Node 22+ for the UI.
+
+```powershell
+uv sync --extra dev                 # Python environment from uv.lock
+uv run pixelblaze-mapper            # run the app (add --debug for dev tools and verbose logs)
+uv run pytest -m "not slow"         # unit and property tests (~15 s)
+uv run pytest -m slow               # end-to-end on rendered video (~1 min)
+uv run ruff check; uv run mypy      # lint and strict types
+```
+
+```powershell
+cd web; npm ci
+npm run check                       # typecheck, ESLint, Prettier, emulator tests
+npm run build                       # writes src/pbmapper/ui/index.html (committed, so Python-only checkouts run)
+```
+
+Build the Windows app with `uv run python packaging/build_exe.py` (writes `dist/PixelblazeMapper-windows.zip`).
+Pushing a `v*` tag builds and publishes it from CI. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Working with an AI coding assistant? [AGENTS.md](AGENTS.md) has the layout, commands and traps for it.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Bundled third-party components and acknowledgements are in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Pixelblaze is a trademark of ElectroMage; this project is independent
+and not affiliated with or endorsed by ElectroMage.

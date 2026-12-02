@@ -1,0 +1,104 @@
+// Entry point. The page is laid out like the Pixelblaze web UI (Patterns / Edit / Mapper / Settings)
+// and bundled into one offline HTML file by scripts/build.mjs. Importing a tab's module wires up its
+// controls; this file loads the saved state, picks the starting tab and starts the frame loop.
+
+import { boot } from './boot.ts'
+import { $ } from './dom.ts'
+import { whenDesktop } from './bridge.ts'
+import { setupDiagnostics, setupScanPanel } from './desktop.ts'
+import { setupDeviceBar } from './deviceBar.ts'
+import { setupDeviceMaps } from './deviceMaps.ts'
+import { setupDevicePatterns } from './devicePatterns.ts'
+import { setupDeviceSettings } from './deviceSettings.ts'
+import { setupOnlineLibrary } from './onlineLibrary.ts'
+import { seedStockPatterns } from './seedPatterns.ts'
+import { setupLibraryFile } from './libraryFile.ts'
+import { setupPcAudio } from './pcAudio.ts'
+import { setupLiveView } from './liveView.ts'
+import { setupMcpTools } from './mcpTools.ts'
+
+// Keep --pin-h equal to the pinned header's height, so sticky panels sit just below it, and
+// --seq-h to the Patterns tab's frozen sequencer block, so the column headings sit below that.
+{
+  const track = (id: string, prop: string) => {
+    const e = $(id)
+    const setH = () => {
+      if (e.offsetHeight) document.documentElement.style.setProperty(prop, `${e.offsetHeight}px`)
+    }
+    new ResizeObserver(setH).observe(e)
+    setH()
+  }
+  track('pinnedTop', '--pin-h')
+  track('seqHead', '--seq-h')
+}
+import { setupMapFiles } from './mapFiles.ts'
+import { frame } from './frame.ts'
+import { mapText, refreshMapGutter, saveMap } from './mapperTab.ts'
+import { renderAll, renderMapShow } from './render.ts'
+import { activate, rt } from './runtime.ts'
+import { state, uid } from './state.ts'
+import { type Tab, TABS, showTab } from './tabs.ts'
+import { queuePreview } from './thumbs.ts'
+import { setupSplitters } from './splitters.ts'
+import { setupTips } from './tips.ts'
+
+let startTab: Tab = 'patterns'
+try {
+  const t = sessionStorage.getItem('pbemu:tab') as Tab | null
+  if (t && TABS.includes(t)) startTab = t
+} catch {
+  /* storage blocked: start on Patterns */
+}
+boot()
+setupTips()
+setupSplitters()
+if (seedStockPatterns()) renderAll()
+setupMapFiles()
+showTab(startTab)
+requestAnimationFrame(frame)
+
+// Desktop app only: the Pixelblaze connection (top bar, Patterns, Mapper), "Map from videos" in the
+// Mapper tab, and Settings > Support. The parts that listen to the connection are set up before the
+// top bar reconnects to the remembered device.
+whenDesktop(setupLibraryFile) // first: the other parts work on the library it loads
+whenDesktop(setupDiagnostics)
+whenDesktop(setupPcAudio)
+whenDesktop(setupLiveView)
+whenDesktop(() => {
+  setupDevicePatterns()
+  setupDeviceMaps()
+  setupDeviceSettings()
+  setupOnlineLibrary()
+  setupMcpTools() // the AI connector's tools and its Settings card
+})
+whenDesktop(() =>
+  setupScanPanel({
+    pixelCount: () => state.settings.pixelCount,
+    playPattern(name, source) {
+      let p = state.patterns.find((x) => x.name === name)
+      if (p) p.source = source
+      else {
+        p = { id: uid(), name, source }
+        state.patterns.unshift(p)
+      }
+      queuePreview(p.id)
+      activate(p.id)
+    },
+    setMap(text) {
+      mapText.value = text
+      refreshMapGutter()
+      saveMap()
+    },
+    showPatternInPreview() {
+      rt.mapShow = 'pattern'
+      renderMapShow()
+    },
+    mapMode: () => state.mapMode,
+    setPixelCount(n) {
+      const e = $<HTMLInputElement>('setPixels')
+      e.value = String(n)
+      e.dispatchEvent(new Event('change'))
+    },
+  })
+)
+whenDesktop(setupDeviceBar)

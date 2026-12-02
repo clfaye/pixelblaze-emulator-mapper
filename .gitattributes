@@ -1,0 +1,13 @@
+# Normalize line endings in the repository (LF), whatever the platform.
+* text=auto eol=lf
+
+# Generated, but committed so the app runs from a plain checkout without Node.
+src/pbmapper/ui/index.html linguist-generated=true -diff
+web/package-lock.json linguist-generated=true
+uv.lock linguist-generated=true
+
+*.mp4 binary
+*.mov binary
+*.png binary
+*.jpg binary
+*.gif binary

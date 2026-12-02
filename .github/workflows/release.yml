@@ -1,0 +1,58 @@
+name: Release
+
+# Push a tag like v0.2.0 to build the Windows app and attach it to a GitHub release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build the UI
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked --extra dev
+      - name: Check the tag matches the version
+        shell: bash
+        run: |
+          v=$(uv run python -c "import pbmapper; print(pbmapper.__version__)")
+          test "v$v" = "${GITHUB_REF_NAME}" || { echo "tag ${GITHUB_REF_NAME} != version $v"; exit 1; }
+      - name: Build the app
+        run: uv run python packaging/build_exe.py
+      - name: Smoke test the packaged app
+        shell: bash
+        run: |
+          uv run python - <<'EOF'
+          import numpy as np
+          from pathlib import Path
+          from pbmapper.codebook import make_codebook
+          from pbmapper.loop import layout_for
+          from pbmapper.simulate import tree_points, write_clip
+          cb = make_codebook(200); lay = layout_for(cb); pts = tree_points(200, turns=4)
+          d = Path("smoke-clips"); d.mkdir()
+          for k, a in enumerate((0, 60, 120, 180)):
+              r = np.radians(a)
+              write_clip(d / f"c{k}.mp4", cb, lay, pts, np.array([2.6*np.sin(r), 1.1, 2.6*np.cos(r)]), size=(480, 270), seconds=8.5, seed=k)
+          EOF
+          ./dist/PixelblazeMapper/PixelblazeMapper.exe --ui-test smoke-clips --ui-test-pixels 200 --ui-test-report report.json --data-dir smoke-data
+          cat report.json
+          uv run python -c "import json, sys; sys.exit(0 if json.load(open('report.json'))['ok'] else 1)"
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/PixelblazeMapper-windows.zip
+          generate_release_notes: true

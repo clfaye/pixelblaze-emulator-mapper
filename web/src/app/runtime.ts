@@ -1,0 +1,153 @@
+// The emulator, the live map, and session state shared by the tabs.
+
+import { $ } from './dom.ts'
+import { PixelblazeEmulator } from '../engine/index.ts'
+import { CanvasView } from './canvasView.ts'
+import { loadIntoEditor } from './editTab.ts'
+import { parseMap } from './layouts.ts'
+import { MapPreview } from './mapPreview.ts'
+import { renderAll } from './render.ts'
+import { patternById, save, state } from './state.ts'
+import type { Tab } from './tabs.ts'
+
+export const emu = new PixelblazeEmulator()
+
+/** Session state shared by the tabs (not saved; see state.ts for what is). */
+export const rt = {
+  /** The parsed live map (null for a plain strip), and how it should be shown. */
+  map: null as number[][] | null,
+  mapView: '1d' as '1d' | '2d' | '3d',
+  /** Smallest / largest raw extent of the map's axes, used for dot size like the device. */
+  mapRatio: 1,
+  /** Mapper preview: the device-style test rainbow, or the pattern that's playing. */
+  mapShow: 'rainbow' as 'rainbow' | 'pattern',
+  running: true,
+  runtimeError: null as string | null,
+  /** Name shown in the now-playing bar. */
+  liveName: '',
+  /** True when the editor buffer (not a saved pattern) is what's running. */
+  editorLive: false,
+  currentTab: 'patterns' as Tab,
+  /** Sequencer: when the current pattern started, and the position in the playlist. */
+  seqStartedAt: performance.now(),
+  playlistPos: 0,
+  /** Edit tab: which saved pattern is in the editor, and whether it has unsaved changes. */
+  editingId: null as string | null,
+  editDirty: false,
+  /** Mapper tab: the map editor has changes that aren't saved. */
+  mapDirty: false,
+  varsEnabled: true,
+  /** Pixelblaze mode: the dimensions of the device's map in the visible preview (null: emulator). */
+  liveDims: null as number | null,
+}
+
+export const views = {
+  edit: new CanvasView($<HTMLCanvasElement>('editView')),
+  patterns: new CanvasView($<HTMLCanvasElement>('patView')),
+}
+// The Mapper preview is drawn the way the device draws its own (see mapPreview.ts).
+export const mapPreview = new MapPreview($<HTMLCanvasElement>('mapView'))
+;(window as unknown as { pbemuMapPreview: MapPreview }).pbemuMapPreview = mapPreview // for side-by-side checks
+// The Edit tab's preview uses the same renderer and camera when a 2D or 3D map is loaded.
+export const editMapPreview = new MapPreview($<HTMLCanvasElement>('editMapView'))
+// And the Patterns tab's preview, for trying patterns quickly.
+export const patMapPreview = new MapPreview($<HTMLCanvasElement>('patMapView'))
+export const previews: [string, MapPreview][] = [
+  ['viewBtns', mapPreview],
+  ['editViewBtns', editMapPreview],
+  ['patViewBtns', patMapPreview],
+]
+// Front / Back / Top / Bottom / Left / Right / Spin buttons down the right side of each preview.
+for (const [box, preview] of previews) {
+  for (const b of document.querySelectorAll<HTMLButtonElement>(`#${box} button`)) {
+    b.addEventListener('click', () => {
+      if (b.dataset.view === 'spin') preview.spin()
+      else preview.setView(b.dataset.view ?? 'front')
+      updateViewButtons()
+    })
+  }
+}
+export function updateViewButtons(): void {
+  for (const [box, preview] of previews) {
+    const dims = box !== 'viewBtns' && rt.liveDims !== null ? rt.liveDims : emu.mapDims
+    $(box).hidden = dims !== 3
+    for (const b of document.querySelectorAll<HTMLButtonElement>(`#${box} button`)) {
+      const on = b.dataset.view === 'spin' ? preview.autoSpin : preview.view === b.dataset.view
+      b.classList.toggle('active', on)
+      b.setAttribute('aria-pressed', String(on))
+    }
+  }
+}
+
+export function applyMapFromState(): string | null {
+  return applyMapText(state.mapText)
+}
+
+/** Install a map (JSON or mapper function) for playback without saving it. Returns an error or null. */
+export function applyMapText(source: string): string | null {
+  const text = source.trim()
+  if (!text) {
+    rt.map = null
+    rt.mapView = '1d'
+  } else {
+    try {
+      rt.map = parseMap(text, state.settings.pixelCount)
+    } catch (e) {
+      return (e as Error).message
+    }
+    const is3d = rt.map.some((p) => p.length >= 3)
+    rt.mapView = is3d ? '3d' : '2d'
+  }
+  emu.setPixelCount(state.settings.pixelCount)
+  emu.setMapMode(state.mapMode)
+  emu.setMap(rt.map)
+  for (const v of Object.values(views)) v.setPoints(rt.map, state.settings.pixelCount)
+  rt.mapRatio = 1
+  if (rt.map) {
+    const dims = rt.map.some((p) => p.length >= 3) ? 3 : 2
+    const spans = [0, 1, 2].slice(0, dims).map((d) => {
+      const v = rt.map!.map((p) => p[d] ?? 0)
+      return Math.max(...v) - Math.min(...v)
+    })
+    const big = Math.max(...spans)
+    rt.mapRatio = big > 0 ? Math.min(...spans) / big : 1
+  }
+  return null
+}
+
+/** Compile and run source. Returns an error message (and line) or null. */
+export function runSource(source: string, controlsFor: string | null): { msg: string; line: number } | null {
+  try {
+    emu.load(source)
+  } catch (e) {
+    const err = e as Error & { line?: number }
+    return { msg: err.message, line: err.line ?? 0 }
+  }
+  rt.runtimeError = null
+  const saved = controlsFor ? state.controls[controlsFor] : undefined
+  if (saved)
+    for (const [name, args] of Object.entries(saved)) {
+      if (emu.controls.some((c) => c.name === name)) {
+        try {
+          emu.callControl(name, ...args)
+        } catch {
+          /* reported on next frame */
+        }
+      }
+    }
+  return null
+}
+
+export function activate(id: string, opts: { keepEditor?: boolean } = {}): void {
+  const p = patternById(id)
+  if (!p) return
+  state.activeId = id
+  rt.editorLive = false
+  const err = runSource(p.source, p.id)
+  rt.liveName = p.name
+  rt.runtimeError = err ? err.msg : null
+  if (!opts.keepEditor && !rt.editDirty && rt.currentTab !== 'edit') loadIntoEditor(p)
+  rt.seqStartedAt = performance.now()
+  save()
+  renderAll()
+}
