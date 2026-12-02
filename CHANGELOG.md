@@ -3,7 +3,7 @@
 What changes in each version. Versions follow [semantic versioning](https://semver.org/). Newest first; each version
 lists what was **Added**, **Changed** and **Fixed**.
 
-## 0.2.0: first public release (unreleased)
+## 0.2.0: first public release (2026-12-02)
 
 A Windows desktop app that works alongside the Pixelblaze's own web page.
 

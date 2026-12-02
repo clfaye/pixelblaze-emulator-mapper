@@ -1,6 +1,6 @@
-"""Pixelblaze Mapper desktop app: the emulator UI in a window, with Python doing the video mapping.
+"""Pixelblaze Emulator Mapper desktop app: the emulator UI in a window, with Python doing the video mapping.
 
-pixelblaze-mapper [--debug] [--data-dir DIR] [--ui-test CLIPS [--ui-test-pixels N] [--ui-test-report FILE]]
+pixelblaze-emulator-mapper [--debug] [--data-dir DIR] [--ui-test CLIPS [--ui-test-pixels N] [--ui-test-report FILE]]
 """
 
 from __future__ import annotations
@@ -28,13 +28,30 @@ def ui_path() -> Path:
     raise FileNotFoundError("UI not built: run `npm install && npm run build` in web/")
 
 
+DATA_DIR_NAME = "PixelblazeEmulatorMapper"
+OLD_DATA_DIR_NAME = "PixelblazeMapper"  # before the rename to Pixelblaze Emulator Mapper
+
+
 def default_data_dir() -> Path:
-    root = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), ".local", "share")
-    return Path(root) / "PixelblazeMapper"
+    """The app's folder for the library, maps, logs and window storage.
+
+    Moves the folder over from the app's old name the first time; if that can't be done (an old copy of the app still
+    running, say), keeps using the old folder so nothing is lost.
+    """
+    root = Path(os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), ".local", "share"))
+    new, old = root / DATA_DIR_NAME, root / OLD_DATA_DIR_NAME
+    if not new.exists() and old.is_dir():
+        try:
+            old.rename(new)
+        except OSError:
+            return old
+    return new
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    p = argparse.ArgumentParser(prog="pixelblaze-mapper", description="Map Pixelblaze LEDs in 3D from phone videos.")
+    p = argparse.ArgumentParser(
+        prog="pixelblaze-emulator-mapper", description="Map Pixelblaze LEDs in 3D from phone videos."
+    )
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     p.add_argument("--debug", action="store_true", help="verbose logging and the browser dev tools")
     p.add_argument("--data-dir", type=Path, default=None, help="where saved patterns, maps and logs live")
@@ -50,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     data_dir: Path = args.data_dir or default_data_dir()
     log_file = setup_logging(data_dir / "logs", debug=args.debug)
-    log.info("Pixelblaze Mapper %s starting (data in %s)", __version__, data_dir)
+    log.info("Pixelblaze Emulator Mapper %s starting (data in %s)", __version__, data_dir)
 
     import webview
 
@@ -60,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
         picker = lambda: sorted(str(p) for p in clips_dir.glob("*.mp4"))  # noqa: E731
     api = Api(video_picker=picker, data_dir=data_dir)
     window = webview.create_window(
-        "Pixelblaze Mapper",
+        "Pixelblaze Emulator Mapper",
         url=ui_path().as_uri(),
         js_api=api,
         width=1280,

@@ -66,11 +66,11 @@ def pattern_source(n_pixels: int, step_ms: float = STEP_MS, level: float = LEVEL
     shift = "s % 9" if packed_hi is not None else "s"
     steps = PREAMBLE + cb.steps
     return f"""/*
-  Pixelblaze Mapper scan loop ({n_pixels} pixels).
+  Pixelblaze Emulator Mapper scan loop ({n_pixels} pixels).
 
   Plays by itself, forever: dark, red, green, blue, then {cb.steps} color-code steps,
   {step_ms:g} ms each ({steps * step_ms / 1000:g} s per loop). Film about 10 seconds from
-  each spot, holding the phone still, then import the clips into Pixelblaze Mapper.
+  each spot, holding the phone still, then import the clips into Pixelblaze Emulator Mapper.
 
   Set up for {n_pixels} pixels: set the Pixelblaze pixel count to the same number.
   If you don't know exactly how many LEDs you have, use a number that's more than

@@ -19,7 +19,7 @@ A Windows desktop app (Python 3.11+ with pywebview; TypeScript UI) that:
 
 | Path | What |
 |---|---|
-| `src/pbmapper/app.py` | Entry point (`pixelblaze-mapper`), window, command-line flags (`--debug`, `--data-dir`, `--ui-test…`) |
+| `src/pbmapper/app.py` | Entry point (`pixelblaze-emulator-mapper`), window, command-line flags (`--debug`, `--data-dir`, `--ui-test…`) |
 | `src/pbmapper/bridge.py` | `Api`: every method the page calls as `window.pywebview.api.<name>()`; also pushes progress to the page |
 | `src/pbmapper/codebook.py`, `loop.py` | The scan's per-LED colour codes and the scan pattern's source |
 | `src/pbmapper/decode/` | One clip → LED pixel candidates: `stabilize.py`, `timing.py`, `video.py`, `pixels.py`; tuning in `settings.py` |
@@ -40,7 +40,7 @@ of a fresh shell: refresh it from the machine and user PATH first.
 
 ```powershell
 uv sync --extra dev
-uv run pixelblaze-mapper --debug             # run the app from source
+uv run pixelblaze-emulator-mapper --debug         # run the app from source
 uv run ruff format src tests packaging; uv run ruff check src tests packaging; uv run mypy
 uv run pytest -m "not slow"                  # quick; `uv run pytest` runs everything (~75 s)
 cd web; npm ci; npm run check                # tsc, ESLint, Prettier, tests
@@ -64,7 +64,7 @@ All of these must pass before a change is done.
   note it in CHANGELOG.md.
 - **Text files are UTF-8 with LF line endings.** Windows PowerShell 5.1 `Get-Content`/`Set-Content` round trips
   garble non-ASCII characters; edit files with an editor or Python, not those cmdlets.
-- **`library.json`** (in `%LOCALAPPDATA%\PixelblazeMapper`) is the library's source of truth when the app starts;
+- **`library.json`** (in `%LOCALAPPDATA%\PixelblazeEmulatorMapper`) is the library's source of truth when the app starts;
   edit it only while the app is closed.
 - **The scan, decoding and solving are slow on real footage:** decoding a 10 s clip takes a while and solving
   20 clips about 2 minutes; run such jobs in the background.

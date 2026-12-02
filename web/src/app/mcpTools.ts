@@ -636,14 +636,14 @@ function setupMcpSettings(): void {
   $('aiCopyClaude').addEventListener('click', () => {
     if (!st) return
     void copy(
-      `claude mcp add --transport http pixelblaze-mapper ${st.url} --header "Authorization: Bearer ${st.token}"`,
+      `claude mcp add --transport http pixelblaze-emulator-mapper ${st.url} --header "Authorization: Bearer ${st.token}"`,
       'the Claude Code command (run it in a terminal)'
     )
   })
   $('aiCopyJson').addEventListener('click', () => {
     if (!st) return
     const cfg = {
-      mcpServers: { 'pixelblaze-mapper': { url: st.url, headers: { Authorization: `Bearer ${st.token}` } } },
+      mcpServers: { 'pixelblaze-emulator-mapper': { url: st.url, headers: { Authorization: `Bearer ${st.token}` } } },
     }
     void copy(JSON.stringify(cfg, null, 2), 'the JSON settings')
   })

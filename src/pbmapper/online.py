@@ -15,7 +15,7 @@ from typing import Any
 from pbmapper import __version__
 
 SITE = "https://patterns.electromage.com"
-_HEADERS = {"User-Agent": f"PixelblazeMapper/{__version__}", "Accept": "application/json"}
+_HEADERS = {"User-Agent": f"PixelblazeEmulatorMapper/{__version__}", "Accept": "application/json"}
 
 
 class OnlineError(RuntimeError):

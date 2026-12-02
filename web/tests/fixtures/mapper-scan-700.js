@@ -1,9 +1,9 @@
 /*
-  Pixelblaze Mapper scan loop (700 pixels).
+  Pixelblaze Emulator Mapper scan loop (700 pixels).
 
   Plays by itself, forever: dark, red, green, blue, then 9 color-code steps,
   300 ms each (3.9 s per loop). Film about 10 seconds from
-  each spot, holding the phone still, then import the clips into Pixelblaze Mapper.
+  each spot, holding the phone still, then import the clips into Pixelblaze Emulator Mapper.
 
   Set up for 700 pixels: set the Pixelblaze pixel count to the same number.
   If you don't know exactly how many LEDs you have, use a number that's more than

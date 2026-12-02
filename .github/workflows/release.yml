@@ -49,10 +49,10 @@ jobs:
               r = np.radians(a)
               write_clip(d / f"c{k}.mp4", cb, lay, pts, np.array([2.6*np.sin(r), 1.1, 2.6*np.cos(r)]), size=(480, 270), seconds=8.5, seed=k)
           EOF
-          ./dist/PixelblazeMapper/PixelblazeMapper.exe --ui-test smoke-clips --ui-test-pixels 200 --ui-test-report report.json --data-dir smoke-data
+          ./dist/PixelblazeEmulatorMapper/PixelblazeEmulatorMapper.exe --ui-test smoke-clips --ui-test-pixels 200 --ui-test-report report.json --data-dir smoke-data
           cat report.json
           uv run python -c "import json, sys; sys.exit(0 if json.load(open('report.json'))['ok'] else 1)"
       - uses: softprops/action-gh-release@v2
         with:
-          files: dist/PixelblazeMapper-windows.zip
+          files: dist/PixelblazeEmulatorMapper-windows.zip
           generate_release_notes: true

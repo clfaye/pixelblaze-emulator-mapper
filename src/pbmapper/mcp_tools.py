@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 INSTRUCTIONS = """\
-You are connected to Pixelblaze Mapper, a desktop app with a Pixelblaze LED-controller emulator, a pattern
+You are connected to Pixelblaze Emulator Mapper, a desktop app with a Pixelblaze LED-controller emulator, a pattern
 library, a 3D map editor and (optionally) a connected Pixelblaze. The user is watching the same window.
 
 Start with get_status. Before writing pattern code, read pixelblaze_guide once: Pixelblaze code looks like

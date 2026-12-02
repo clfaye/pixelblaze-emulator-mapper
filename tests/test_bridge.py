@@ -74,7 +74,7 @@ def test_thumbnail_is_a_jpeg_data_url():
 
 def test_diagnostics_lists_versions():
     text = Api().diagnostics()
-    assert "Pixelblaze Mapper" in text and "numpy" in text and "Recent log" in text
+    assert "Pixelblaze Emulator Mapper" in text and "numpy" in text and "Recent log" in text
 
 
 def test_library_file_round_trip_with_backup(tmp_path):

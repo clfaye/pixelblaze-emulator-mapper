@@ -36,7 +36,7 @@ def make_backup(pb: Pixelblaze, progress: Progress | None = None) -> dict[str, A
         "format": BACKUP_FORMAT,
         "version": BACKUP_VERSION,
         "created": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
-        "app": f"Pixelblaze Mapper {__version__}",
+        "app": f"Pixelblaze Emulator Mapper {__version__}",
         "device": {
             "name": settings.get("name"),
             "chipId": settings.get("chipId"),
@@ -56,7 +56,7 @@ def make_backup(pb: Pixelblaze, progress: Progress | None = None) -> dict[str, A
 def check_backup(backup: Any) -> dict[str, Any]:
     """Validate a backup and describe it (what the UI shows before restoring)."""
     if not isinstance(backup, dict) or backup.get("format") != BACKUP_FORMAT:
-        raise ValueError("This isn't a Pixelblaze Mapper device backup.")
+        raise ValueError("This isn't a Pixelblaze Emulator Mapper device backup.")
     if int(backup.get("version", 0)) > BACKUP_VERSION:
         raise ValueError("This backup was made by a newer version of the app.")
     m = backup.get("map") or {}

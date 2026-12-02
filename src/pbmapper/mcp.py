@@ -135,7 +135,11 @@ class McpHandler:
         return {
             "protocolVersion": version,
             "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": "pixelblaze-mapper", "title": "Pixelblaze Mapper", "version": __version__},
+            "serverInfo": {
+                "name": "pixelblaze-emulator-mapper",
+                "title": "Pixelblaze Emulator Mapper",
+                "version": __version__,
+            },
             "instructions": INSTRUCTIONS,
         }
 
@@ -189,7 +193,7 @@ class McpServer:
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
-            server_version = "PixelblazeMapper-MCP"
+            server_version = "PixelblazeEmulatorMapper-MCP"
 
             def log_message(self, format: str, *args: Any) -> None:
                 log.debug("MCP http: " + format, *args)
@@ -219,7 +223,9 @@ class McpServer:
                 if not given or not hmac.compare_digest(given.encode(), server.token.encode()):
                     self._send(
                         401,
-                        {"error": "Missing or wrong token. Copy it from Pixelblaze Mapper > Settings > AI connector."},
+                        {
+                            "error": "Missing or wrong token. Copy it from Pixelblaze Emulator Mapper > Settings > AI connector."
+                        },
                     )
                     return False
                 if self.path.split("?")[0].rstrip("/") != "/mcp":

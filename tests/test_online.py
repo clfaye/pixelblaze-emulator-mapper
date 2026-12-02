@@ -39,7 +39,7 @@ def test_popular_patterns_keep_code_preview_and_features(monkeypatch):
     assert got[0]["preview"] == "data:image/jpeg;base64,AAAA"
     url = seen[0].full_url
     assert url.endswith("/api/v1/patterns?order=popular&limit=30") and url.startswith(online.SITE)
-    assert "PixelblazeMapper" in seen[0].get_header("User-agent")
+    assert "PixelblazeEmulatorMapper" in seen[0].get_header("User-agent")
 
 
 def test_unreachable_or_odd_answers_are_explained(monkeypatch):

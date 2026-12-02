@@ -57,7 +57,7 @@ export function coverageSource(status: number[], views: number[]): string {
   const rows: string[] = []
   for (let i = 0; i < code.length; i += 40) rows.push(code.slice(i, i + 40).join(', '))
   return `/*
-  Map coverage, made by Pixelblaze Mapper.
+  Map coverage, made by Pixelblaze Emulator Mapper.
   Green: measured (brighter = seen by more clips). Yellow: filled in between
   measured neighbors. Red: never seen, placed next to the nearest measured LED.
   Film more clips from where the yellow and red LEDs face to improve them.

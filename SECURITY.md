@@ -1,6 +1,6 @@
 # Security
 
-Pixelblaze Mapper runs on your own computer and talks to Pixelblazes on your local network. Two parts listen for
+Pixelblaze Emulator Mapper runs on your own computer and talks to Pixelblazes on your local network. Two parts listen for
 connections:
 
 - **The AI connector** (off until you switch it on in *Settings > AI connector*) listens on `127.0.0.1` only, so other

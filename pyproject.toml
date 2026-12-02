@@ -1,5 +1,5 @@
 [project]
-name = "pixelblaze-mapper"
+name = "pixelblaze-emulator-mapper"
 dynamic = ["version"]
 description = "Map the LEDs on a Pixelblaze in 3D from a few phone videos, and preview patterns with a built-in Pixelblaze emulator."
 readme = "README.md"
@@ -34,7 +34,7 @@ dev = [
 ]
 
 [project.scripts]
-pixelblaze-mapper = "pbmapper.app:main"
+pixelblaze-emulator-mapper = "pbmapper.app:main"
 
 [build-system]
 requires = ["hatchling>=1.26"]

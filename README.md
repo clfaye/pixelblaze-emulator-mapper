@@ -22,8 +22,8 @@ didn't try to copy it; this app's library borrows some of its stock patterns and
 
 ## Quick start
 
-1. **Install:** download `PixelblazeMapper-windows.zip` from [Releases](../../releases), unzip, run
-   `PixelblazeMapper.exe`.
+1. **Install:** download `PixelblazeEmulatorMapper-windows.zip` from [Releases](../../releases), unzip, run
+   `PixelblazeEmulatorMapper.exe`.
 2. **Connect:** click *No Pixelblaze* in the top bar and pick your Pixelblaze, or type its address (firmware 3.5+).
 3. **Scan:** in the *Mapper* tab, under *Map from videos*, set the pixel count and click *Play scan pattern on the
    Pixelblaze*.
@@ -156,9 +156,9 @@ the Pixelblaze.
 
 ## Install
 
-Download `PixelblazeMapper-windows.zip` from the [releases](../../releases), unzip it anywhere and run
-`PixelblazeMapper.exe`. Nothing else needs installing (Windows 10/11 include the WebView2 runtime the window uses).
-Saved patterns, maps and logs live in `%LOCALAPPDATA%\PixelblazeMapper`: the library is `library.json` there (with
+Download `PixelblazeEmulatorMapper-windows.zip` from the [releases](../../releases), unzip it anywhere and run
+`PixelblazeEmulatorMapper.exe`. Nothing else needs installing (Windows 10/11 include the WebView2 runtime the window uses).
+Saved patterns, maps and logs live in `%LOCALAPPDATA%\PixelblazeEmulatorMapper`: the library is `library.json` there (with
 `library.bak.json`, the copy from before the current run), so its size isn't limited by the window's web storage.
 
 ## How it works
@@ -174,7 +174,7 @@ Requires Python 3.11+ with [uv](https://docs.astral.sh/uv/), and Node 24+ for th
 
 ```powershell
 uv sync --extra dev                 # Python environment from uv.lock
-uv run pixelblaze-mapper            # run the app (add --debug for dev tools and verbose logs)
+uv run pixelblaze-emulator-mapper   # run the app (add --debug for dev tools and verbose logs)
 uv run pytest -m "not slow"         # unit and property tests (~15 s)
 uv run pytest -m slow               # end-to-end on rendered video (~1 min)
 uv run ruff check; uv run mypy      # lint and strict types
@@ -186,7 +186,7 @@ npm run check                       # typecheck, ESLint, Prettier, emulator test
 npm run build                       # writes src/pbmapper/ui/index.html (committed, so Python-only checkouts run)
 ```
 
-Build the Windows app with `uv run python packaging/build_exe.py` (writes `dist/PixelblazeMapper-windows.zip`).
+Build the Windows app with `uv run python packaging/build_exe.py` (writes `dist/PixelblazeEmulatorMapper-windows.zip`).
 Pushing a `v*` tag builds and publishes it from CI. See [CONTRIBUTING.md](CONTRIBUTING.md).
 Working with an AI coding assistant? [AGENTS.md](AGENTS.md) has the layout, commands and traps for it.
 

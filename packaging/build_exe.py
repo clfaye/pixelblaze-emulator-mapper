@@ -1,4 +1,4 @@
-"""Build the Windows app folder: dist/PixelblazeMapper/PixelblazeMapper.exe (zip that folder to share).
+"""Build the Windows app folder: dist/PixelblazeEmulatorMapper/PixelblazeEmulatorMapper.exe (zip that folder to share).
 
     .venv\\Scripts\\python.exe packaging\\build_exe.py
 
@@ -29,7 +29,7 @@ def main() -> None:
         [
             str(ROOT / "packaging" / "launch.py"),
             "--name",
-            "PixelblazeMapper",
+            "PixelblazeEmulatorMapper",
             "--windowed",
             "--noconfirm",
             "--clean",
@@ -57,11 +57,11 @@ def main() -> None:
             str(ROOT / "build"),
         ]
     )
-    out = ROOT / "dist" / "PixelblazeMapper"
+    out = ROOT / "dist" / "PixelblazeEmulatorMapper"
     for doc in ("LICENSE", "THIRD_PARTY_NOTICES.md", "README.md"):
         shutil.copy2(ROOT / doc, out / doc)
-    archive = shutil.make_archive(str(ROOT / "dist" / "PixelblazeMapper-windows"), "zip", out.parent, out.name)
-    print("built", out / "PixelblazeMapper.exe")
+    archive = shutil.make_archive(str(ROOT / "dist" / "PixelblazeEmulatorMapper-windows"), "zip", out.parent, out.name)
+    print("built", out / "PixelblazeEmulatorMapper.exe")
     print("zip  ", archive)
 
 

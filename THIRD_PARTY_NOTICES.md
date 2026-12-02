@@ -1,6 +1,6 @@
 # Third-party notices
 
-Pixelblaze Mapper is MIT-licensed (see [LICENSE](LICENSE)). The Windows release bundles the components below, each
+Pixelblaze Emulator Mapper is MIT-licensed (see [LICENSE](LICENSE)). The Windows release bundles the components below, each
 under its own license. Full license texts ship inside the release folder next to each package (PyInstaller copies the
 `*.dist-info` license files), and are available from each project.
 
@@ -81,7 +81,7 @@ the most popular ones into the user's own library when it first starts, and othe
 ## Acknowledgements
 
 - The idea of identifying every LED at once by blinking a color code, rather than lighting one LED at a time, comes from
-  [Dot-Fun/led-mapping](https://github.com/Dot-Fun/led-mapping), a 3D LED mapping studio (MIT). Pixelblaze Mapper's code, codebook, decoder and solver are
+  [Dot-Fun/led-mapping](https://github.com/Dot-Fun/led-mapping), a 3D LED mapping studio (MIT). Pixelblaze Emulator Mapper's code, codebook, decoder and solver are
   written from scratch.
 - How to talk to a Pixelblaze over the network (message types, framing, the save-and-run sequence, the map format,
   finding the compiler in the device's web page) was learned from

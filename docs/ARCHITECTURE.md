@@ -1,6 +1,6 @@
 # Architecture
 
-Pixelblaze Mapper is a Python desktop app whose window shows a web UI.
+Pixelblaze Emulator Mapper is a Python desktop app whose window shows a web UI.
 
 ```mermaid
 flowchart LR

@@ -128,7 +128,7 @@ def post(port: int, body: Any, headers: dict[str, str] | None = None) -> tuple[i
 
 def test_http_round_trip_with_session_id(server):
     code, headers, body = post(server, rpc("initialize", {"protocolVersion": "2025-06-18"}))
-    assert code == 200 and body["result"]["serverInfo"]["name"] == "pixelblaze-mapper"
+    assert code == 200 and body["result"]["serverInfo"]["name"] == "pixelblaze-emulator-mapper"
     assert headers.get("Mcp-Session-Id")
     code, _, body = post(server, rpc("notifications/initialized", rid=None))
     assert code == 202 and body is None

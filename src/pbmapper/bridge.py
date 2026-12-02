@@ -705,7 +705,7 @@ class Api:
         except Exception:  # pragma: no cover - only when pywebview is missing
             wv = "not installed"
         lines = [
-            f"Pixelblaze Mapper {__version__}",
+            f"Pixelblaze Emulator Mapper {__version__}",
             f"Python {sys.version.split()[0]} on {platform.platform()}",
             f"numpy {numpy.__version__}, opencv {cv2.__version__}, scipy {scipy.__version__}, pywebview {wv}",
             f"packaged: {getattr(sys, 'frozen', False)}",

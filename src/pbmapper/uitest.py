@@ -4,7 +4,7 @@ Drives the page through JavaScript: set the pixel count, import every clip from 
 map, accept the "Use N pixels" suggestion if offered, show coverage. Each step is checked; the
 result is a JSON report and an exit code (0 = all passed), then the window closes.
 
-    pixelblaze-mapper --ui-test CLIPS_DIR --ui-test-pixels 700 --ui-test-report report.json --data-dir TMP
+    pixelblaze-emulator-mapper --ui-test CLIPS_DIR --ui-test-pixels 700 --ui-test-report report.json --data-dir TMP
 
 With ``--ui-test-device ADDRESS`` it also drives a real Pixelblaze: connect, play the scan pattern
 (compiled by the device's own compiler in the app's sandbox), switch back, set the trimmed pixel count,
