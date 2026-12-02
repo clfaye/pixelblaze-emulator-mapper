@@ -35,7 +35,7 @@ A Windows desktop app (Python 3.11+ with pywebview; TypeScript UI) that:
 
 ## Commands
 
-Python with [uv](https://docs.astral.sh/uv/), Node 22+ for the UI. On Windows, `uv` and `node` may not be on the PATH
+Python with [uv](https://docs.astral.sh/uv/), Node 24+ for the UI. On Windows, `uv` and `node` may not be on the PATH
 of a fresh shell: refresh it from the machine and user PATH first.
 
 ```powershell

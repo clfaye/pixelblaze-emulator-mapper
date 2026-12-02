@@ -170,7 +170,7 @@ limits, are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Develop
 
-Requires Python 3.11+ with [uv](https://docs.astral.sh/uv/), and Node 22+ for the UI.
+Requires Python 3.11+ with [uv](https://docs.astral.sh/uv/), and Node 24+ for the UI.
 
 ```powershell
 uv sync --extra dev                 # Python environment from uv.lock
