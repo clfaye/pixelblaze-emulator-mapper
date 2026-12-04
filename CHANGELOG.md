@@ -9,7 +9,8 @@ lists what was **Added**, **Changed** and **Fixed**.
 
 - **The Pixelblaze's playlist** on the Patterns tab: add its patterns (*+ Playlist*), set how long each plays,
   reorder, remove, clear, jump to an entry, and *Play it* to switch its sequencer to the playlist. Library patterns
-  can be saved there and added in one step. Editing the list doesn't change what the LEDs show unless the playlist
+  can be saved there and added in one step. Changes are saved on the device, so the list survives a power cycle.
+  Editing the list doesn't change what the LEDs show unless the playlist
   is playing. The AI connector gets `get_device_playlist` and `set_device_playlist` (asks first).
 
 ### Fixed

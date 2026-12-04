@@ -351,7 +351,9 @@ class Pixelblaze:
             if position is None:
                 position = ids.index(was) if was in ids else 0
             position = min(max(0, int(position)), max(0, len(clean) - 1))
-            ws.send(json.dumps({"playlist": {"position": position, "id": PLAYLIST_ID, "items": clean}}))
+            # "save" writes it to the device's storage (as its own web page does); without it the list is
+            # only in memory and a power cycle loses it.
+            ws.send(json.dumps({"playlist": {"position": position, "id": PLAYLIST_ID, "items": clean}, "save": True}))
             playing_list = before["mode"] == 2 and before["running"]
             if keep_playing and clean and was and was not in ids and not playing_list and was in self._program_ids(ws):
                 ws.send(json.dumps({"activeProgramId": was, "save": True}))

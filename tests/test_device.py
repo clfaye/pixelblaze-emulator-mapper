@@ -119,6 +119,7 @@ class FakePixelblaze:
         self.programs = {"prevPatternId1234": "Rainbow", "other0000000000ab": "Other"}
         self.map_fit = 0
         self.playlist = {"position": 0, "id": "_defaultplaylist_", "ms": 0, "remainingMs": 0, "items": []}
+        self.saved_playlist = []
         self._source_upload = b""
         self.ws = serve(self._ws_handler, "127.0.0.1", 0)
         self.http = ThreadingHTTPServer(("127.0.0.1", 0), self._http_handler())
@@ -180,6 +181,8 @@ class FakePixelblaze:
                 conn.send(json.dumps({"playlist": self.playlist}))
             elif "playlist" in data:  # like firmware 3.70: no ack; switches to the entry at the position
                 self.playlist |= data["playlist"]
+                if data.get("save"):  # kept across a power cycle
+                    self.saved_playlist = [dict(x) for x in self.playlist["items"]]
                 items, pos = self.playlist["items"], self.playlist["position"]
                 if items and 0 <= pos < len(items):
                     pid = items[pos]["id"]
@@ -357,6 +360,7 @@ def test_playlist_read_write_and_jump(fake):
     items = [{"id": "prevPatternId1234", "ms": 15000}, {"id": "other0000000000ab", "ms": 20000}]
     got = pb.set_playlist(items, position=1)
     assert got["items"] == items and got["position"] == 1
+    assert fake.saved_playlist == items  # written to storage, not just memory
     assert fake.active["activeProgramId"] == "other0000000000ab"  # the device plays the entry at the position
     assert pb.set_playlist_position(0)["position"] == 0
     assert pb.set_playlist(items[:1], position=5)["position"] == 0  # clamped to the list
