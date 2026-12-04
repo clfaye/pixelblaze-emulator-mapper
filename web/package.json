@@ -1,7 +1,7 @@
 {
   "name": "pixelblaze-emulator-mapper-ui",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "The Pixelblaze Emulator Mapper UI: a Pixelblaze emulator laid out like the device's web page, plus Map from videos.",
   "scripts": {

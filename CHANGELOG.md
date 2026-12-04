@@ -3,50 +3,31 @@
 What changes in each version. Versions follow [semantic versioning](https://semver.org/). Newest first; each version
 lists what was **Added**, **Changed** and **Fixed**.
 
-## Unreleased
+## 0.3.0 (2026-12-04)
 
 ### Added
 
-- **The Pixelblaze's playlist** on the Patterns tab: add its patterns (*+ Playlist*), set how long each plays,
-  reorder, remove, clear, jump to an entry, and *Play it* to switch its sequencer to the playlist. Library patterns
-  can be saved there and added in one step. Changes are saved on the device, so the list survives a power cycle.
-  Editing the list doesn't change what the LEDs show unless the playlist
-  is playing. The AI connector gets `get_device_playlist` and `set_device_playlist` (asks first).
-- **A warning on a slow WiFi link.** The line above the preview shows how many frames a second the live view shows
-  and how many the Pixelblaze plays, and turns yellow ("Your WiFi connection is slow: showing 4 fps here, the
-  Pixelblaze is playing at 47 fps") once the WiFi is known to be slow: the live view had to slow down (it stays
-  yellow until the live view shows every frame again) or pattern previews download unexpectedly slowly.
-  The Pixelblaze's pattern list says so too when it loads pattern previews slowly for the same reason.
-- **A log line for every connection to a Pixelblaze** (in the app's log file): what it was for, how long it took,
-  how it ended and how many others were open, plus a live-view summary every 30 seconds.
+- **The Pixelblaze's playlist on the Patterns tab:** add patterns, set how long each plays, reorder, jump to an
+  entry, and *Play it*. Changes are saved on the device, so they survive a power cycle. The AI connector can read
+  and change it (it asks first).
+- **A status line under the top bar, on every tab.** It says what the app is loading from the Pixelblaze, and turns
+  yellow when the WiFi is slow, with how many frames a second the preview shows and how many the Pixelblaze plays.
+- **A log line for every connection to a Pixelblaze** in the app's log file, for tracking down connection trouble.
 
 ### Changed
 
-- **One conversation with the Pixelblaze at a time.** Every request waits its turn and the live view pauses its
-  frames while one runs; several at once (start-up read patterns, previews, map and live view together) could knock
-  a Pixelblaze on a weak WiFi link off the network for 10-18 seconds. Downloads time out after 6 seconds and are
-  retried later, and the 15-second status check skips its turn while another request shows the device is there.
-- **After connecting, the app loads in order:** the pattern previews (kept on disk from earlier runs, so only new or
-  renamed ones download; *Refresh* downloads them all again), then the device's map (tried again until it loads), then the live
-  view. A status line under the top bar says what is loading on every tab, and turns yellow on a slow link.
-- **The live view adapts to the connection.** It starts at 1 frame a second and climbs while the link keeps up
-  (doubling every second or two up to every frame the Pixelblaze plays, about 9 seconds on a good link; after a
-  rate has failed, 1.5 times every few seconds). It measures every frame,
-  a websocket ping each second and the app's other requests: when frames stop or fall behind, pings take several
-  times longer than usual, or other requests get slow, it cuts at once to what gets through. Every rate that
-  failed is remembered: it stays under the lowest one for a minute, then tries it once (waiting twice as long after
-  each failed try), so it doesn't keep climbing back into rates the link can't carry. If even 1 a
-  second is too much, or the connection keeps dropping, it pauses with a *Resume* button. Reconnects wait longer
-  each time.
-- Reconnecting to the last Pixelblaze when the app starts keeps trying (5, 10, 20, then every 30 seconds) instead of
-  giving up after one missed try.
-- Pattern previews from the Pixelblaze load one at a time, with pauses between them that grow when downloads (or
-  the live view) look slow. Previews that fail to load are tried again after 10, 30 and 60 seconds.
+- **Much gentler on a weak WiFi link.** The app talks to the Pixelblaze one request at a time, and after connecting
+  loads in order: the pattern previews (kept on disk, so only new ones download), then the map, then the live
+  view. Several requests at once could knock a Pixelblaze on a weak link off the network for 10 to 18 seconds.
+- **The live view finds the best rate the link can carry.** It starts slow and climbs to every frame the Pixelblaze
+  plays (about 9 seconds on a good link). If the link struggles, it drops to what gets through and stays under the
+  rates that failed instead of climbing back into them. If even 1 frame a second is too much, it pauses with a
+  *Resume* button.
+- **Reconnecting when the app starts keeps trying** instead of giving up after one missed attempt.
 
 ### Fixed
 
-- The app talks to a Pixelblaze one request at a time and closes its live view properly on exit: bursts of
-  connections could use up the device's few websocket slots until it was restarted.
+- Bursts of connections could use up the Pixelblaze's few connection slots until it was restarted.
 
 ## 0.2.0: first public release (2026-12-02)
 

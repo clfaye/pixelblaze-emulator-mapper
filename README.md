@@ -86,7 +86,7 @@ The Quick start covers the steps; the details:
   with those LEDs circled and numbered, so you know where to film again. Maps use the Pixelblaze's 3D axes: x right,
   y up, z toward the front.
 
-![The 3D map in the Mapper, colored by coverage](docs/images/mapper-coverage.jpg)
+![A 3D map in the Mapper, with the playing pattern drawn on it](docs/images/mapper.jpg)
 
 ## Your Pixelblaze and your library
 
