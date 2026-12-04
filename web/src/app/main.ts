@@ -9,6 +9,7 @@ import { setupDiagnostics, setupScanPanel } from './desktop.ts'
 import { setupDeviceBar } from './deviceBar.ts'
 import { setupDeviceMaps } from './deviceMaps.ts'
 import { setupDevicePatterns } from './devicePatterns.ts'
+import { setupDevicePlaylist } from './devicePlaylist.ts'
 import { setupDeviceSettings } from './deviceSettings.ts'
 import { setupOnlineLibrary } from './onlineLibrary.ts'
 import { seedStockPatterns } from './seedPatterns.ts'
@@ -66,6 +67,7 @@ whenDesktop(setupPcAudio)
 whenDesktop(setupLiveView)
 whenDesktop(() => {
   setupDevicePatterns()
+  setupDevicePlaylist()
   setupDeviceMaps()
   setupDeviceSettings()
   setupOnlineLibrary()

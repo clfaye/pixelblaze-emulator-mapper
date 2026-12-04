@@ -3,6 +3,20 @@
 What changes in each version. Versions follow [semantic versioning](https://semver.org/). Newest first; each version
 lists what was **Added**, **Changed** and **Fixed**.
 
+## Unreleased
+
+### Added
+
+- **The Pixelblaze's playlist** on the Patterns tab: add its patterns (*+ Playlist*), set how long each plays,
+  reorder, remove, clear, jump to an entry, and *Play it* to switch its sequencer to the playlist. Library patterns
+  can be saved there and added in one step. Editing the list doesn't change what the LEDs show unless the playlist
+  is playing. The AI connector gets `get_device_playlist` and `set_device_playlist` (asks first).
+
+### Fixed
+
+- The app talks to a Pixelblaze one request at a time and closes its live view properly on exit: bursts of
+  connections could use up the device's few websocket slots until it was restarted.
+
 ## 0.2.0: first public release (2026-12-02)
 
 A Windows desktop app that works alongside the Pixelblaze's own web page.

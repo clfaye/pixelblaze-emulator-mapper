@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import socket
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -30,6 +31,36 @@ log = logging.getLogger(__name__)
 
 class DeviceError(RuntimeError):
     """Something went wrong talking to the Pixelblaze; the message is meant for the user."""
+
+
+PLAYLIST_ID = "_defaultplaylist_"  # the one playlist the device's sequencer plays
+PLAYLIST_MAX_ITEMS = 500
+PLAYLIST_MS = (1000, 24 * 3600 * 1000)  # 1 second to 24 hours per entry
+
+
+def validate_playlist(items: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Playlist entries as the device takes them: [{"id": pattern id, "ms": milliseconds}]."""
+    if len(items) > PLAYLIST_MAX_ITEMS:
+        raise DeviceError(f"A playlist can have at most {PLAYLIST_MAX_ITEMS} entries.")
+    clean = []
+    for k, item in enumerate(items, 1):
+        pid = item.get("id")
+        if not isinstance(pid, str) or not pid or len(pid) > 64:
+            raise DeviceError(f"Playlist entry {k} has no pattern id.")
+        try:
+            ms = int(item.get("ms", 0))
+        except (TypeError, ValueError):
+            raise DeviceError(f"Playlist entry {k} has no time.") from None
+        lo, hi = PLAYLIST_MS
+        if not lo <= ms <= hi:
+            raise DeviceError(f"Playlist entry {k}: the time must be 1 second to 24 hours.")
+        clean.append({"id": pid, "ms": ms})
+    return clean
+
+
+def _playlist_view(raw: dict[str, Any]) -> dict[str, Any]:
+    items = [{"id": str(i.get("id", "")), "ms": int(i.get("ms", 0))} for i in raw.get("items") or []]
+    return {"items": items, "position": int(raw.get("position") or 0), "remainingMs": int(raw.get("remainingMs") or 0)}
 
 
 @dataclass(frozen=True)
@@ -67,6 +98,13 @@ class DeviceInfo:
         }
 
 
+# One short connection at a time across the app, with a breath between them: a Pixelblaze has only a few
+# websocket slots, and connections opened in a burst (or left half-closed) can use them all up until it restarts.
+_WS_LOCK = threading.RLock()  # re-entrant: a call made while another holds it in the same thread
+_WS_GAP = 0.15  # seconds between one connection closing and the next opening
+_ws_last = 0.0
+
+
 class Pixelblaze:
     def __init__(self, address: str, timeout: float = 5.0, ws_port: int = 81, http_port: int = 80) -> None:
         self.address = address.strip()
@@ -77,13 +115,19 @@ class Pixelblaze:
     # -- plumbing ----------------------------------------------------------------------------
     @contextmanager
     def _ws(self) -> Iterator[ClientConnection]:
-        try:
-            with connect(
-                f"ws://{self.address}:{self.ws_port}", open_timeout=self.timeout, close_timeout=1, max_size=None
-            ) as ws:
-                yield ws
-        except (OSError, TimeoutError, WebSocketException) as e:
-            raise DeviceError(f"Couldn't reach a Pixelblaze at {self.address} ({e}).") from e
+        global _ws_last
+        with _WS_LOCK:
+            if (wait := _ws_last + _WS_GAP - time.monotonic()) > 0:
+                time.sleep(wait)
+            try:
+                with connect(
+                    f"ws://{self.address}:{self.ws_port}", open_timeout=self.timeout, close_timeout=2, max_size=None
+                ) as ws:
+                    yield ws
+            except (OSError, TimeoutError, WebSocketException) as e:
+                raise DeviceError(f"Couldn't reach a Pixelblaze at {self.address} ({e}).") from e
+            finally:
+                _ws_last = time.monotonic()
 
     def _read(self, ws: ClientConnection, until: float) -> Iterator[str | bytes]:
         while (left := until - time.monotonic()) > 0:
@@ -243,6 +287,82 @@ class Pixelblaze:
         with self._ws() as ws:
             ws.send(json.dumps({"deleteProgram": program_id}))
             self._wait_json(ws, "ack", 1.0)
+
+    # -- the sequencer's playlist -------------------------------------------------------------
+    # Each call is one connection: the device refuses connections opened in quick succession.
+    def _playlist_state(self, ws: ClientConnection) -> dict[str, Any]:
+        """Playlist, sequencer mode and running, and the playing pattern's id, read on an open connection."""
+        ws.send(json.dumps({"getConfig": True}))
+        ws.send(json.dumps({"getPlaylist": PLAYLIST_ID}))
+        settings: dict[str, Any] = {}
+        active: dict[str, Any] = {}
+        playlist: dict[str, Any] | None = None
+        for msg in self._read(ws, time.monotonic() + 3):
+            if isinstance(msg, str):
+                data = json.loads(msg)
+                if "pixelCount" in data:
+                    settings = data
+                if "activeProgram" in data:
+                    active = data["activeProgram"] or {}
+                if "playlist" in data and "items" in (data["playlist"] or {}):
+                    playlist = data["playlist"]
+            if settings and playlist is not None and active:
+                break
+        if playlist is None:
+            raise DeviceError("The Pixelblaze didn't send its playlist (it needs firmware 3.5 or later).")
+        return {
+            **_playlist_view(playlist),
+            "mode": int(settings.get("sequencerMode") or 0),
+            "running": bool(settings.get("runSequencer")),
+            "activeProgramId": active.get("activeProgramId") or None,
+        }
+
+    def _program_ids(self, ws: ClientConnection) -> set[str]:
+        ws.send(json.dumps({"listPrograms": True}))
+        payload = b""
+        for msg in self._read(ws, time.monotonic() + 5):
+            if isinstance(msg, bytes) and len(msg) >= 2 and msg[0] == p.GET_PROGRAM_LIST:
+                payload += msg[2:]
+                if msg[1] & p.LAST:
+                    return {i for i, _ in p.decode_program_list(payload)}
+        return set()
+
+    def playlist(self) -> dict[str, Any]:
+        """The playlist: ``items`` ([{id, ms}], in order), ``position``, ``remainingMs``; the sequencer's
+        ``mode`` (2 is Playlist) and ``running``; and ``activeProgramId``."""
+        with self._ws() as ws:
+            return self._playlist_state(ws)
+
+    def set_playlist(
+        self, items: Sequence[dict[str, Any]], position: int | None = None, keep_playing: bool = True
+    ) -> dict[str, Any]:
+        """Replace the playlist; returns the state as after ``playlist()``.
+
+        The device switches to the entry at ``position`` as soon as it gets a playlist (seen on firmware
+        3.70), even when its sequencer isn't running. Without a position, it stays on the playing pattern if
+        that's in the list; and with ``keep_playing``, when the sequencer isn't playing the playlist, the
+        pattern that was playing is put back, so editing the list doesn't change what's on the LEDs.
+        """
+        clean = validate_playlist(items)
+        ids = [i["id"] for i in clean]
+        with self._ws() as ws:
+            before = self._playlist_state(ws)
+            was = before["activeProgramId"]
+            if position is None:
+                position = ids.index(was) if was in ids else 0
+            position = min(max(0, int(position)), max(0, len(clean) - 1))
+            ws.send(json.dumps({"playlist": {"position": position, "id": PLAYLIST_ID, "items": clean}}))
+            playing_list = before["mode"] == 2 and before["running"]
+            if keep_playing and clean and was and was not in ids and not playing_list and was in self._program_ids(ws):
+                ws.send(json.dumps({"activeProgramId": was, "save": True}))
+                self._wait_json(ws, "activeProgram", 2.0)
+            return self._playlist_state(ws)
+
+    def set_playlist_position(self, position: int) -> dict[str, Any]:
+        """Jump to an entry of the playlist (the device plays it straight away)."""
+        with self._ws() as ws:
+            ws.send(json.dumps({"playlist": {"position": int(position)}}))
+            return self._playlist_state(ws)
 
     def map_text(self) -> str | None:
         """The map source shown in the device's Mapper tab (JSON array or a JavaScript function)."""

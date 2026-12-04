@@ -10,6 +10,7 @@ import { api, message } from './bridge.ts'
 import { connection, deviceKey } from './connection.ts'
 import { syncControlInputs, controlKey } from './controls.ts'
 import { copyText } from './desktop.ts'
+import { reloadDevicePlaylist } from './devicePlaylist.ts'
 import { $, el } from './dom.ts'
 import { code, runEditor, setStatus, updateEditTitle, loadIntoEditor } from './editTab.ts'
 import { previewSource, liveFrame, reloadLiveMap, setSource } from './liveView.ts'
@@ -537,6 +538,62 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
     save()
     renderPatternList()
     return { text: `${replace ? 'Updated' : 'Saved'} "${p.name}" on ${dev.name}.` }
+  },
+
+  async get_device_playlist() {
+    const dev = device()
+    const [pl, list] = await Promise.all([api().device_playlist(dev.address), api().device_patterns(dev.address)])
+    const names = new Map(list.map((x) => [x.id, x.name]))
+    return {
+      data: {
+        entries: pl.items.map((x) => ({
+          device_pattern_id: x.id,
+          name: names.get(x.id) ?? '(missing from the Pixelblaze)',
+          seconds: x.ms / 1000,
+        })),
+        current: pl.items.length ? pl.position : null,
+        sequencer: ['off', 'shuffle all', 'playlist'][pl.mode] ?? String(pl.mode),
+        playing_playlist: pl.mode === 2 && pl.running,
+      },
+    }
+  },
+
+  async set_device_playlist(a) {
+    const dev = device()
+    const raw = Array.isArray(a.entries) ? (a.entries as Record<string, unknown>[]) : fail('entries must be a list.')
+    const list = await api().device_patterns(dev.address)
+    const names = new Map(list.map((x) => [x.id, x.name]))
+    const items = raw!.map((e, k) => {
+      const id = typeof e.device_pattern_id === 'string' ? e.device_pattern_id : ''
+      if (!names.has(id)) fail(`Entry ${k + 1}: ${dev.name} has no pattern ${id}; list_device_patterns shows the ids.`)
+      const s = Number(e.seconds)
+      if (!(s >= 1 && s <= 86400)) fail(`Entry ${k + 1}: seconds must be 1 to 86400.`)
+      return { id, ms: Math.round(s * 1000) }
+    })
+    const play = typeof a.play === 'boolean' ? a.play : undefined
+    const what = items.length
+      ? `${items.length} pattern${items.length === 1 ? '' : 's'}: ${items
+          .slice(0, 6)
+          .map((x) => names.get(x.id))
+          .join(', ')}${items.length > 6 ? '…' : ''}`
+      : 'an empty list'
+    await mustAllow(
+      'device-playlist',
+      `Change ${dev.name}'s playlist?`,
+      `The AI connector wants to replace your Pixelblaze’s playlist with ${what}.` +
+        (play === true ? ' It will start playing it.' : play === false ? ' Its sequencer will stop.' : '')
+    )
+    await api().device_set_playlist(dev.address, items, null)
+    if (play !== undefined)
+      await api().device_set_settings(
+        dev.address,
+        play ? { sequencerMode: 2, runSequencer: true } : { runSequencer: false }
+      )
+    await connection.refresh()
+    await reloadDevicePlaylist()
+    return {
+      text: `${dev.name}'s playlist has ${what}${play === true ? ', playing' : play === false ? ', stopped' : ''}.`,
+    }
   },
 
   async send_map_to_device(a) {

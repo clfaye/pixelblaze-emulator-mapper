@@ -418,6 +418,22 @@ class Api:
         Pixelblaze(address).delete_pattern(program_id)
         log.info("deleted %s on %s", program_id, address)
 
+    def device_playlist(self, address: str) -> dict[str, Any]:
+        """The device's playlist with its sequencer state (see ``Pixelblaze.playlist``)."""
+        return Pixelblaze(address).playlist()
+
+    def device_set_playlist(
+        self, address: str, items: list[dict[str, Any]], position: int | None = None
+    ) -> dict[str, Any]:
+        """Replace the device's playlist, keeping what plays (see ``Pixelblaze.set_playlist``)."""
+        result = Pixelblaze(address).set_playlist(items, position)
+        log.info("set the playlist on %s (%d entries)", address, len(result["items"]))
+        return result
+
+    def device_playlist_position(self, address: str, position: int) -> dict[str, Any]:
+        """Jump to a playlist entry; the device plays it straight away."""
+        return Pixelblaze(address).set_playlist_position(position)
+
     def device_map(self, address: str) -> dict[str, Any]:
         """The device's map: its source text (as its Mapper shows it), size, dimensions and Fill/Contain."""
         pb = Pixelblaze(address)

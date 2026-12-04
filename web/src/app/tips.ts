@@ -89,6 +89,13 @@ export const TIPS: Rule[] = [
   },
   { sel: '#devPatternsRefresh', tip: 'Read the Pixelblaze’s pattern list again.' },
   {
+    sel: '#devPlRun, #devPlRunLabel',
+    tip: 'Ticked: the Pixelblaze’s sequencer plays this playlist in order, looping, even with the app closed.',
+  },
+  { sel: '#devPlRefresh', tip: 'Read the Pixelblaze’s playlist again.' },
+  { sel: '#devPlClear', tip: 'Empty the Pixelblaze’s playlist (click twice). Its patterns stay on it.' },
+  { sel: '#devPlaylist input[type="number"]', tip: 'How many seconds this pattern plays before the next one.' },
+  {
     sel: '#devPatternList .acts button',
     text: /^Delete from Pixelblaze$/,
     tip: 'Delete it from the Pixelblaze for good.',

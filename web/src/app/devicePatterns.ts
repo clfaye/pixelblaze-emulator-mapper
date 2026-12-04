@@ -15,6 +15,21 @@ const confirmDelete = new Set<string>()
 let loadedFor = '' // device address the list belongs to
 let busy = false
 
+/** The device's saved patterns as last read (id and name). */
+export const deviceList = (): readonly { id: string; name: string }[] => list
+/** A device pattern's preview (JPEG data URL), once fetched. */
+export const devicePreview = (id: string): string => details.get(id)?.preview ?? ''
+/** Other modules' additions: buttons on each device pattern, and what to do when the list changes or a pattern goes. */
+export const deviceRowExtras: ((
+  id: string,
+  name: string,
+  add: (label: string, fn: () => void, title: string) => void
+) => void)[] = []
+export const deviceListHooks: (() => void)[] = []
+export const deviceDeleteHooks: ((id: string) => void)[] = []
+/** More entries for each library pattern's Pixelblaze menu. */
+export const libraryMenuExtras: ((p: SavedPattern) => [string, () => void, string])[] = []
+
 function say(text: string, kind: '' | 'ok' | 'err' = ''): void {
   const m = $('devPatternsMsg')
   m.textContent = text
@@ -50,6 +65,7 @@ async function loadList(): Promise<void> {
   }
   render()
   renderPatternList()
+  for (const hook of deviceListHooks) hook()
   void fetchPreviews()
 }
 
@@ -69,6 +85,7 @@ async function fetchPreviews(): Promise<void> {
       try {
         await fetchOne(id)
         render()
+        for (const hook of deviceListHooks) hook()
       } catch {
         /* a broken one just has no thumbnail */
       }
@@ -114,6 +131,7 @@ function render(): void {
       acts.append(b)
     }
     btn('Play', 'primary', () => void play(p.id, p.name), 'Play it on the Pixelblaze')
+    for (const extra of deviceRowExtras) extra(p.id, p.name, (label, fn, title) => btn(label, '', fn, title))
     if (!lib) btn('Copy to library', '', () => void copyToLibrary(p.id), 'Add it to your library on this computer')
     else if (full && lib.source !== full.source)
       btn(
@@ -216,6 +234,7 @@ async function remove(id: string, name: string): Promise<void> {
     }
     details.delete(id)
     say(`Deleted "${name}" from ${dev.name}.`, 'ok')
+    for (const hook of deviceDeleteHooks) hook(id)
     await loadList()
   } catch (e) {
     say(message(e), 'err')
@@ -237,9 +256,10 @@ async function playThere(p: SavedPattern): Promise<void> {
   }
 }
 
-async function saveThere(p: SavedPattern): Promise<void> {
+/** Save a library pattern on the device (updating its copy there). Resolves to its id there, or null. */
+export async function saveThere(p: SavedPattern): Promise<string | null> {
   const dev = connection.device()
-  if (!dev) return
+  if (!dev) return null
   const key = deviceKey(dev)
   const existing = p.devices?.[key]
   const replace = existing && list.some((x) => x.id === existing) ? existing : null
@@ -253,8 +273,10 @@ async function saveThere(p: SavedPattern): Promise<void> {
     details.delete(pid)
     libSay(`${replace ? 'Updated' : 'Saved'} "${p.name}" on ${dev.name}.`, 'ok')
     await loadList()
+    return pid
   } catch (e) {
     libSay(message(e), 'err')
+    return null
   }
 }
 
@@ -305,6 +327,7 @@ export function setupDevicePatterns(): void {
           () => void saveThere(p),
           'Save it among the Pixelblaze’s patterns',
         ],
+        ...libraryMenuExtras.map((extra) => extra(p)),
       ])
     )
   })

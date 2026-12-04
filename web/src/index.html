@@ -423,6 +423,24 @@
       .playlist .item .pname {
         cursor: default;
       }
+      /* The Pixelblaze's rows have more buttons: let them wrap under the name in a narrow column instead of
+         spilling into the preview. */
+      #devPatternList .item,
+      #devPlaylist .item {
+        flex-wrap: wrap;
+      }
+      #devPatternList .item .acts,
+      #devPlaylist .item .acts {
+        margin-left: auto;
+      }
+      #devPlaylist .thumb {
+        width: 100px;
+        background-size: 100px 4500px;
+      }
+      #devPlRunLabel {
+        font-weight: normal;
+        margin-left: 6px;
+      }
       .playlist .item .pname:hover {
         text-decoration: none;
       }
@@ -1240,6 +1258,10 @@
           <div class="cols">
             <div>
               <div class="colhead">
+                <h2>Playlist <span class="muted small">(the emulator)</span></h2>
+              </div>
+              <div class="list playlist" id="playlist"></div>
+              <div class="colhead">
                 <h2>
                   Library <span class="muted small">on this computer</span>
                   <button class="btn xs primary" id="newPattern" type="button">New pattern</button>
@@ -1272,6 +1294,16 @@
               <div id="devPatternsBox" hidden>
                 <div class="colhead">
                   <h2>
+                    Playlist on <span id="devPlName">the Pixelblaze</span>
+                    <label class="small" id="devPlRunLabel"> <input type="checkbox" id="devPlRun" /> Play it </label>
+                    <button class="btn xs" id="devPlRefresh" type="button">Refresh</button>
+                    <button class="btn xs danger" id="devPlClear" type="button">Clear</button>
+                  </h2>
+                  <div id="devPlMsg" class="small muted"></div>
+                </div>
+                <div class="list playlist" id="devPlaylist"></div>
+                <div class="colhead">
+                  <h2>
                     On <span id="devPatternsName">the Pixelblaze</span>
                     <button class="btn xs" id="devPatternsRefresh" type="button">Refresh</button>
                     <button
@@ -1291,10 +1323,6 @@
                 Connect to a Pixelblaze (top right) to see its patterns here, copy them into your library, and send
                 yours to it.
               </div>
-              <div class="colhead">
-                <h2>Playlist <span class="muted small">(the emulator)</span></h2>
-              </div>
-              <div class="list playlist" id="playlist"></div>
             </div>
           </div>
         </div>

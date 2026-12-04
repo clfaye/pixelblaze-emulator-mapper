@@ -118,6 +118,7 @@ class FakePixelblaze:
         self.received = []  # (kind, value)
         self.programs = {"prevPatternId1234": "Rainbow", "other0000000000ab": "Other"}
         self.map_fit = 0
+        self.playlist = {"position": 0, "id": "_defaultplaylist_", "ms": 0, "remainingMs": 0, "items": []}
         self._source_upload = b""
         self.ws = serve(self._ws_handler, "127.0.0.1", 0)
         self.http = ThreadingHTTPServer(("127.0.0.1", 0), self._http_handler())
@@ -175,6 +176,14 @@ class FakePixelblaze:
             elif "mapperFit" in data:
                 self.map_fit = data["mapperFit"]
                 conn.send(json.dumps({"ack": 1}))
+            elif "getPlaylist" in data:
+                conn.send(json.dumps({"playlist": self.playlist}))
+            elif "playlist" in data:  # like firmware 3.70: no ack; switches to the entry at the position
+                self.playlist |= data["playlist"]
+                items, pos = self.playlist["items"], self.playlist["position"]
+                if items and 0 <= pos < len(items):
+                    pid = items[pos]["id"]
+                    self.active = {"activeProgramId": pid, "name": self.programs.get(pid, "?")}
             elif "setCode" in data:
                 self.active = {"activeProgramId": data["setCode"]["id"], "name": data["setCode"]["name"]}
                 conn.send(json.dumps({"ack": 1}))
@@ -333,6 +342,66 @@ def test_bridge_device_patterns_and_map(fake, monkeypatch):
     api.device_send_map("x", [[0, 0, 0], [1, 1, 1]], "contain", "[[0,0,0],[1,1,1]]")
     m = api.device_map("x")
     assert (m["count"], m["dims"], m["fit"], m["text"]) == (2, 3, "contain", "[[0,0,0],[1,1,1]]")
+
+
+def test_playlist_read_write_and_jump(fake):
+    pb = fake.client()
+    assert pb.playlist() == {
+        "items": [],
+        "position": 0,
+        "remainingMs": 0,
+        "mode": 0,
+        "running": False,
+        "activeProgramId": "prevPatternId1234",
+    }
+    items = [{"id": "prevPatternId1234", "ms": 15000}, {"id": "other0000000000ab", "ms": 20000}]
+    got = pb.set_playlist(items, position=1)
+    assert got["items"] == items and got["position"] == 1
+    assert fake.active["activeProgramId"] == "other0000000000ab"  # the device plays the entry at the position
+    assert pb.set_playlist_position(0)["position"] == 0
+    assert pb.set_playlist(items[:1], position=5)["position"] == 0  # clamped to the list
+    assert pb.set_playlist([])["items"] == []
+
+
+@pytest.mark.parametrize(
+    ("items", "error"),
+    [
+        ([{"ms": 5000}], "no pattern id"),
+        ([{"id": "x", "ms": 500}], "1 second to 24 hours"),
+        ([{"id": "x", "ms": "soon"}], "no time"),
+        ([{"id": "x", "ms": 1000}] * 501, "at most 500"),
+    ],
+)
+def test_playlist_rejects_bad_entries(items, error):
+    from pbmapper.device.client import validate_playlist
+
+    with pytest.raises(DeviceError, match=error):
+        validate_playlist(items)
+
+
+def test_bridge_playlist_includes_the_sequencer(fake, monkeypatch):
+    import pbmapper.bridge as bridge
+
+    monkeypatch.setattr(bridge, "Pixelblaze", lambda address: fake.client())
+    fake.config |= {"sequencerMode": 2, "runSequencer": True}
+    got = Api().device_set_playlist("x", [{"id": "other0000000000ab", "ms": 3000}], 0)
+    assert got["items"] == [{"id": "other0000000000ab", "ms": 3000}]
+    assert (got["mode"], got["running"]) == (2, True)
+    assert fake.active["activeProgramId"] == "other0000000000ab"  # playing the playlist: it moves on
+
+
+def test_bridge_playlist_edit_keeps_what_plays(fake, monkeypatch):
+    import pbmapper.bridge as bridge
+
+    monkeypatch.setattr(bridge, "Pixelblaze", lambda address: fake.client())
+    api = Api()
+    # Sequencer off: the device jumps to the list's entry, and the app puts the playing pattern back.
+    api.device_set_playlist("x", [{"id": "other0000000000ab", "ms": 3000}])
+    assert fake.active["activeProgramId"] == "prevPatternId1234"
+    # The playing pattern is in the list: the position stays on it.
+    items = [{"id": "other0000000000ab", "ms": 3000}, {"id": "prevPatternId1234", "ms": 3000}]
+    assert api.device_set_playlist("x", items)["position"] == 1
+    assert api.device_playlist_position("x", 0)["position"] == 0
 
 
 # -- settings, WiFi and whole-device backups (fake device only) ----------------------------------

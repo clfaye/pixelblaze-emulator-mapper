@@ -16,10 +16,10 @@ A good loop for a new or changed pattern: check_pattern (compiles it in the emul
 Pixelblaze's own compiler when one is connected) -> try_pattern (plays it in the Edit tab, not saved) ->
 capture_preview (look at it) -> save_pattern.
 
-Tools that change the Pixelblaze itself (play_on_device, save_to_device, send_map_to_device) ask the user to
-allow them in the app window first, unless the user turned that off; if the user declines, the tool says so:
-don't retry it unasked. There is
-no tool for the Pixelblaze's WiFi or system settings, on purpose."""
+Tools that change the Pixelblaze itself (play_on_device, save_to_device, set_device_playlist,
+send_map_to_device) ask the user to allow them in the app window first, unless the user turned that off; if the
+user declines, the tool says so: don't retry it unasked. There is no tool for the Pixelblaze's WiFi or system
+settings, on purpose."""
 
 GUIDE = """\
 # Writing Pixelblaze patterns (for this app and a real Pixelblaze 3)
@@ -295,6 +295,41 @@ TOOLS: list[dict[str, Any]] = [
         device=True,
     ),
     _tool(
+        "get_device_playlist",
+        "Read the Pixelblaze's playlist",
+        "The connected Pixelblaze's playlist, in order: device_pattern_id, name and seconds for each entry; which"
+        " entry is current; and whether its sequencer is playing the playlist.",
+        read_only=True,
+        device=True,
+    ),
+    _tool(
+        "set_device_playlist",
+        "Set the Pixelblaze's playlist",
+        "Replace the connected Pixelblaze's playlist with these patterns (ids from list_device_patterns; save"
+        " library patterns there first with save_to_device). With play true, also switch its sequencer to the"
+        " playlist and start it; with play false, stop the sequencer. Asks the user in the window first.",
+        {
+            "entries": {
+                "type": "array",
+                "maxItems": 500,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "device_pattern_id": {"type": "string"},
+                        "seconds": {"type": "number", "minimum": 1, "maximum": 86400},
+                    },
+                    "required": ["device_pattern_id", "seconds"],
+                    "additionalProperties": False,
+                },
+                "description": "The playlist, in order. An empty list clears it.",
+            },
+            "play": {"type": "boolean", "description": "Start (true) or stop (false) playing it; omit to leave as is."},
+        },
+        ["entries"],
+        destructive=True,
+        device=True,
+    ),
+    _tool(
         "send_map_to_device",
         "Send the map to the Pixelblaze",
         "Replace the connected Pixelblaze's map with the app's map. If the point count differs from its pixel"
@@ -305,13 +340,13 @@ TOOLS: list[dict[str, Any]] = [
     ),
 ]
 
-_DEVICE_WRITES = {"play_on_device", "save_to_device", "send_map_to_device", "delete_pattern"}
+_DEVICE_WRITES = {"play_on_device", "save_to_device", "send_map_to_device", "set_device_playlist", "delete_pattern"}
 
 
 def timeout_for(name: str) -> float:
     """Seconds to wait for the page: long for tools that wait for the user's OK or a device."""
     if name in _DEVICE_WRITES:
         return 300.0
-    if name in ("check_pattern", "connect_device", "list_device_patterns"):
+    if name in ("check_pattern", "connect_device", "list_device_patterns", "get_device_playlist"):
         return 90.0
     return 30.0

@@ -200,7 +200,7 @@ export function renderPlaylist(): void {
     el('div', {
       cls: 'empty',
       textContent:
-        'Add patterns to this playlist from Saved Patterns. Set Sequencer to Playlist to play them in order.',
+        'Empty. Use More ▾ > Add to playlist on a library pattern below, then set the Sequencer to Playlist.',
     })
   )
   state.playlist.forEach((item, idx) => {

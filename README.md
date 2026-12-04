@@ -71,9 +71,11 @@ The Quick start covers the steps; the details:
 - **Pixel count.** If you know exactly how many LEDs you have, use that number. If you don't, use a number you're
   sure is more than you have: the scan finds how many there really are. Don't go under; LEDs past the count aren't
   scanned. When the app and the Pixelblaze disagree, *Use N for both* makes them match.
-- **The scan pattern** plays by itself, forever: dark, red, green, blue, then the color-code steps (9 for up to
-  729 pixels), 300 ms each, about 4 s per loop. Every LED blinks its own code, so one clip identifies every LED it
-  sees. It isn't saved on the device; *Stop scan* switches back to what was playing. Older firmware (before 3.5)
+- **The scan pattern** plays by itself, forever: dark, red, green, blue, then the color-code steps, 300 ms each.
+  The number of code steps grows with the pixel count, using the fewest that still give every LED its own code
+  with one misread step corrected: 6 steps for 9 to 26 pixels, 8 for 100 to 242, 9 for 243 to about 720, 10 up to
+  a few thousand, 12 for 10,000. A 700-pixel loop takes about 4 s. Every LED blinks its own code, so one clip
+  identifies every LED it sees. It isn't saved on the device; *Stop scan* switches back to what was playing. Older firmware (before 3.5)
   works by hand: copy the scan pattern and the map in yourself.
 - **Filming.** About 10 seconds from each of 5 to 10 spots around the lights, about 45 to 60 degrees apart, so every
   LED is seen from at least three of them, with as many LEDs in frame as you can. Hand-held is fine: the app steadies

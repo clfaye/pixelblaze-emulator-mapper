@@ -103,6 +103,7 @@ def main(argv: list[str] | None = None) -> int:
     # private_mode=False + storage_path keeps the page's saved patterns and maps between runs.
     webview.start(private_mode=False, storage_path=str(data_dir), debug=args.debug)
     api.stop_mcp()
+    api.device_live_stop()  # close the live-view connection properly, so the device frees its slot
     log.info("window closed (log: %s)", log_file)
     return result["code"]
 

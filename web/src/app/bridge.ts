@@ -32,6 +32,15 @@ export interface DeviceMap {
   points: number[][]
 }
 
+/** The Pixelblaze's playlist and its sequencer (mode 2 is Playlist). */
+export interface DevicePlaylist {
+  items: { id: string; ms: number }[]
+  position: number
+  remainingMs: number
+  mode: number
+  running: boolean
+}
+
 export interface AudioStatus {
   running: boolean
   device: string
@@ -113,6 +122,13 @@ export interface PyApi {
     programId: string | null
   ): Promise<string>
   device_delete_pattern(address: string, programId: string): Promise<void>
+  device_playlist(address: string): Promise<DevicePlaylist>
+  device_set_playlist(
+    address: string,
+    items: { id: string; ms: number }[],
+    position?: number | null
+  ): Promise<DevicePlaylist>
+  device_playlist_position(address: string, position: number): Promise<DevicePlaylist>
   device_map(address: string): Promise<DeviceMap>
   library_popular(limit: number): Promise<OnlinePattern[]>
   audio_start(gain: number): Promise<AudioStatus>
