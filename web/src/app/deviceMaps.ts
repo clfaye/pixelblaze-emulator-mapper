@@ -2,6 +2,7 @@
 // map to it, and show what map the Pixelblaze has.
 
 import { reloadLiveMap } from './liveView.ts'
+import { startupReached, startupUntil } from './deviceStartup.ts'
 import { api, message } from './bridge.ts'
 import { connection } from './connection.ts'
 import { $ } from './dom.ts'
@@ -17,12 +18,17 @@ async function showDeviceMap(): Promise<void> {
     line.textContent = ''
     return
   }
+  line.textContent = `${dev.name}'s map is read after its pattern previews…`
+  await startupUntil('map', dev.address) // one thing at a time after connecting (deviceStartup.ts)
+  if (connection.device()?.address !== dev.address) return
   try {
     const m = await api().device_map(dev.address)
+    startupReached('map', dev.address)
     line.textContent = m.count
       ? `${dev.name} has a ${m.count}-point ${m.dims}D map (${m.fit === 'contain' ? 'Contain' : 'Fill'}).`
       : `${dev.name} has no map.`
   } catch (e) {
+    startupReached('map', dev.address) // the live view keeps trying; the next step goes ahead
     line.textContent = `Couldn't read ${dev.name}'s map: ${message(e)}`
   }
 }

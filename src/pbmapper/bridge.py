@@ -8,10 +8,12 @@ rejected Promises whose message the UI shows, so messages are written for users.
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import logging
 import os
 import platform
+import re
 import shutil
 import sys
 import threading
@@ -28,6 +30,7 @@ from pbmapper.audio import LoopbackListener
 from pbmapper.codebook import make_codebook
 from pbmapper.decode import ClipError, ClipResult, decode_clip
 from pbmapper.device import DeviceError, DeviceInfo, Pixelblaze, discover
+from pbmapper.device import client as device_client
 from pbmapper.device.backup import check_backup, make_backup, restore_backup
 from pbmapper.device.live import LiveView
 from pbmapper.device.protocol import decode_map
@@ -164,6 +167,9 @@ class Api:
         self._lock = threading.Lock()
         self._video_picker = video_picker  # replaces the file dialog (UI tests)
         self._compilers: dict[str, str] = {}  # "address|firmware" -> device compiler JavaScript
+        self._infos: dict[str, tuple[float, dict[str, Any]]] = {}  # address -> (when, device_info answer)
+        self._maps: dict[str, tuple[float, dict[str, Any]]] = {}  # address -> (when, device_map answer)
+        self._map_lock = threading.Lock()
         self._backup: dict[str, Any] | None = None  # the backup file opened for restoring
         # The AI connector (MCP): its settings, server, and tool calls waiting for the page's answer.
         self._mcp_config = McpConfig(data_dir / MCP_CONFIG_FILE if data_dir else None)
@@ -354,8 +360,15 @@ class Api:
         log.info("found Pixelblazes: %s", [d["address"] for d in out])
         return sorted(out, key=lambda d: str(d["name"]))
 
-    def device_info(self, address: str) -> dict[str, Any]:
-        return Pixelblaze(address).info().as_dict()
+    def device_info(self, address: str, check: bool = False) -> dict[str, Any]:
+        """What the device is and plays. ``check``: a routine check, which a running request (proof the
+        device is there) answers from the last reading instead of adding a conversation."""
+        last = self._infos.get(address)
+        if check and last and device_client.busy() and time.monotonic() - last[0] < 60:
+            return last[1]
+        info = Pixelblaze(address).info().as_dict()
+        self._infos[address] = (time.monotonic(), info)
+        return info
 
     def device_compiler(self, address: str) -> str:
         """The device's own pattern compiler (JavaScript), cached per device and firmware."""
@@ -387,6 +400,7 @@ class Api:
         """Install the map on the device. Returns how many points it now holds (read back)."""
         _supported(address)
         pb = Pixelblaze(address)
+        self._maps.pop(address, None)
         sent = pb.send_map(points, text, "contain" if mode == "contain" else "fill")
         back = pb.map_blob()
         if back != sent:
@@ -399,10 +413,42 @@ class Api:
         return [{"id": i, "name": n} for i, n in sorted(Pixelblaze(address).programs(), key=lambda x: x[1].lower())]
 
     def device_pattern(self, address: str, program_id: str) -> dict[str, str]:
-        """One saved pattern from the device: name, source and preview (a JPEG data URL)."""
+        """One saved pattern from the device: name, source and preview (a JPEG data URL). Also kept on disk."""
         sp = Pixelblaze(address).pattern(program_id)
         preview = "data:image/jpeg;base64," + base64.b64encode(sp.preview_jpeg).decode() if sp.preview_jpeg else ""
-        return {"id": sp.id, "name": sp.name, "source": sp.source, "preview": preview}
+        got = {"id": sp.id, "name": sp.name, "source": sp.source, "preview": preview}
+        if (path := self._pattern_cache(address, program_id)) is not None:
+            with contextlib.suppress(OSError):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(got), encoding="utf-8")
+                os.replace(tmp, path)
+        return got
+
+    def device_patterns_cached(self, address: str, ids: list[str]) -> dict[str, dict[str, str]]:
+        """Saved patterns of this device kept on disk from earlier downloads (by id), so start-up needn't
+        download every preview again; the page re-checks them slowly in the background."""
+        out: dict[str, dict[str, str]] = {}
+        for pid in ids:
+            path = self._pattern_cache(address, pid)
+            if path is None or not path.exists():
+                continue
+            with contextlib.suppress(OSError, ValueError):
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(data, dict) and data.get("id") == pid:
+                    out[pid] = data
+        return out
+
+    def _pattern_cache(self, address: str, program_id: str) -> Path | None:
+        """Where a device pattern is kept on disk (per device address), or None without a data folder."""
+        if self._data_dir is None or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", program_id):
+            return None
+        return self._data_dir / "device-patterns" / re.sub(r"[^A-Za-z0-9.-]", "_", address) / f"{program_id}.json"
+
+    def _forget_pattern(self, address: str, program_id: str | None) -> None:
+        if program_id and (path := self._pattern_cache(address, program_id)) is not None:
+            with contextlib.suppress(OSError):
+                path.unlink(missing_ok=True)
 
     def device_save_pattern(
         self, address: str, name: str, source: str, bytecode: list[int], preview: str, program_id: str | None
@@ -410,12 +456,15 @@ class Api:
         """Save a pattern on the device (replacing ``program_id`` if given). Returns its id."""
         _supported(address)
         jpeg = _jpeg_from_data_url(preview) or _blank_preview()
+        self._forget_pattern(address, program_id)
         pid = Pixelblaze(address).save_pattern(name, source, jpeg, bytes(bytecode), program_id or None)
+        self._forget_pattern(address, pid)
         log.info("saved %r on %s as %s", name, address, pid)
         return pid
 
     def device_delete_pattern(self, address: str, program_id: str) -> None:
         Pixelblaze(address).delete_pattern(program_id)
+        self._forget_pattern(address, program_id)
         log.info("deleted %s on %s", program_id, address)
 
     def device_playlist(self, address: str) -> dict[str, Any]:
@@ -435,7 +484,17 @@ class Api:
         return Pixelblaze(address).set_playlist_position(position)
 
     def device_map(self, address: str) -> dict[str, Any]:
-        """The device's map: its source text (as its Mapper shows it), size, dimensions and Fill/Contain."""
+        """The device's map: its source text (as its Mapper shows it), size, dimensions and Fill/Contain.
+        Read once for everything that asks within half a minute (the live view and the Mapper tab both do)."""
+        with self._map_lock:  # two asking at once (live view, Mapper tab): the second waits for the first's answer
+            last = self._maps.get(address)
+            if last and time.monotonic() - last[0] < 30:
+                return last[1]
+            got = self._read_device_map(address)
+            self._maps[address] = (time.monotonic(), got)
+            return got
+
+    def _read_device_map(self, address: str) -> dict[str, Any]:
         pb = Pixelblaze(address)
         info = pb.info()
         blob = pb.map_blob()
@@ -523,6 +582,7 @@ class Api:
         if backup is None:
             raise DeviceError("Open a backup file first.")
         _supported(address)
+        self._maps.pop(address, None)
         return restore_backup(Pixelblaze(address), backup, parts, self._device_progress)
 
     # -- the library file -------------------------------------------------------------------
@@ -566,11 +626,21 @@ class Api:
             data = base64.b64encode(rgb).decode()
             self._window.run_js(f"window.pbLive && window.pbLive.feed('{data}')")
 
+    def _live_status(self, status: dict[str, Any]) -> None:
+        if self._window is not None:
+            self._window.run_js(f"window.pbLive && window.pbLive.status && window.pbLive.status({json.dumps(status)})")
+
     def device_live_start(self, address: str) -> dict[str, Any]:
         """Stream what the Pixelblaze's LEDs show to the page (until device_live_stop)."""
         if self._live is None:
-            self._live = LiveView(self._live_feed)
+            self._live = LiveView(self._live_feed, on_status=self._live_status)
         self._live.start(address)
+        return self.device_live_status()
+
+    def device_live_resume(self) -> dict[str, Any]:
+        """Start the live view again after it paused itself (the connection was struggling)."""
+        if self._live is not None:
+            self._live.resume()
         return self.device_live_status()
 
     def device_live_stop(self) -> dict[str, Any]:
@@ -579,8 +649,19 @@ class Api:
         return self.device_live_status()
 
     def device_live_status(self) -> dict[str, Any]:
-        v = self._live
-        return {"running": bool(v and v.running), "address": v.address if v else "", "error": v.error if v else ""}
+        if self._live is None:
+            return {
+                "running": False,
+                "address": "",
+                "error": "",
+                "paused": False,
+                "fps": None,
+                "mode": "stream",
+                "shownFps": None,
+                "deviceFps": None,
+                "slow": False,
+            }
+        return self._live.status()
 
     # -- PC audio for sound-reactive patterns ---------------------------------------------------
     def _audio_feed(self, frame: dict[str, Any]) -> None:

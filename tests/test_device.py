@@ -543,4 +543,278 @@ def test_live_view_streams_preview_frames_and_stops_cleanly():
         live.stop()
         server.shutdown()
     assert asked[0] == {"sendUpdates": True} and asked[-1] == {"sendUpdates": False}
+    assert live.rate.device_fps == 30.0  # read from the device's status messages
+    assert asked[1] == {"sendUpdates": False}  # it starts small: one frame at a time
     assert not live.running
+
+
+def _feed_frames(rc, t, seconds, fps, trouble=0.0):
+    """Frames arriving evenly at ``fps`` for ``seconds``, checking after each. Returns (time, changes)."""
+    changes = []
+    end = t + seconds
+    while t < end:
+        t += 1.0 / fps
+        rc.frame(t)
+        if (c := rc.check(t, trouble)) is not None:
+            changes.append(c)
+    return t, changes
+
+
+def test_live_view_streams_at_full_speed_while_the_link_keeps_up():
+    from pbmapper.device.live import RateControl
+
+    rc = RateControl(device_fps=40.0, target=None)
+    rc.begin(0.0)
+    _, changes = _feed_frames(rc, 0.0, 10, 40)
+    assert changes == [] and rc.target is None and rc.mode == "stream" and not rc.slow
+
+
+def test_live_view_throttles_to_what_gets_through_and_warns():
+    from pbmapper.device.live import BACKOFF, RateControl
+
+    rc = RateControl(device_fps=40.0, target=None)
+    rc.begin(0.0)
+    t, changes = _feed_frames(rc, 0.0, 2, 40)
+    t, changes = _feed_frames(rc, t, 2.5, 20)  # only half the frames get through
+    assert changes and changes[0].startswith("slower")
+    assert rc.target is not None and rc.target <= BACKOFF * 40 and rc.mode == "burst"
+    assert rc.slow  # 20 of 40 shown: tell the user
+
+
+def test_live_view_holds_a_throttled_rate_that_mostly_arrives():
+    from pbmapper.device.live import RateControl
+
+    rc = RateControl(device_fps=40.0, target=8.0)  # one frame at a time
+    rc.begin(0.0)
+    _, changes = _feed_frames(rc, 0.0, 2.5, 6)  # 6 of 8: the round trip per frame, not the link
+    assert not any(c.startswith("slower") for c in changes)
+    rc = RateControl(device_fps=40.0, target=8.0)
+    rc.begin(0.0)
+    _, changes = _feed_frames(rc, 0.0, 2.5, 3)  # 3 of 8: the link
+    assert changes and changes[0].startswith("slower")
+
+
+def test_live_view_throttles_at_once_when_frames_stop():
+    from pbmapper.device.live import RateControl
+
+    rc = RateControl(device_fps=40.0, target=None)
+    rc.begin(0.0)
+    t, _ = _feed_frames(rc, 0.0, 2, 40)
+    assert rc.check(t + 0.3) is None  # a short gap is normal on WiFi
+    change = rc.check(t + 0.5)
+    assert change is not None and "no frame" in change and rc.target is not None
+
+
+def test_live_view_slows_when_other_requests_get_slow():
+    from pbmapper.device.live import RateControl
+
+    rc = RateControl(device_fps=40.0, target=None)
+    rc.begin(0.0, trouble_seen=1.0)
+    t, changes = _feed_frames(rc, 0.0, 2, 40, trouble=1.0)
+    assert changes == []  # trouble from before the stream started doesn't count
+    t, changes = _feed_frames(rc, t, 0.5, 40, trouble=t)
+    assert len(changes) == 1 and "other requests" in changes[0]
+
+
+def test_live_view_starts_small_and_climbs_to_the_full_stream():
+    from pbmapper.device.live import START_FPS, RateControl
+
+    rc = RateControl(device_fps=40.0)
+    assert rc.target == START_FPS and rc.mode == "poll"
+    rc.begin(0.0)
+    t, seen = 0.0, []
+    while rc.target is not None and t < 60:
+        t, _ = _feed_frames(rc, t, 0.5, min(rc.expected() or 40.0, 40.0))
+        seen.append(rc.target)
+    assert rc.target is None and rc.mode == "stream"
+    assert t < 25  # 1 -> 8 in about 3 s, then 1.5 times every 3 s
+    assert 8.0 in seen and not rc.slow  # climbing isn't "slow WiFi"
+
+
+def test_live_view_warns_from_the_first_slow_down_until_the_full_stream():
+    from pbmapper.device.live import RateControl
+
+    rc = RateControl(device_fps=40.0, target=16.0)
+    rc.begin(0.0)
+    assert not rc.slow  # climbing, nothing failed
+    t, changes = _feed_frames(rc, 0.0, 2.5, 6)  # 6 of 16 get through
+    assert changes and changes[0].startswith("slower") and rc.slow
+    rc.failures.clear()  # (the link got better)
+    while rc.target is not None and t < 200:
+        t, _ = _feed_frames(rc, t, 0.5, min(rc.expected() or 40.0, 40.0))
+        if rc.target is not None and rc.target < 39:
+            assert rc.slow  # still under every frame: still slow
+    assert rc.target is None and not rc.slow
+
+
+def test_live_view_remembers_the_rate_that_failed():
+    from pbmapper.device.live import BELOW_CEILING, CEILING_HOLD, RateControl
+
+    rc = RateControl(device_fps=40.0, target=27.0)  # a burst rate
+    rc.begin(0.0)
+    t, _ = _feed_frames(rc, 0.0, 2.5, 12)  # 12 of 27 get through
+    assert rc.ceiling == 27.0 and rc.slow
+    # It climbs back only to just under the ceiling while the hold lasts...
+    while t < CEILING_HOLD - 5:
+        t, _ = _feed_frames(rc, t, 0.5, min(rc.expected() or 40.0, 40.0))
+    assert rc.target is not None and rc.target <= BELOW_CEILING * 27.0 + 0.01
+    # ...then tries the ceiling once; failing again doubles the hold.
+    while rc.target is not None and rc.target < 26.9 and t < CEILING_HOLD + 30:
+        t, _ = _feed_frames(rc, t, 0.5, min(rc.expected() or 40.0, 40.0))
+    assert rc.target is not None and rc.target >= 26.9
+    t, changes = _feed_frames(rc, t, 3.5, 12)
+    assert any(c.startswith("slower") for c in changes)
+    assert [f.hold for f in rc.failures if abs(f.rate - 27.0) < 1] == [2 * CEILING_HOLD]
+
+
+def test_live_view_keeps_higher_failures_after_passing_a_lower_one():
+    from pbmapper.device.live import BELOW_CEILING, CEILING_HOLD, Failure, RateControl
+
+    rc = RateControl(device_fps=40.0, target=4.0)
+    rc.ever_failed = True
+    # 15, 19 and 27 failed a moment ago; 4 failed long ago and is due for a try.
+    rc.failures = [Failure(r, CEILING_HOLD, 100.0 + CEILING_HOLD) for r in (15.0, 19.0, 27.0)]
+    rc.failures.append(Failure(4.0, CEILING_HOLD, 0.0))
+    rc.begin(100.0)
+    t = 100.0
+    for _ in range(60):  # 30 s of clean frames at whatever it asks
+        t, _ = _feed_frames(rc, t, 0.5, min(rc.expected() or 40.0, 40.0))
+    assert all(f.rate != 4.0 for f in rc.failures)  # passing 4 forgot only 4
+    assert rc.target is not None and rc.target <= BELOW_CEILING * 15.0 + 0.01  # still under the next failure
+
+
+def test_impossibly_quick_pings_are_ignored():
+    from pbmapper.device.live import RateControl
+
+    rc = RateControl()
+    rc.rtt(0.0)
+    assert rc.best_rtt is None
+    rc.rtt(0.012)
+    assert rc.best_rtt == 0.012
+
+
+def test_live_view_slows_when_ping_round_trips_climb():
+    from pbmapper.device.live import RateControl
+
+    rc = RateControl(device_fps=40.0, target=None)
+    rc.begin(0.0)
+    t, _ = _feed_frames(rc, 0.0, 1.0, 40)
+    for rtt in (0.010, 0.012, 0.011):
+        rc.rtt(rtt)
+    assert rc.check(t) is None
+    rc.rtt(0.300)  # one high round trip can be a hiccup
+    assert rc.check(t) is None
+    rc.rtt(0.320)
+    change = rc.check(t)
+    assert change is not None and "round trips" in change and rc.target is not None
+
+
+def test_requests_to_the_device_run_one_at_a_time():
+    import time as _time
+
+    from pbmapper.device import client as device_client
+
+    seen_busy, overlap = [], []
+    running = 0
+
+    def worker():
+        nonlocal running
+        with device_client._turn():
+            running += 1
+            overlap.append(running)
+            seen_busy.append(device_client.busy())
+            _time.sleep(0.05)
+            running -= 1
+
+    threads = [threading.Thread(target=worker) for _ in range(4)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    assert max(overlap) == 1 and all(seen_busy) and not device_client.busy()
+
+
+def test_live_view_pauses_when_even_the_slowest_rate_struggles_and_resumes():
+    from pbmapper.device.live import MIN_FPS, PAUSE_AFTER, RateControl
+
+    rc = RateControl(device_fps=40.0, target=MIN_FPS)
+    rc.begin(0.0)
+    t = 0.0
+    while not rc.paused and t < PAUSE_AFTER + 10:
+        t += 0.1
+        rc.check(t)  # no frames at all
+    assert "paused" in rc.paused and rc.slow
+    rc.resume()
+    assert not rc.paused and rc.target == MIN_FPS
+
+
+def test_live_view_pauses_after_repeated_drops_in_a_minute():
+    from pbmapper.device.live import DROP_SPAN, DROPS_TO_PAUSE, RateControl
+
+    rc = RateControl()
+    assert rc.dropped(0.0) is None
+    assert rc.dropped(DROP_SPAN + 1) is None  # the first one is forgotten
+    for k in range(DROPS_TO_PAUSE - 1):
+        why = rc.dropped(DROP_SPAN + 2 + k)
+    assert why is not None and "dropped" in why
+
+
+def test_live_view_against_a_refusing_device_backs_off_then_pauses(monkeypatch):
+    import time as _time
+
+    from pbmapper.device import live as live_mod
+
+    monkeypatch.setattr(live_mod, "RETRY_WAITS", (0.01, 0.01))
+    statuses = []
+
+    def refuse(conn):
+        conn.close()
+
+    server = serve(refuse, "127.0.0.1", 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    lv = live_mod.LiveView(lambda rgb: None, ws_port=server.socket.getsockname()[1], on_status=statuses.append)
+    try:
+        lv.start("127.0.0.1")
+        deadline = _time.monotonic() + 5
+        while lv.running and _time.monotonic() < deadline:
+            _time.sleep(0.02)
+        assert not lv.running and lv.paused
+        assert statuses[-1]["paused"] and "dropped" in statuses[-1]["error"]
+    finally:
+        lv.stop()
+        server.shutdown()
+
+
+def test_every_device_connection_is_logged(caplog):
+    import logging
+
+    from pbmapper.device import connlog
+
+    caplog.set_level(logging.INFO, logger="pbmapper.device.connections")
+    c = connlog.begin("10.0.0.9", "ws", "live view", long_lived=True)
+    other = connlog.begin("10.0.0.9", "ws", "info")
+    assert len(connlog.open_now("10.0.0.9")) == 2
+    connlog.connected(other)
+    connlog.end(other)
+    connlog.end(c, "failed: refused")
+    lines = [r.getMessage() for r in caplog.records]
+    assert any("live view" in m and "opening" in m for m in lines)
+    assert any("(info): ok after" in m and "1 other(s) open" in m for m in lines)
+    assert any("failed: refused" in m and "never connected" in m for m in lines)
+    assert connlog.open_now("10.0.0.9") == []
+
+
+def test_device_patterns_are_kept_on_disk_and_forgotten_when_changed(tmp_path, monkeypatch):
+    from pbmapper.device.pbp import SavedPattern
+
+    api = Api(data_dir=tmp_path)
+    saved = SavedPattern("abc123", "Glow", "export function render(i){}", b"\xff\xd8jpeg", b"")
+    monkeypatch.setattr(Pixelblaze, "pattern", lambda self, pid: saved)
+    assert api.device_patterns_cached("10.0.0.9", ["abc123"]) == {}
+    got = api.device_pattern("10.0.0.9", "abc123")
+    assert api.device_patterns_cached("10.0.0.9", ["abc123", "other"]) == {"abc123": got}
+    assert api.device_patterns_cached("10.0.0.10", ["abc123"]) == {}  # per device
+    monkeypatch.setattr(Pixelblaze, "delete_pattern", lambda self, pid: None)
+    api.device_delete_pattern("10.0.0.9", "abc123")
+    assert api.device_patterns_cached("10.0.0.9", ["abc123"]) == {}
+    assert api.device_patterns_cached("10.0.0.9", ["../../evil"]) == {}  # ids are checked

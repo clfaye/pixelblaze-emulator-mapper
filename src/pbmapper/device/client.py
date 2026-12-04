@@ -6,6 +6,7 @@ badly with connections held open for long, and the app only needs a handful of c
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import socket
@@ -22,6 +23,7 @@ from typing import Any
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import ClientConnection, connect
 
+from pbmapper.device import connlog
 from pbmapper.device import protocol as p
 from pbmapper.device.pbp import SavedPattern, decode_pbp, encode_pbp
 from pbmapper.device.settings import validate
@@ -98,11 +100,36 @@ class DeviceInfo:
         }
 
 
-# One short connection at a time across the app, with a breath between them: a Pixelblaze has only a few
-# websocket slots, and connections opened in a burst (or left half-closed) can use them all up until it restarts.
+# One request at a time across the app (websocket or HTTP), with a breath between them. A Pixelblaze is a small
+# chip with a small web server and a few websocket slots: several conversations at once (start-up reading the
+# map, patterns, previews and settings together) knocked one off its WiFi for 10-18 seconds, while one thing at a
+# time kept working even on a weak link. The live view stops asking for frames while a request runs (busy()).
 _WS_LOCK = threading.RLock()  # re-entrant: a call made while another holds it in the same thread
-_WS_GAP = 0.15  # seconds between one connection closing and the next opening
+_WS_GAP = 0.15  # seconds between one request finishing and the next starting
 _ws_last = 0.0
+_busy = 0  # requests running right now (0 or 1, more only when one call makes another in the same thread)
+GET_TIMEOUT = 6.0  # seconds for a download: a stuck one gives the link back soon and is retried later
+POST_TIMEOUT = 15.0  # uploads (patterns, maps) are bigger
+
+
+def busy() -> bool:
+    """Is a request to a Pixelblaze running right now?"""
+    return _busy > 0
+
+
+@contextmanager
+def _turn() -> Iterator[None]:
+    """Wait for this app's turn to talk to a Pixelblaze; hold it until done."""
+    global _ws_last, _busy
+    with _WS_LOCK:
+        if (wait := _ws_last + _WS_GAP - time.monotonic()) > 0:
+            time.sleep(wait)
+        _busy += 1
+        try:
+            yield
+        finally:
+            _busy -= 1
+            _ws_last = time.monotonic()
 
 
 class Pixelblaze:
@@ -114,20 +141,25 @@ class Pixelblaze:
 
     # -- plumbing ----------------------------------------------------------------------------
     @contextmanager
-    def _ws(self) -> Iterator[ClientConnection]:
-        global _ws_last
-        with _WS_LOCK:
-            if (wait := _ws_last + _WS_GAP - time.monotonic()) > 0:
-                time.sleep(wait)
+    def _ws(self, what: str) -> Iterator[ClientConnection]:
+        """A short websocket connection for one operation (``what``, for the log)."""
+        with _turn():
+            c = connlog.begin(self.address, "ws", what)
+            outcome = "ok"
             try:
                 with connect(
                     f"ws://{self.address}:{self.ws_port}", open_timeout=self.timeout, close_timeout=2, max_size=None
                 ) as ws:
+                    connlog.connected(c)
                     yield ws
             except (OSError, TimeoutError, WebSocketException) as e:
+                outcome = f"failed: {e!r}"
                 raise DeviceError(f"Couldn't reach a Pixelblaze at {self.address} ({e}).") from e
+            except BaseException as e:
+                outcome = f"failed: {e!r}"
+                raise
             finally:
-                _ws_last = time.monotonic()
+                connlog.end(c, outcome)
 
     def _read(self, ws: ClientConnection, until: float) -> Iterator[str | bytes]:
         while (left := until - time.monotonic()) > 0:
@@ -148,15 +180,25 @@ class Pixelblaze:
         req = urllib.request.Request(f"http://{self.address}:{self.http_port}{path}", data=data)
         if content_type:
             req.add_header("Content-Type", content_type)
-        try:
-            with urllib.request.urlopen(req, timeout=max(self.timeout, 15)) as resp:
-                return bytes(resp.read())
-        except OSError as e:
-            raise DeviceError(f"The Pixelblaze at {self.address} didn't answer {path} ({e}).") from e
+        timeout = POST_TIMEOUT if data is not None else max(self.timeout, GET_TIMEOUT)
+        with _turn():
+            c = connlog.begin(self.address, "http", f"{'POST' if data is not None else 'GET'} {path}")
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    connlog.connected(c)
+                    body = bytes(resp.read())
+            except (OSError, http.client.HTTPException) as e:  # unreachable, refused, cut off midway
+                connlog.end(c, f"failed: {e!r}")
+                raise DeviceError(f"The Pixelblaze at {self.address} didn't answer {path} ({e}).") from e
+            except BaseException as e:
+                connlog.end(c, f"failed: {e!r}")
+                raise
+            connlog.end(c, "ok", f"{len(body)} bytes")
+            return body
 
     # -- reading -----------------------------------------------------------------------------
     def info(self) -> DeviceInfo:
-        with self._ws() as ws:
+        with self._ws("info") as ws:
             ws.send(json.dumps({"getConfig": True}))
             settings: dict[str, Any] = {}
             active: dict[str, Any] = {}
@@ -184,7 +226,7 @@ class Pixelblaze:
 
     def settings(self) -> dict[str, Any]:
         """All settings the device reports (``getConfig``)."""
-        with self._ws() as ws:
+        with self._ws("settings") as ws:
             ws.send(json.dumps({"getConfig": True}))
             for msg in self._read(ws, time.monotonic() + 3):
                 if isinstance(msg, str):
@@ -204,7 +246,7 @@ class Pixelblaze:
         # Setting the sequencer mode also starts the sequencer (seen on firmware 3.70), so say
         # afterwards whether it should be running: as requested, or as it was.
         run = clean.pop("runSequencer", current.get("runSequencer") if "sequencerMode" in clean else None)
-        with self._ws() as ws:
+        with self._ws("set_settings") as ws:
             ws.send(json.dumps({**clean, "save": True}))
             self._wait_json(ws, "ack", 1.5)
             if run is not None:
@@ -243,14 +285,14 @@ class Pixelblaze:
 
     def put_program_file(self, program_id: str, blob: bytes) -> None:
         """Store a saved-pattern file under ``program_id`` (new, or replacing it)."""
-        with self._ws() as ws:
+        with self._ws("put_program_file") as ws:
             for frame in p.frames(p.PUT_SOURCE_CODE, program_id.encode() + blob):
                 ws.send(frame)
             self._wait_json(ws, "ack", 3.0)
 
     def programs(self) -> list[tuple[str, str]]:
         """Saved patterns as (id, name)."""
-        with self._ws() as ws:
+        with self._ws("programs") as ws:
             ws.send(json.dumps({"listPrograms": True}))
             payload = b""
             for msg in self._read(ws, time.monotonic() + 5):
@@ -272,7 +314,7 @@ class Pixelblaze:
             raise DeviceError("The compiled pattern looks damaged; not saving it.")
         pid = program_id or p.make_program_id("")
         payload = pid.encode() + encode_pbp(name, source, preview_jpeg, bytecode)
-        with self._ws() as ws:
+        with self._ws("save_pattern") as ws:
             for frame in p.frames(p.PUT_SOURCE_CODE, payload):
                 ws.send(frame)
             self._wait_json(ws, "ack", 3.0)
@@ -284,7 +326,7 @@ class Pixelblaze:
         raise DeviceError(f'The Pixelblaze didn\'t confirm saving "{name}". Check its pattern list.')
 
     def delete_pattern(self, program_id: str) -> None:
-        with self._ws() as ws:
+        with self._ws("delete_pattern") as ws:
             ws.send(json.dumps({"deleteProgram": program_id}))
             self._wait_json(ws, "ack", 1.0)
 
@@ -330,7 +372,7 @@ class Pixelblaze:
     def playlist(self) -> dict[str, Any]:
         """The playlist: ``items`` ([{id, ms}], in order), ``position``, ``remainingMs``; the sequencer's
         ``mode`` (2 is Playlist) and ``running``; and ``activeProgramId``."""
-        with self._ws() as ws:
+        with self._ws("playlist") as ws:
             return self._playlist_state(ws)
 
     def set_playlist(
@@ -345,7 +387,7 @@ class Pixelblaze:
         """
         clean = validate_playlist(items)
         ids = [i["id"] for i in clean]
-        with self._ws() as ws:
+        with self._ws("set_playlist") as ws:
             before = self._playlist_state(ws)
             was = before["activeProgramId"]
             if position is None:
@@ -362,7 +404,7 @@ class Pixelblaze:
 
     def set_playlist_position(self, position: int) -> dict[str, Any]:
         """Jump to an entry of the playlist (the device plays it straight away)."""
-        with self._ws() as ws:
+        with self._ws("set_playlist_position") as ws:
             ws.send(json.dumps({"playlist": {"position": int(position)}}))
             return self._playlist_state(ws)
 
@@ -386,7 +428,7 @@ class Pixelblaze:
 
     # -- changing things ---------------------------------------------------------------------
     def set_pixel_count(self, n: int) -> None:
-        with self._ws() as ws:
+        with self._ws("set_pixel_count") as ws:
             ws.send(json.dumps({"pixelCount": int(n), "save": True}))
             self._wait_json(ws, "ack", 1.0)
 
@@ -398,7 +440,7 @@ class Pixelblaze:
         if not p.bytecode_is_well_formed(code):
             raise DeviceError("The compiled pattern looks damaged; not sending it.")
         pid = program_id or p.make_program_id()
-        with self._ws() as ws:
+        with self._ws("run_bytecode") as ws:
             ws.send(
                 json.dumps(
                     {"pause": True, "setCode": {"size": len(code), "crc": p.crc32(code), "name": name, "id": pid}}
@@ -415,7 +457,7 @@ class Pixelblaze:
 
     def play(self, program_id: str) -> None:
         """Switch to a saved pattern (and remember it as the one to start with)."""
-        with self._ws() as ws:
+        with self._ws("play") as ws:
             ws.send(json.dumps({"activeProgramId": program_id, "save": True}))
             self._wait_json(ws, "activeProgram", 2.0)
 
@@ -427,7 +469,7 @@ class Pixelblaze:
         """Install an already-encoded map (``pixelmap.dat`` contents) with its source text."""
         self._upload("/pixelmap.txt", source_text.encode("utf-8"))
         self._upload("/pixelmap.dat", blob)
-        with self._ws() as ws:
+        with self._ws("send_map_data") as ws:
             for frame in p.frames(p.PUT_PIXEL_MAP, blob):
                 ws.send(frame)
             self._wait_json(ws, "ack", 2.0)

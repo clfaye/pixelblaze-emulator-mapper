@@ -8,6 +8,7 @@ import { whenDesktop } from './bridge.ts'
 import { setupDiagnostics, setupScanPanel } from './desktop.ts'
 import { setupDeviceBar } from './deviceBar.ts'
 import { setupDeviceMaps } from './deviceMaps.ts'
+import { setupDeviceStartup } from './deviceStartup.ts'
 import { setupDevicePatterns } from './devicePatterns.ts'
 import { setupDevicePlaylist } from './devicePlaylist.ts'
 import { setupDeviceSettings } from './deviceSettings.ts'
@@ -66,6 +67,7 @@ whenDesktop(setupDiagnostics)
 whenDesktop(setupPcAudio)
 whenDesktop(setupLiveView)
 whenDesktop(() => {
+  setupDeviceStartup() // before the device modules: start-up order (deviceStartup.ts)
   setupDevicePatterns()
   setupDevicePlaylist()
   setupDeviceMaps()

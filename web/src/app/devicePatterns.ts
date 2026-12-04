@@ -8,6 +8,9 @@ import { $, el, menu } from './dom.ts'
 import { libraryExtras, libraryTags, previewExtras, renderPatternList } from './patternsTab.ts'
 import { type SavedPattern, save, state, uid } from './state.ts'
 import { queuePreview } from './thumbs.ts'
+import { liveStreaming, liveThrottled } from './liveView.ts'
+import { RETRY_DELAYS_MS, previewPace } from './previewPacing.ts'
+import { startupNote, startupReached } from './deviceStartup.ts'
 
 let list: { id: string; name: string }[] = []
 const details = new Map<string, DevicePattern>() // program id -> full pattern (fetched lazily)
@@ -30,7 +33,7 @@ export const deviceDeleteHooks: ((id: string) => void)[] = []
 /** More entries for each library pattern's Pixelblaze menu. */
 export const libraryMenuExtras: ((p: SavedPattern) => [string, () => void, string])[] = []
 
-function say(text: string, kind: '' | 'ok' | 'err' = ''): void {
+function say(text: string, kind: '' | 'ok' | 'err' | 'warn' = ''): void {
   const m = $('devPatternsMsg')
   m.textContent = text
   m.className = 'small ' + (kind || 'muted')
@@ -52,7 +55,7 @@ function linked(programId: string): SavedPattern | undefined {
   return state.patterns.find((p) => p.devices?.[key] === programId)
 }
 
-async function loadList(): Promise<void> {
+async function loadList(fresh = false): Promise<void> {
   const dev = connection.device()
   if (!dev) return
   say(`Reading ${dev.name}'s patterns…`)
@@ -62,11 +65,12 @@ async function loadList(): Promise<void> {
     say(`${list.length} saved pattern${list.length === 1 ? '' : 's'}.`)
   } catch (e) {
     say(message(e), 'err')
+    startupReached('previews', dev.address) // no list, no previews: the map is next
   }
   render()
   renderPatternList()
   for (const hook of deviceListHooks) hook()
-  void fetchPreviews()
+  void fetchPreviews(fresh)
 }
 
 async function fetchOne(id: string): Promise<DevicePattern | undefined> {
@@ -76,23 +80,95 @@ async function fetchOne(id: string): Promise<DevicePattern | undefined> {
   return details.get(id)
 }
 
-/** Fill in thumbnails a couple at a time, so the device isn't swamped. */
-async function fetchPreviews(): Promise<void> {
-  const todo = list.filter((p) => !details.has(p.id)).map((p) => p.id)
-  const worker = async () => {
-    while (todo.length && connection.device()) {
-      const id = todo.shift()!
+let previewRun = 0 // a newer run (another device, a reload) makes an older one stop
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * Fill in thumbnails, the first step after connecting (see deviceStartup.ts). Previews kept on disk
+ * from earlier show at once; the rest are downloaded one at a time: a Pixelblaze's web server is slow
+ * and cuts parallel downloads short. After each download the link gets a rest, longer when downloads
+ * (or the live view) look slow (previewPacing.ts). Failures are tried again later, a few times. A kept
+ * copy is used unless the pattern's name on the device changed, or ``fresh`` (the Refresh button): a
+ * pattern edited on the device keeps its id, and re-downloading every copy would crowd the live view.
+ */
+async function fetchPreviews(fresh = false): Promise<void> {
+  const run = ++previewRun
+  const dev = connection.device()
+  if (!dev) return
+  const address = dev.address
+  const current = () => run === previewRun && connection.device()?.address === address
+  const plural = (n: number) => `${n} pattern preview${n === 1 ? '' : 's'}`
+  // 1. Kept on disk (and still named the same on the device): show straight away.
+  let kept = 0
+  try {
+    const cached = fresh
+      ? {}
+      : await api().device_patterns_cached(
+          address,
+          list.filter((p) => !details.has(p.id)).map((p) => p.id)
+        )
+    for (const p of list) {
+      const copy = cached[p.id]
+      if (copy && copy.name === p.name) {
+        details.set(p.id, copy)
+        kept++
+      }
+    }
+    if (kept) {
+      render()
+      for (const hook of deviceListHooks) hook()
+    }
+  } catch {
+    /* no disk copies: download them all */
+  }
+  // 2. Download the rest, one at a time.
+  let todo = list.filter((p) => !details.has(p.id)).map((p) => p.id)
+  for (let attempt = 0; todo.length && current(); attempt++) {
+    const total = todo.length
+    const failed: string[] = []
+    for (const [k, id] of todo.entries()) {
+      if (!current()) return
+      const where = `${k + 1} of ${total}${attempt ? ', trying again' : ''}`
+      if (!attempt) startupNote('previews', `Loading pattern previews from ${dev.name} (${where})…`, lastSlow)
+      const started = performance.now()
+      let bytes = 0
       try {
-        await fetchOne(id)
+        const got = await fetchOne(id)
+        bytes = got ? Math.round(got.preview.length * 0.75) + got.source.length : 0 // about the file's size
         render()
         for (const hook of deviceListHooks) hook()
       } catch {
-        /* a broken one just has no thumbnail */
+        failed.push(id)
       }
+      if (k === total - 1) break
+      const pace = previewPace(bytes, performance.now() - started, liveStreaming(), liveThrottled())
+      lastSlow = pace.slow
+      if (pace.gapMs > 0) await sleep(pace.gapMs)
     }
+    if (!current()) return
+    if (!attempt) {
+      startupNote('previews', '')
+      startupReached('previews', address) // the map is next, whatever failed
+    }
+    todo = failed.filter((id) => !details.has(id))
+    const wait = RETRY_DELAYS_MS[attempt]
+    if (!todo.length) break
+    if (wait === undefined) {
+      startupNote(
+        'previews',
+        `${plural(todo.length)} couldn't be loaded from ${dev.name}; they show without a picture.`,
+        true
+      )
+      break
+    }
+    startupNote('previews', `${plural(todo.length)} didn't load; trying again in ${Math.round(wait / 1000)} s.`, true)
+    await sleep(wait)
   }
-  await Promise.all([worker(), worker()])
+  if (!todo.length) startupNote('previews', '')
+  startupReached('previews', address)
 }
+let lastSlow = false
 
 function render(): void {
   const dev = connection.device()
@@ -333,7 +409,7 @@ export function setupDevicePatterns(): void {
   })
   $('devPatternsRefresh').addEventListener('click', () => {
     details.clear()
-    void loadList()
+    void loadList(true) // download every preview again, not the copies kept on disk
   })
   $('devCopyAll').addEventListener('click', () => void copyAll())
   connection.onChange((dev) => {

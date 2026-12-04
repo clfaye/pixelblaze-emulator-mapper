@@ -7,6 +7,7 @@ import { compileWithDevice } from './deviceCompiler.ts'
 
 const ADDRESS_KEY = 'pbmapper:device'
 const AUTO_KEY = 'pbmapper:deviceAuto'
+const RESUME_WAITS_MS = [5000, 10000, 20000, 30000]
 
 type Listener = (dev: DeviceInfo | null) => void
 
@@ -77,7 +78,7 @@ export const connection = {
   async refresh(): Promise<void> {
     if (!current) return
     try {
-      current = await api().device_info(current.address)
+      current = await api().device_info(current.address, true) // a routine check: skipped while busy
       lastError = ''
     } catch (e) {
       lastError = message(e)
@@ -85,10 +86,22 @@ export const connection = {
     emit()
   },
 
-  /** Reconnect at startup if the user was connected last time. */
+  /**
+   * Reconnect at startup if the user was connected last time. A weak WiFi link can miss the first
+   * try, so keep trying (5, 10, 20, then every 30 seconds) until connected or the user picks otherwise.
+   */
   async resume(): Promise<void> {
     const address = load(ADDRESS_KEY)
-    if (address && load(AUTO_KEY) !== '0') await connection.connect(address)
+    if (!address || load(AUTO_KEY) === '0') return
+    for (let attempt = 0; ; attempt++) {
+      if (await connection.connect(address)) return
+      if (current || load(AUTO_KEY) === '0' || load(ADDRESS_KEY) !== address) return // the user chose
+      const wait = RESUME_WAITS_MS[Math.min(attempt, RESUME_WAITS_MS.length - 1)]
+      lastError = `Couldn't reach ${address} (${lastError}); trying again in ${wait / 1000} s.`
+      emit()
+      await new Promise((r) => setTimeout(r, wait))
+      if (current || load(AUTO_KEY) === '0' || load(ADDRESS_KEY) !== address) return
+    }
   },
 
   /** Compile pattern source with the connected device's own compiler. Throws a user-facing Error. */

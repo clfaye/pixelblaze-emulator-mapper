@@ -94,6 +94,19 @@ export interface WeakSpotInfo {
   thumb: string
 }
 
+/** The live view of the Pixelblaze's LEDs; ``paused`` when it stopped itself because the link struggled. */
+export interface LiveStatus {
+  running: boolean
+  address: string
+  error: string
+  paused: boolean
+  fps: number | null // frames a second asked for; null: the full stream
+  mode: 'stream' | 'burst' | 'poll'
+  shownFps: number | null // arriving, last 2 seconds
+  deviceFps: number | null // what the Pixelblaze draws
+  slow: boolean // showing clearly fewer frames than the Pixelblaze draws
+}
+
 export interface PyApi {
   scan_pattern(n: number): Promise<string>
   pick_videos(): Promise<string[] | null>
@@ -105,7 +118,7 @@ export interface PyApi {
   save_text(defaultName: string, text: string): Promise<string | null>
   diagnostics(): Promise<string>
   device_find(): Promise<DeviceInfo[]>
-  device_info(address: string): Promise<DeviceInfo>
+  device_info(address: string, check?: boolean): Promise<DeviceInfo>
   device_compiler(address: string): Promise<string>
   device_run(address: string, bytecode: number[], name: string): Promise<string>
   device_play(address: string, programId: string): Promise<void>
@@ -113,6 +126,7 @@ export interface PyApi {
   device_send_map(address: string, points: number[][], mode: string, text: string): Promise<number>
   device_patterns(address: string): Promise<{ id: string; name: string }[]>
   device_pattern(address: string, programId: string): Promise<DevicePattern>
+  device_patterns_cached(address: string, ids: string[]): Promise<Record<string, DevicePattern>>
   device_save_pattern(
     address: string,
     name: string,
@@ -132,8 +146,9 @@ export interface PyApi {
   device_map(address: string): Promise<DeviceMap>
   library_popular(limit: number): Promise<OnlinePattern[]>
   audio_start(gain: number): Promise<AudioStatus>
-  device_live_start(address: string): Promise<{ running: boolean; address: string; error: string }>
-  device_live_stop(): Promise<{ running: boolean; address: string; error: string }>
+  device_live_start(address: string): Promise<LiveStatus>
+  device_live_stop(): Promise<LiveStatus>
+  device_live_resume(): Promise<LiveStatus>
   audio_stop(): Promise<AudioStatus>
   audio_set_gain(gain: number): Promise<void>
   audio_status(): Promise<AudioStatus>
@@ -184,7 +199,7 @@ declare global {
     pbScan?: { progress(id: string, frac: number, msg: string): void; building?(frac: number, msg: string): void }
     pbDevice?: { progress(frac: number, msg: string): void }
     pbAudio?: { feed(frame: SoundSensors): void }
-    pbLive?: { feed(rgbBase64: string): void }
+    pbLive?: { feed(rgbBase64: string): void; status(st: LiveStatus): void }
   }
 }
 

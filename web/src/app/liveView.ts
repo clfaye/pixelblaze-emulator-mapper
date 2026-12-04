@@ -1,16 +1,19 @@
 // Desktop app: each preview pane can show the emulator or what the connected Pixelblaze's LEDs are
-// showing right now. In Pixelblaze mode, Python streams the device's live preview frames (about 30
-// a second, the feed its own web page uses), and the preview draws them as the device's own page
-// would: on the device's map with its pixel count and Fill / Contain, or as a strip when the
+// showing right now. In Pixelblaze mode, Python streams the device's live preview frames at full
+// speed and throttles when the WiFi link can't carry them (the line above the preview then turns
+// yellow and says how many frames a second get through; if even a few a second is too much it pauses,
+// and the Resume button next to the switch starts it again). The preview draws them as the device's
+// own page would: on the device's map with its pixel count and Fill / Contain, or as a strip when the
 // device has no map. Emulator mode keeps using this app's map.
 
-import { api, message } from './bridge.ts'
+import { api, message, type LiveStatus } from './bridge.ts'
 import { connection } from './connection.ts'
 import { decodeFrame, expandLive } from './liveColors.ts'
 import { el } from './dom.ts'
 import { rt } from './runtime.ts'
 import { parseMap } from './layouts.ts'
 import { PixelblazeEmulator } from '../engine/index.ts'
+import { startupNote, startupPhase, startupReached, startupUntil } from './deviceStartup.ts'
 
 /** The device's geometry, as its own page draws it. normMap is null for a strip (no map). */
 export interface LiveGeometry {
@@ -28,10 +31,14 @@ let streaming = '' // address being streamed, '' when not
 let frame: Uint8Array | null = null
 let frameAt = 0
 let problem = ''
+let paused = false
+let slow = false
+let shownFps: number | null = null // frames arriving each second
+let deviceFps: number | null = null // frames the Pixelblaze draws each second
 let out = new Float32Array(0)
 let geom: LiveGeometry | null = null
 let geomFor = '' // "address|pixelCount" the geometry was read for
-const switches: { emu: HTMLButtonElement; dev: HTMLButtonElement; note: HTMLElement }[] = []
+const switches: { emu: HTMLButtonElement; dev: HTMLButtonElement; resume: HTMLButtonElement; note: HTMLElement }[] = []
 
 try {
   if (localStorage.getItem(KEY) === 'pixelblaze') source = 'pixelblaze'
@@ -56,14 +63,25 @@ function spanRatio(points: number[][], dims: number): number {
   return big > 0 ? Math.min(...spans) / big : 1
 }
 
-/** Read the device's map and build its geometry the same way the emulator builds the app's. */
-async function loadGeometry(address: string, pixels: number): Promise<void> {
+const MAP_RETRY_MS = [10000, 30000, 60000] // then every minute
+
+/**
+ * Read the device's map and build its geometry the same way the emulator builds the app's. The second
+ * step after connecting (after the pattern previews, see deviceStartup.ts); tried again until it works.
+ */
+async function loadGeometry(address: string, pixels: number, attempt = 0): Promise<void> {
   const key = `${address}|${pixels}`
   geomFor = key
-  geom = null // "reading its map…" until it arrives
+  if (!attempt) geom = null // "reading its map…" until it arrives
+  await startupUntil('map', address)
+  if (geomFor !== key) return
+  const name = connection.device()?.name ?? address
+  startupNote('map', `Reading ${name}'s map…`)
   try {
     const m = await api().device_map(address)
     if (geomFor !== key) return
+    startupNote('map', '')
+    startupReached('map', address)
     let raw: number[][] | null = null
     if (m.text.trim()) {
       try {
@@ -84,10 +102,14 @@ async function loadGeometry(address: string, pixels: number): Promise<void> {
     scratch.setMap(raw)
     geom = { pixels, normMap: scratch.normMap, dims, ratio: spanRatio(raw.slice(0, pixels), dims) }
   } catch (e) {
-    if (geomFor === key) {
-      problem = `Couldn't read ${address}'s map: ${message(e)}`
-      geom = { pixels, normMap: null, dims: 1, ratio: 1 }
-    }
+    if (geomFor !== key) return
+    geom = { pixels, normMap: null, dims: 1, ratio: 1 } // a strip until the map arrives
+    const wait = MAP_RETRY_MS[Math.min(attempt, MAP_RETRY_MS.length - 1)]
+    startupNote('map', `Couldn't read ${name}'s map yet (${message(e)}); trying again in ${wait / 1000} s.`, true)
+    startupReached('map', address) // the live view goes ahead meanwhile, as a strip
+    setTimeout(() => {
+      if (geomFor === key) void loadGeometry(address, pixels, attempt + 1)
+    }, wait)
   }
 }
 
@@ -101,12 +123,43 @@ function sync(): void {
   const want = wanted()
   const dev = connection.device()
   if (want && dev && geomFor !== `${want}|${dev.pixelCount}`) void loadGeometry(want, dev.pixelCount)
-  if (want === streaming) return
-  streaming = want
+  // The live view is the last step after connecting: it starts once the previews and the map are in.
+  const ready = want && startupPhase(want) === 'live' ? want : ''
+  if (ready === streaming) return
+  streaming = ready
+  if (!ready) startupNote('live', '')
   frame = null
   problem = ''
-  const call = want ? api().device_live_start(want) : api().device_live_stop()
-  call.then((st) => (problem = st.error)).catch((e: unknown) => (problem = message(e)))
+  paused = false
+  slow = false
+  shownFps = deviceFps = null
+  const call = ready ? api().device_live_start(ready) : api().device_live_stop()
+  call.then(showStatus).catch((e: unknown) => (problem = message(e)))
+}
+
+function showStatus(st: LiveStatus): void {
+  problem = st.error
+  paused = st.paused
+  slow = st.slow
+  shownFps = st.shownFps
+  deviceFps = st.deviceFps
+  for (const s of switches) s.resume.hidden = !paused
+  // Every tab's status line: a slow link, said once in plain words.
+  if (!streaming) startupNote('live', '')
+  else if (paused) startupNote('live', problem || 'The live view paused.', true)
+  else if (slow) startupNote('live', `Your WiFi connection is slow: ${frameRates()}.`, true)
+  else startupNote('live', '')
+}
+
+/** Start the live view again after it paused itself. */
+export function resumeLive(): void {
+  paused = false
+  problem = ''
+  for (const s of switches) s.resume.hidden = true
+  api()
+    .device_live_resume()
+    .then(showStatus)
+    .catch((e: unknown) => (problem = message(e)))
 }
 
 /** Which the previews show: the emulator or the connected Pixelblaze. */
@@ -140,16 +193,47 @@ export function liveCaption(): string | null {
   if (!document.body.classList.contains('live-preview')) return null
   const dev = connection.device()!
   if (problem) return problem
+  if (paused) return 'Live view paused.'
+  const step = startupPhase(dev.address)
+  if (step === 'previews') return `The live view starts after ${dev.name}'s pattern previews have loaded…`
+  if (step === 'map') return `The live view starts after ${dev.name}'s map has loaded…`
   if (!frame || performance.now() - frameAt > 1500) return `Waiting for ${dev.name}…`
   const shape = !geom ? 'reading its map…' : geom.normMap ? `${geom.dims}D map` : 'no map: strip'
-  return `On ${dev.name}: ${dev.activeProgramName ?? 'playing'} (${dev.pixelCount} pixels, ${shape})`
+  const rates = frameRates()
+  if (slowLink()) return `Your WiFi connection is slow: ${rates || 'the live view is slowed down to spare it'}.`
+  return `On ${dev.name}: ${dev.activeProgramName ?? 'playing'} (${dev.pixelCount} pixels, ${shape})${rates ? `. ${capital(rates)}.` : ''}`
 }
+
+const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
+
+/** "showing 7.7 fps here, the Pixelblaze is playing at 47 fps", as far as known yet. */
+function frameRates(): string {
+  const fps = (n: number) => `${n < 10 ? n.toFixed(1).replace(/\.0$/, '') : Math.round(n)} fps`
+  const here = shownFps !== null ? `showing ${fps(shownFps)} here` : ''
+  const there = deviceFps !== null ? `the Pixelblaze is playing at ${fps(deviceFps)}` : ''
+  return [here, there].filter(Boolean).join(', ')
+}
+
+/** Is the WiFi link known to be slow: the live view had to slow down and isn't back to every frame, or paused? */
+function slowLink(): boolean {
+  return !!streaming && (slow || paused)
+}
+
+/** Is the live view slowed down (or paused) because the connection struggles? */
+export const liveThrottled = (): boolean => slowLink() // known slow, not merely still climbing
+
+/** Is the live view streaming from the Pixelblaze right now? */
+export const liveStreaming = (): boolean => !!streaming && !paused
 
 /** The note next to each switch: what the device is playing, or why it isn't shown. */
 export function updateLiveNotes(): void {
   sync() // also runs on tabs without a preview, so the stream stops there
   const text = liveCaption() ?? ''
-  for (const s of switches) s.note.textContent = text
+  const cls = 'small ' + (slowLink() ? 'warn' : 'muted')
+  for (const s of switches) {
+    s.note.textContent = text
+    s.note.className = cls
+  }
 }
 
 /**
@@ -158,7 +242,7 @@ export function updateLiveNotes(): void {
  */
 export function liveFrame(): { colors: Float32Array; geom: LiveGeometry } | null {
   sync()
-  if (!streaming) return null
+  if (!wanted()) return null // emulator mode (dark below while start-up comes first)
   const pixels = connection.device()?.pixelCount ?? (frame ? frame.length / 3 : 0)
   const g = geom && geom.pixels === pixels ? geom : { pixels, normMap: null, dims: 1, ratio: 1 }
   if (out.length !== pixels * 3) out = new Float32Array(pixels * 3)
@@ -171,7 +255,10 @@ export function setupLiveView(): void {
     feed(b64: string) {
       frame = decodeFrame(b64)
       frameAt = performance.now()
-      problem = ''
+      if (!paused) problem = ''
+    },
+    status(st: LiveStatus) {
+      if (st.address === streaming) showStatus(st)
     },
   }
   for (const host of document.querySelectorAll<HTMLElement>('[data-preview-src]')) {
@@ -180,10 +267,14 @@ export function setupLiveView(): void {
     emuBtn.title = 'Show this app’s emulator'
     emuBtn.addEventListener('click', () => setSource('emulator'))
     devBtn.addEventListener('click', () => setSource('pixelblaze'))
+    const resume = el('button', { cls: 'btn xs', type: 'button', textContent: 'Resume' })
+    resume.title = 'Start the live view again (it starts slow and speeds up if the connection keeps up)'
+    resume.hidden = true
+    resume.addEventListener('click', resumeLive)
     const note = el('span', { cls: 'small muted' })
-    host.append(el('span', { cls: 'btn-group' }, emuBtn, devBtn), note)
+    host.append(el('span', { cls: 'btn-group' }, emuBtn, devBtn), resume, note)
     host.hidden = false
-    switches.push({ emu: emuBtn, dev: devBtn, note })
+    switches.push({ emu: emuBtn, dev: devBtn, resume, note })
   }
   connection.onChange(() => {
     refresh()
