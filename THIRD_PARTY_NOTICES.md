@@ -80,9 +80,12 @@ the most popular ones into the user's own library when it first starts, and othe
 
 ## Acknowledgements
 
-- The idea of identifying every LED at once by blinking a color code, rather than lighting one LED at a time, comes from
-  [Dot-Fun/led-mapping](https://github.com/Dot-Fun/led-mapping), a 3D LED mapping studio (MIT). Pixelblaze Emulator Mapper's code, codebook, decoder and solver are
-  written from scratch.
+- The mapping method builds on [led-mapping](https://github.com/Dot-Fun/led-mapping) by
+  [dotfun](https://www.dotfun.co), a 3D LED mapping studio for WLED (MIT): identifying every LED at once by blinking
+  a red, green and blue code (a ternary error-correcting code) rather than lighting one LED at a time, decoding
+  pixels against a color calibration before locating LEDs, using the string's neighbor spacing to reject
+  reflections, and bundle adjustment. Pixelblaze Emulator Mapper's code, codebook, decoder and solver are written
+  from scratch.
 - How to talk to a Pixelblaze over the network (message types, framing, the save-and-run sequence, the map format,
   finding the compiler in the device's web page) was learned from
   [pixelblaze-client](https://github.com/zranger1/pixelblaze-client) by ZRanger1 (MIT) and

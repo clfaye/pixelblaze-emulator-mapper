@@ -14,6 +14,11 @@ page, for three things we always wanted from it:
 Everything runs and stays on your machine: your library, maps and clips. It also lets an AI assistant work the app
 for you (see *AI connector* below).
 
+The mapping method builds on [led-mapping](https://github.com/Dot-Fun/led-mapping) by
+[dotfun](https://www.dotfun.co) (MIT), a 3D mapping studio for WLED: blinking every LED's own red, green and blue
+code at once, decoded with an error-correcting code, then solved in 3D from several views. This app brings that idea
+to the Pixelblaze and to video clips from one phone; see *How it works*.
+
 It's laid out like the Pixelblaze's own web page (the same Patterns, Edit, Mapper and Settings tabs), so it should
 feel familiar if you already use that. If you want a more advanced IDE, with **shows** that combine and remix
 patterns on a timeline, plus extras like brightness, knobs and power limits added to any pattern, have a look at
@@ -169,6 +174,19 @@ Every LED blinks its own sequence of red, green and blue, so one short clip iden
 Each clip is decoded on its own (when the loop starts, which LED each lit pixel belongs to), then the clips are
 combined by structure from motion, with the LEDs themselves as the matched features. The details, and the known
 limits, are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+The method follows dotfun's [led-mapping](https://github.com/Dot-Fun/led-mapping) (MIT) in its main ideas:
+
+- **A ternary error-correcting code.** Each LED shows pure red, green or blue in every step, forming a code over three
+  colors with distance 3, so one misread step is corrected; codes that barely change color are left out.
+- **Decode first, locate second.** Each pixel is decoded against a 3×3 color calibration (what it sees when all LEDs
+  show red, green, blue) before LED positions are worked out, which separates LEDs whose glows overlap.
+- **The string as a constraint.** Neighboring LEDs can only be so far apart, which rejects reflections and misreads
+  (dotfun uses a Viterbi pass along the strip; this app a longest-path search).
+- **Bundle adjustment** refines every view and every LED together.
+
+What's different here: video clips from one phone instead of several live cameras, a scan pattern that loops on the
+Pixelblaze, and maps sent to the Pixelblaze rather than WLED. The code is written from scratch.
 
 ## Develop
 

@@ -34,6 +34,10 @@ videos, which needs Python.
 | 1–3 | all red, green, blue | finding the loop in video; each pixel's color calibration |
 | 4… | each LED its own color | the LED's number |
 
+The color code, decoding pixels before locating LEDs, using the string to reject reflections, and bundle
+adjustment follow the approach of dotfun's [led-mapping](https://github.com/Dot-Fun/led-mapping) (MIT); the code here
+is written from scratch.
+
 Each LED's colors across the code steps form a codeword of a ternary Hamming code: base-3 data digits plus parity
 digits, built so that any two codewords differ in at least 3 steps. 700 LEDs need 9 steps. Codes that are (nearly) one
 color throughout are skipped, and neighbors on the strip get far-apart codes, since distant shots blur them together.
