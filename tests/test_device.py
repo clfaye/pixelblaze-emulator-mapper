@@ -548,139 +548,152 @@ def test_live_view_streams_preview_frames_and_stops_cleanly():
     assert not live.running
 
 
-def _feed_frames(rc, t, seconds, fps, trouble=0.0):
+def _frames(rc, t, seconds, fps, trouble=0.0):
     """Frames arriving evenly at ``fps`` for ``seconds``, checking after each. Returns (time, changes)."""
     changes = []
     end = t + seconds
+    step = 1.0 / fps if fps else 0.1
     while t < end:
-        t += 1.0 / fps
-        rc.frame(t)
+        t += step
+        if fps:
+            rc.frame(t)
         if (c := rc.check(t, trouble)) is not None:
             changes.append(c)
     return t, changes
 
 
-def test_live_view_streams_at_full_speed_while_the_link_keeps_up():
-    from pbmapper.device.live import RateControl
+def _sending(rc, cap=23.4, link=99.0):
+    """What arrives at the current level from a device that streams ``cap`` fps over a link that carries
+    at most ``link`` fps."""
+    lv = rc.current
+    if lv.kind == "poll":
+        want = lv.fps
+    elif lv.kind == "burst":
+        want = cap * lv.on / (lv.on + lv.off)
+    else:
+        want = cap
+    return min(want, link)
 
-    rc = RateControl(device_fps=40.0, target=None)
+
+def _run(rc, t, seconds, link=99.0):
+    """Frames as the current level would get them (re-checked every half second). Returns (time, changes)."""
+    changes = []
+    end = t + seconds
+    while t < end:
+        t, c = _frames(rc, t, 0.5, _sending(rc, link=link))
+        changes += c
+    return t, changes
+
+
+def test_live_view_climbs_gently_then_streams():
+    from pbmapper.device.live import LEVELS, STREAM, RateControl
+
+    rc = RateControl(device_fps=46.9)
     rc.begin(0.0)
-    _, changes = _feed_frames(rc, 0.0, 10, 40)
-    assert changes == [] and rc.target is None and rc.mode == "stream" and not rc.slow
+    assert rc.mode == "poll" and rc.current.fps == 1
+    t, seen = 0.0, []
+    while rc.level != STREAM and t < 30:
+        t, changes = _frames(rc, t, 0.5, _sending(rc))
+        seen += changes
+    assert rc.level == STREAM and t < 8  # 1, 2, 4, 8 fps, then straight to the stream
+    assert not any("bursts" in c for c in seen)
+    t, _ = _frames(rc, t, 4, 23.4)  # learning what it sends
+    assert rc.stream_fps is not None and abs(rc.stream_fps - 23.4) < 1.5
+    t, changes = _frames(rc, t, 20, 23.4)  # half the device's 46.9 fps: that's normal, not trouble
+    assert changes == [] and not rc.slow_at(t)
+    assert str(LEVELS[STREAM]) == "full stream"
 
 
-def test_live_view_throttles_to_what_gets_through_and_warns():
-    from pbmapper.device.live import BACKOFF, RateControl
+def _streaming(rc, t=0.0):
+    from pbmapper.device.live import STREAM
 
-    rc = RateControl(device_fps=40.0, target=None)
-    rc.begin(0.0)
-    t, changes = _feed_frames(rc, 0.0, 2, 40)
-    t, changes = _feed_frames(rc, t, 2.5, 20)  # only half the frames get through
-    assert changes and changes[0].startswith("slower")
-    assert rc.target is not None and rc.target <= BACKOFF * 40 and rc.mode == "burst"
-    assert rc.slow  # 20 of 40 shown: tell the user
+    rc.level = STREAM
+    rc.begin(t)
+    t, _ = _frames(rc, t, 4, 23.4)
+    assert rc.stream_fps
+    return t
 
 
-def test_live_view_holds_a_throttled_rate_that_mostly_arrives():
-    from pbmapper.device.live import RateControl
+def test_live_view_steps_down_to_bursts_when_the_stream_falls_behind():
+    from pbmapper.device.live import STREAM, RateControl
 
-    rc = RateControl(device_fps=40.0, target=8.0)  # one frame at a time
-    rc.begin(0.0)
-    _, changes = _feed_frames(rc, 0.0, 2.5, 6)  # 6 of 8: the round trip per frame, not the link
-    assert not any(c.startswith("slower") for c in changes)
-    rc = RateControl(device_fps=40.0, target=8.0)
-    rc.begin(0.0)
-    _, changes = _feed_frames(rc, 0.0, 2.5, 3)  # 3 of 8: the link
-    assert changes and changes[0].startswith("slower")
+    rc = RateControl(device_fps=46.9)
+    t = _streaming(rc)
+    t, changes = _run(rc, t, 3, link=10)  # the link now carries only 10 of the 23 it sends
+    assert changes and changes[0].startswith("slower: bursts")
+    assert rc.mode == "burst" and not rc.slow_at(t)  # a dip isn't "slow WiFi" yet...
+    t, _ = _run(rc, t, 8, link=10)
+    assert rc.level != STREAM and rc.slow_at(t)  # ...a while below the stream is
 
 
-def test_live_view_throttles_at_once_when_frames_stop():
-    from pbmapper.device.live import RateControl
+def test_one_stall_steps_down_briefly_and_the_stream_comes_back():
+    from pbmapper.device.live import STREAM, RateControl
 
-    rc = RateControl(device_fps=40.0, target=None)
-    rc.begin(0.0)
-    t, _ = _feed_frames(rc, 0.0, 2, 40)
-    assert rc.check(t + 0.3) is None  # a short gap is normal on WiFi
-    change = rc.check(t + 0.5)
-    assert change is not None and "no frame" in change and rc.target is not None
+    rc = RateControl(device_fps=46.9)
+    t = _streaming(rc)
+    change = rc.check(t + 1.5)  # a pattern switch: no frames for 1.5 s
+    assert change is not None and "no frame" in change and rc.level != STREAM
+    t += 1.5
+    for _ in range(20):
+        t, _ = _frames(rc, t, 1, _sending(rc))
+        if rc.level == STREAM:
+            break
+    assert rc.level == STREAM
+    assert STREAM not in rc.failures or rc.failures[STREAM].until <= t  # not held off for a stumble
+    assert not rc.slow_at(t)  # and no "slow WiFi" warning for it
+
+
+def test_a_level_failing_twice_in_a_minute_is_held_off():
+    from pbmapper.device.live import HOLD, STREAM, RateControl
+
+    rc = RateControl(device_fps=46.9)
+    t = _streaming(rc)
+    t, _ = _frames(rc, t, 3, 8)  # falls behind once
+    t, _ = _run(rc, t, 10)  # climbs back
+    assert rc.level == STREAM
+    t, _ = _frames(rc, t, 4, 23.4)
+    t, changes = _frames(rc, t, 3, 8)  # and again
+    assert any("held off for 60 s" in c for c in changes)
+    t, _ = _run(rc, t, HOLD - 10)
+    assert rc.level != STREAM  # stays below the stream while held
+    t, _ = _run(rc, t, 20)
+    assert rc.level == STREAM  # then tries it again
+
+
+def test_pings_alone_must_stay_slow_for_a_while_while_streaming():
+    from pbmapper.device.live import STREAM, RateControl
+
+    rc = RateControl(device_fps=46.9)
+    t = _streaming(rc)
+    for rtt in (0.010, 0.012, 0.011):
+        rc.rtt(rtt)
+    rc.rtt(0.300)
+    rc.rtt(0.320)
+    t, changes = _frames(rc, t, 0.5, 23.4)
+    assert changes == [] and rc.level == STREAM  # frames still fine: two slow pings are a hiccup
+    rc.rtt(0.300)
+    rc.rtt(0.310)
+    t, changes = _frames(rc, t, 0.5, 23.4)
+    assert changes and "round trips" in changes[0]
 
 
 def test_live_view_slows_when_other_requests_get_slow():
+    from pbmapper.device.live import STREAM, RateControl
+
+    rc = RateControl(device_fps=46.9)
+    t = _streaming(rc)
+    t, changes = _frames(rc, t, 0.5, 23.4, trouble=t)
+    assert len(changes) == 1 and "other requests" in changes[0] and rc.level != STREAM
+
+
+def test_a_new_pattern_means_learning_the_stream_again():
     from pbmapper.device.live import RateControl
 
-    rc = RateControl(device_fps=40.0, target=None)
-    rc.begin(0.0, trouble_seen=1.0)
-    t, changes = _feed_frames(rc, 0.0, 2, 40, trouble=1.0)
-    assert changes == []  # trouble from before the stream started doesn't count
-    t, changes = _feed_frames(rc, t, 0.5, 40, trouble=t)
-    assert len(changes) == 1 and "other requests" in changes[0]
-
-
-def test_live_view_starts_small_and_climbs_to_the_full_stream():
-    from pbmapper.device.live import START_FPS, RateControl
-
-    rc = RateControl(device_fps=40.0)
-    assert rc.target == START_FPS and rc.mode == "poll"
-    rc.begin(0.0)
-    t, seen = 0.0, []
-    while rc.target is not None and t < 60:
-        t, _ = _feed_frames(rc, t, 0.5, min(rc.expected() or 40.0, 40.0))
-        seen.append(rc.target)
-    assert rc.target is None and rc.mode == "stream"
-    assert t < 25  # 1 -> 8 in about 3 s, then 1.5 times every 3 s
-    assert 8.0 in seen and not rc.slow  # climbing isn't "slow WiFi"
-
-
-def test_live_view_warns_from_the_first_slow_down_until_the_full_stream():
-    from pbmapper.device.live import RateControl
-
-    rc = RateControl(device_fps=40.0, target=16.0)
-    rc.begin(0.0)
-    assert not rc.slow  # climbing, nothing failed
-    t, changes = _feed_frames(rc, 0.0, 2.5, 6)  # 6 of 16 get through
-    assert changes and changes[0].startswith("slower") and rc.slow
-    rc.failures.clear()  # (the link got better)
-    while rc.target is not None and t < 200:
-        t, _ = _feed_frames(rc, t, 0.5, min(rc.expected() or 40.0, 40.0))
-        if rc.target is not None and rc.target < 39:
-            assert rc.slow  # still under every frame: still slow
-    assert rc.target is None and not rc.slow
-
-
-def test_live_view_remembers_the_rate_that_failed():
-    from pbmapper.device.live import BELOW_CEILING, CEILING_HOLD, RateControl
-
-    rc = RateControl(device_fps=40.0, target=27.0)  # a burst rate
-    rc.begin(0.0)
-    t, _ = _feed_frames(rc, 0.0, 2.5, 12)  # 12 of 27 get through
-    assert rc.ceiling == 27.0 and rc.slow
-    # It climbs back only to just under the ceiling while the hold lasts...
-    while t < CEILING_HOLD - 5:
-        t, _ = _feed_frames(rc, t, 0.5, min(rc.expected() or 40.0, 40.0))
-    assert rc.target is not None and rc.target <= BELOW_CEILING * 27.0 + 0.01
-    # ...then tries the ceiling once; failing again doubles the hold.
-    while rc.target is not None and rc.target < 26.9 and t < CEILING_HOLD + 30:
-        t, _ = _feed_frames(rc, t, 0.5, min(rc.expected() or 40.0, 40.0))
-    assert rc.target is not None and rc.target >= 26.9
-    t, changes = _feed_frames(rc, t, 3.5, 12)
-    assert any(c.startswith("slower") for c in changes)
-    assert [f.hold for f in rc.failures if abs(f.rate - 27.0) < 1] == [2 * CEILING_HOLD]
-
-
-def test_live_view_keeps_higher_failures_after_passing_a_lower_one():
-    from pbmapper.device.live import BELOW_CEILING, CEILING_HOLD, Failure, RateControl
-
-    rc = RateControl(device_fps=40.0, target=4.0)
-    rc.ever_failed = True
-    # 15, 19 and 27 failed a moment ago; 4 failed long ago and is due for a try.
-    rc.failures = [Failure(r, CEILING_HOLD, 100.0 + CEILING_HOLD) for r in (15.0, 19.0, 27.0)]
-    rc.failures.append(Failure(4.0, CEILING_HOLD, 0.0))
-    rc.begin(100.0)
-    t = 100.0
-    for _ in range(60):  # 30 s of clean frames at whatever it asks
-        t, _ = _feed_frames(rc, t, 0.5, min(rc.expected() or 40.0, 40.0))
-    assert all(f.rate != 4.0 for f in rc.failures)  # passing 4 forgot only 4
-    assert rc.target is not None and rc.target <= BELOW_CEILING * 15.0 + 0.01  # still under the next failure
+    rc = RateControl(device_fps=46.9)
+    t = _streaming(rc)
+    rc.device(20.0, t)  # a heavier pattern: it now sends about 10 a second
+    t, changes = _frames(rc, t, 4, 10)
+    assert changes == [] and abs((rc.stream_fps or 0) - 10) < 1.5
 
 
 def test_impossibly_quick_pings_are_ignored():
@@ -691,22 +704,6 @@ def test_impossibly_quick_pings_are_ignored():
     assert rc.best_rtt is None
     rc.rtt(0.012)
     assert rc.best_rtt == 0.012
-
-
-def test_live_view_slows_when_ping_round_trips_climb():
-    from pbmapper.device.live import RateControl
-
-    rc = RateControl(device_fps=40.0, target=None)
-    rc.begin(0.0)
-    t, _ = _feed_frames(rc, 0.0, 1.0, 40)
-    for rtt in (0.010, 0.012, 0.011):
-        rc.rtt(rtt)
-    assert rc.check(t) is None
-    rc.rtt(0.300)  # one high round trip can be a hiccup
-    assert rc.check(t) is None
-    rc.rtt(0.320)
-    change = rc.check(t)
-    assert change is not None and "round trips" in change and rc.target is not None
 
 
 def test_requests_to_the_device_run_one_at_a_time():
@@ -734,18 +731,18 @@ def test_requests_to_the_device_run_one_at_a_time():
     assert max(overlap) == 1 and all(seen_busy) and not device_client.busy()
 
 
-def test_live_view_pauses_when_even_the_slowest_rate_struggles_and_resumes():
-    from pbmapper.device.live import MIN_FPS, PAUSE_AFTER, RateControl
+def test_live_view_pauses_when_even_the_lowest_level_struggles_and_resumes():
+    from pbmapper.device.live import PAUSE_AFTER, START, RateControl
 
-    rc = RateControl(device_fps=40.0, target=MIN_FPS)
+    rc = RateControl(device_fps=40.0)
     rc.begin(0.0)
     t = 0.0
     while not rc.paused and t < PAUSE_AFTER + 10:
         t += 0.1
         rc.check(t)  # no frames at all
-    assert "paused" in rc.paused and rc.slow
+    assert "paused" in rc.paused and rc.slow_at(t)
     rc.resume()
-    assert not rc.paused and rc.target == MIN_FPS
+    assert not rc.paused and rc.level == START
 
 
 def test_live_view_pauses_after_repeated_drops_in_a_minute():

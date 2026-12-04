@@ -3,6 +3,25 @@
 What changes in each version. Versions follow [semantic versioning](https://semver.org/). Newest first; each version
 lists what was **Added**, **Changed** and **Fixed**.
 
+## Unreleased
+
+### Changed
+
+- **The live view streams like the Pixelblaze's own page once the link is healthy.** It still starts gently (1, 2, 4,
+  then 8 frames a second, one at a time) and then leaves the Pixelblaze's updates on instead of asking for frames
+  one by one. A Pixelblaze sends a frame for every other one it draws (about 23 a second while drawing 47), so the
+  live view now judges the link against what it actually sends: it often shows twice as many frames as before on
+  the same WiFi. When the link struggles it steps down to long bursts (a second on, one or three off), then one
+  frame at a time. A single stumble, like the second or two a pattern switch takes, steps down only briefly; a
+  level that fails twice in a minute is held off for a minute. The "WiFi is slow" warning appears only after
+  stepping down for a while; otherwise the line says "Healthy WiFi: showing 23 fps here (full-speed preview), the
+  Pixelblaze is playing at 47 fps".
+
+### Fixed
+
+- In *Pixelblaze* mode, the Patterns tab's preview heading named the library pattern instead of what the
+  Pixelblaze plays. It now names both: the Pixelblaze's pattern, and the library pattern the buttons below act on.
+
 ## 0.3.0 (2026-12-04)
 
 ### Added

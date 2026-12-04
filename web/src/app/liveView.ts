@@ -14,6 +14,8 @@ import { rt } from './runtime.ts'
 import { parseMap } from './layouts.ts'
 import { PixelblazeEmulator } from '../engine/index.ts'
 import { startupNote, startupPhase, startupReached, startupUntil } from './deviceStartup.ts'
+import { renderPreviewPanel } from './patternsTab.ts'
+import { patternById, state } from './state.ts'
 
 /** The device's geometry, as its own page draws it. normMap is null for a strip (no map). */
 export interface LiveGeometry {
@@ -35,6 +37,7 @@ let paused = false
 let slow = false
 let shownFps: number | null = null // frames arriving each second
 let deviceFps: number | null = null // frames the Pixelblaze draws each second
+let liveMode: LiveStatus['mode'] = 'poll' // how frames are asked for
 let out = new Float32Array(0)
 let geom: LiveGeometry | null = null
 let geomFor = '' // "address|pixelCount" the geometry was read for
@@ -143,6 +146,7 @@ function showStatus(st: LiveStatus): void {
   slow = st.slow
   shownFps = st.shownFps
   deviceFps = st.deviceFps
+  liveMode = st.mode
   for (const s of switches) s.resume.hidden = !paused
   // Every tab's status line: a slow link, said once in plain words.
   if (!streaming) startupNote('live', '')
@@ -209,9 +213,13 @@ const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
 /** "showing 7.7 fps here, the Pixelblaze is playing at 47 fps", as far as known yet. */
 function frameRates(): string {
   const fps = (n: number) => `${n < 10 ? n.toFixed(1).replace(/\.0$/, '') : Math.round(n)} fps`
-  const here = shownFps !== null ? `showing ${fps(shownFps)} here` : ''
   const there = deviceFps !== null ? `the Pixelblaze is playing at ${fps(deviceFps)}` : ''
-  return [here, there].filter(Boolean).join(', ')
+  if (shownFps === null) return there
+  // Streaming, the Pixelblaze sends a frame for every other one it draws: that's all there is to show, so
+  // it's the full-speed preview (and the WiFi keeps up with it).
+  if (liveMode === 'stream' && !slowLink())
+    return `Healthy WiFi: showing ${fps(shownFps)} here (full-speed preview)${there ? `, ${there}` : ''}`
+  return [`showing ${fps(shownFps)} here`, there].filter(Boolean).join(', ')
 }
 
 /** Is the WiFi link known to be slow: the live view had to slow down and isn't back to every frame, or paused? */
@@ -233,6 +241,28 @@ export function updateLiveNotes(): void {
   for (const s of switches) {
     s.note.textContent = text
     s.note.className = cls
+  }
+  nameThePreview()
+}
+
+/**
+ * The Patterns tab's preview heading: in Pixelblaze mode, what the Pixelblaze is playing (the buttons
+ * under the preview still act on the library pattern, so that one is named too); back in emulator
+ * mode, the library pattern as before.
+ */
+function nameThePreview(): void {
+  const heading = document.getElementById('patPrevName')
+  if (!heading) return
+  const dev = connection.device()
+  if (document.body.classList.contains('live-preview') && dev) {
+    const lib = patternById(state.activeId)
+    const text =
+      `${dev.activeProgramName ?? 'its pattern'} on ${dev.name}` + (lib ? ` · buttons below: ${lib.name}` : '')
+    if (heading.textContent !== text) heading.textContent = text
+    heading.dataset.live = '1'
+  } else if (heading.dataset.live) {
+    delete heading.dataset.live
+    renderPreviewPanel() // the library pattern's name again
   }
 }
 

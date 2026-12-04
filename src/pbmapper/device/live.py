@@ -1,28 +1,27 @@
 """What the Pixelblaze is showing right now: its live LED colours, for the app's preview panes.
 
 Asked with ``{"sendUpdates": true}`` (as its own web page does for the preview strip), a Pixelblaze
-sends a binary frame for every frame it draws until told ``false``: type byte 5, then R, G, B for each
-preview pixel in wiring order (checked on firmware 3.70: with 372 pixels every pixel is sent). It also
-sends a status message about once a second with the frame rate it draws (``fps``). At 700 pixels and
-40 fps the stream is about 85 KB/s, which a good WiFi link carries easily and a weak one can't: the
-frames queue up, everything else gets slow, and dropped connections can use up the device's few
-websocket slots.
+streams binary preview frames until told ``false``: type byte 5, then R, G, B for each preview pixel in
+wiring order (checked on firmware 3.70: with 372 pixels every pixel is sent). It sends a frame for every
+other frame it draws (measured on firmware 3.70: a steady 23.4 fps while drawing 46.9), about 48 KB/s at
+700 pixels, and a status message about once a second with the frame rate it draws (``fps``).
 
-So the live view starts small and measures as it goes. ``RateControl`` notes every frame's arrival, a
-websocket ping's round trip each second, and slow or failed requests elsewhere in the app, and sets the rate;
-``LiveView`` asks for frames in one of three ways depending on it:
+The live view climbs to that stream gently, the way its own web page uses it once there:
 
-- **poll** (below about 12 fps, including the start at 1 fps): one frame at a time (on, first frame, off).
-- **burst** (from there to just under full speed): updates on for part of each half second, off for the rest.
-- **stream** (full speed): updates on and left on; every frame the device draws comes.
+- it starts with one frame at a time (updates on, first frame, off) at 1, 2, 4 and 8 frames a second,
+  a second at each while the link stays healthy;
+- then it switches updates on and leaves them on (the stream), learns how fast the Pixelblaze actually
+  sends, and judges the link against that, not against the frame rate the Pixelblaze draws;
+- when the link struggles (frames stop or fall behind, websocket pings take several times longer than
+  usual for a while, other requests to the device get slow) it steps down: long bursts (a second on, a
+  second off; then a second on, three off), then one frame at a time at 4 and 1 a second.
 
-It climbs while the link stays clean (doubling each second up to 8 fps, then 1.5 times every few seconds up
-to the full stream). When frames stop or fall behind, pings take several times longer than usual, or other
-requests get slow, it cuts at once to a bit less than what gets through, and remembers the rate that failed
-(and every other rate that failed) as ceilings to stay under for a while. While any other request talks to the device it asks for nothing
-(one conversation at a time). If even 1 fps struggles, or the connection keeps dropping, it pauses and
-says so until ``resume``. Reconnects wait longer each time, and a new connection is only opened once the
-old one is closed.
+A single stumble (a pattern switch stalls the Pixelblaze for a second or two) steps down only briefly.
+A level that fails twice within a minute is held off for a minute, twice as long after each further
+failure, so it doesn't keep climbing back into what the link can't carry. If even 1 frame a second
+struggles, or the connection keeps dropping, it pauses until ``resume``. While any other request talks to
+the device it asks for nothing (one conversation at a time). Reconnects wait longer each time, and a new
+connection is only opened once the old one is closed.
 """
 
 from __future__ import annotations
@@ -48,38 +47,66 @@ log = logging.getLogger(__name__)
 
 PREVIEW_FRAME = 5
 
-# -- how the rate is chosen (see RateControl) -------------------------------------------------------
-START_FPS = 1.0  # start tiny and climb: a burst of everything at once knocked a weak link off for 18 s
-MIN_FPS = 1.0
-FAST_RAMP_UNTIL = 8.0  # up to here the rate doubles every second while clean (cheap rates, little risk)
-FAST_RAMP_AFTER = 1.0
-DOUBLE_AFTER = 2.0  # until something fails, above 8 it keeps doubling after each rate was judged this long
-#   (8 -> 16 -> 32 -> full stream: a good link gets every frame about 9 s after the live view starts)
-UP_STEP = 1.5  # once something has failed, each try asks for this much more...
-UP_AFTER = 3.0  # ...after this many clean seconds
-STREAM_SHARE = 0.9  # a rate at least this share of the device's fps just streams everything
-POLL_MAX = 12.0  # below this many fps, ask for one frame at a time (smoother than short bursts)
-BACKOFF = 0.8  # throttle to this share of what is actually getting through
-CEILING_HOLD = 60.0  # after failing at a rate, stay under it (BELOW_CEILING of it) this many seconds...
-CEILING_HOLD_MAX = 300.0  # ...twice as long after each failed try at it, up to this
-BELOW_CEILING = 0.8
-JUDGE_SPAN = 2.0  # seconds of frames the rate is judged over (longer at low rates: at least 3 frames)
-BEHIND = 0.8  # streaming, fewer than this share of the device's frames getting through: the link can't keep up
-BEHIND_ASKED = 0.6  # bursts or polling: the asking itself costs a round trip (about 75-85% arrive on a good
-#   link), so only fewer than this share of the frames asked for counts as falling behind
-STALL_FRAMES = 4  # streaming, no frame for this many of the device's frame times...
-STALL_MIN = 0.4  # ...(and at least this many seconds): the link stalled (one late frame doesn't count)
-CLUMPED = 0.5  # more than this share of frames bunched together means they queue on the link...
-CLUMPED_BEHIND = 0.9  # ...which counts as trouble once fewer than this share of frames get through
+
+@dataclass(frozen=True)
+class Level:
+    """One way of asking for frames: ``poll`` (one at a time, ``fps`` a second), ``burst`` (updates on for
+    ``on`` seconds, off for ``off``) or ``stream`` (on and left on)."""
+
+    kind: str
+    fps: float = 0.0
+    on: float = 0.0
+    off: float = 0.0
+
+    def __str__(self) -> str:
+        if self.kind == "stream":
+            return "full stream"
+        if self.kind == "burst":
+            return f"bursts ({self.on:g} s on, {self.off:g} s off)"
+        return f"{self.fps:g} fps, one at a time"
+
+
+LEVELS = (
+    Level("poll", fps=1.0),
+    Level("poll", fps=2.0),
+    Level("poll", fps=4.0),
+    Level("poll", fps=8.0),
+    Level("burst", on=1.0, off=3.0),
+    Level("burst", on=1.0, off=1.0),
+    Level("stream"),
+)
+STREAM = len(LEVELS) - 1
+START = 0
+CLIMB = {0: 1, 1: 2, 2: 3, 3: STREAM, 4: 5, 5: STREAM}  # the next level up (straight from 8 fps to the stream)
+DROP = {STREAM: 5, 5: 4, 4: 2, 3: 2, 2: 0, 1: 0}  # the next level down when the link struggles
+
+# -- how the level is chosen (see RateControl) -------------------------------------------------------
+POLL_CLEAN = 1.0  # seconds clean at a one-at-a-time level before climbing
+UP_AFTER = 3.0  # seconds clean at a burst level, or after a stumble, before climbing
+LEARN = 3.0  # seconds of streaming that set how fast the Pixelblaze actually sends
+RELEARN_CHANGE = 0.2  # relearn when the device's frame rate changes by more than this share (new pattern)
+JUDGE_SPAN = 2.0  # seconds of frames judged together (longer at low rates: at least 3 frames)
+BEHIND_POLL = 0.6  # one at a time: fewer than this share of the frames asked (each costs a round trip)
+BEHIND_BURST = 0.5  # bursts: fewer than this share of the stream's rate times the on-share (lumpy by nature)
+BEHIND_STREAM = 0.7  # stream: fewer than this share of what the Pixelblaze was sending
+STALL = 1.0  # stream: no frame for this many seconds (or 4 of its frame times, if longer)
 RTT_FACTOR = 4.0  # a websocket ping round trip this many times the best seen...
-RTT_MARGIN = 0.15  # ...and at least this many seconds over it: the link is filling up (10 ms -> 300 ms seen)
-RTT_HIGH_TO_SLOW = 2  # high round trips in a row before acting (one can be a hiccup)
-PAUSE_AFTER = 15.0  # at the slowest rate and still struggling this many seconds: pause (outlasts the ~10 s stalls seen)
+RTT_MARGIN = 0.15  # ...and at least this many seconds over it counts as high (10 ms -> 300 ms seen when overloaded)
+RTT_HIGH_POLL = 2  # high round trips in a row that count as trouble below the stream
+RTT_HIGH_STREAM = 4  # streaming, pings alone must stay high this long (seconds) to count...
+RTT_HIGH_WITH_FRAMES = 2  # ...or this long while frames also slow down
+FAILS_TO_HOLD = 2  # a level failing this many times within HOLD_WINDOW is held off...
+HOLD_WINDOW = 60.0
+HOLD = 60.0  # ...for this many seconds, twice as long after each further failure...
+HOLD_MAX = 300.0  # ...up to this
+STREAM_TRUSTED = 30.0  # seconds of clean streaming that forget the stream's failures
+SLOW_AFTER = 5.0  # this long after first stepping down from the stream: tell the user the WiFi is slow...
+STREAM_SETTLED = 10.0  # ...until the stream has run cleanly this long again
+PAUSE_AFTER = 15.0  # at the lowest level and still struggling this long: pause (outlasts the ~10 s stalls seen)
 DROPS_TO_PAUSE = 3  # connections lost or refused within DROP_SPAN seconds before pausing
 DROP_SPAN = 60.0
 
 # -- how frames are asked for ------------------------------------------------------------------------
-CYCLE = 0.5  # seconds per burst: on for a share of it, off for the rest
 FRAME_WAIT = 1.0  # polling: seconds to wait for a frame after asking
 TICK = 0.1  # seconds between checks while waiting for frames
 RTT_EVERY = 1.0  # seconds between websocket pings (a few bytes: costs the link nothing)
@@ -102,83 +129,101 @@ def preview_colors(frame: bytes) -> bytes | None:
 
 @dataclass
 class Failure:
-    """A rate that failed: stay under it until ``until``, then try it once (``hold`` doubles if it fails again)."""
+    """A level that failed: how often lately, and until when it is held off (0: not held)."""
 
-    rate: float
-    hold: float
-    until: float
+    count: int
+    last: float
+    hold: float = 0.0
+    until: float = 0.0
 
 
 @dataclass
 class RateControl:
-    """Sets the live view's frame rate from every frame and ping (no sockets: easy to test).
+    """Picks the live view's level (see LEVELS) from every frame and ping (no sockets: easy to test)."""
 
-    ``target`` is the frames a second to ask for; None means the full stream (all the device draws). It
-    starts at START_FPS and climbs while the link stays clean: doubling each second up to 8, then 1.5 times
-    every few seconds up to the full stream. Trouble cuts it at once to a bit less than what gets through,
-    and every rate that failed is remembered: it climbs back only to just under the lowest one, tries it after
-    a minute, and waits twice as long after each failed try (a better link passes the try and it climbs on).
-    """
-
-    target: float | None = START_FPS
+    level: int = START
     device_fps: float | None = None  # what the device says it draws
+    stream_fps: float | None = None  # what it actually sends when streaming (learned)
+    learned_at_device_fps: float | None = None
+    learn_until: float = 0.0
     paused: str = ""  # why the live view paused, "" while it runs
     arrivals: deque[float] = field(default_factory=deque)  # arrival times, the last few seconds
-    changed_at: float = 0.0  # when the rate last changed (or the stream started)
+    changed_at: float = 0.0  # when the level last changed (or judging restarted)
     clean_since: float = 0.0  # since when nothing has looked wrong
-    struggling_since: float | None = None  # at the slowest rate, since when it has struggled
+    struggling_since: float | None = None  # at the lowest level, since when it has struggled
+    struggled_at: float | None = None  # when it last stepped down from the stream (None: back at it since)
     trouble_seen: float = 0.0  # the last slow request already acted on (connlog.last_trouble)
     drops: deque[float] = field(default_factory=deque)
-    failures: list[Failure] = field(default_factory=list)  # rates that failed (fps; the device's fps for the stream)
-    struggled: bool = False  # slowed down since the full stream last ran (the WiFi link is slow)
-    ever_failed: bool = False  # any rate failed on this connection: climb carefully from then on
+    failures: dict[int, Failure] = field(default_factory=dict)
     best_rtt: float | None = None  # the quickest websocket ping round trip seen (seconds)
     last_rtt: float | None = None
     rtt_high: int = 0  # high round trips in a row
 
-    def begin(self, now: float, trouble_seen: float = 0.0) -> None:
-        """A connection (re)started, or another request just finished: judge from now on (the frames already
-        counted stay, so the rate shown doesn't jump; judging waits for a fresh window)."""
-        self.changed_at = self.clean_since = now
-        self.trouble_seen = max(self.trouble_seen, trouble_seen)
-        self.rtt_high = 0
+    # -- what it is doing --------------------------------------------------------------------------
+    @property
+    def current(self) -> Level:
+        return LEVELS[self.level]
 
     @property
     def mode(self) -> str:
-        if self.target is None or (self.device_fps and self.target >= STREAM_SHARE * self.device_fps):
-            return "stream"
-        return "burst" if self.target >= POLL_MAX else "poll"
+        return self.current.kind
 
-    def _rate(self) -> float:
-        """The current rate in fps (the device's fps, or a guess, for the full stream)."""
-        return self.target if self.target is not None else (self.device_fps or 40.0)
+    @property
+    def target(self) -> float | None:
+        """Frames a second asked for one at a time; None for bursts and the stream."""
+        return self.current.fps if self.mode == "poll" else None
+
+    @property
+    def ceiling(self) -> str | None:
+        """The lowest level above this one that is held off, for the log."""
+        held = [k for k, f in self.failures.items() if k > self.level and f.until > time.monotonic()]
+        return str(LEVELS[min(held)]) if held else None
 
     def expected(self) -> float | None:
-        """Frames a second that should arrive at the current rate (None: not known yet)."""
-        if self.target is None:
-            return self.device_fps
-        return min(self.target, self.device_fps) if self.device_fps else self.target
+        """Frames a second that should arrive at this level (None: not known yet)."""
+        lv = self.current
+        if lv.kind == "poll":
+            return lv.fps
+        rate = self.stream_fps or (self.device_fps / 2 if self.device_fps else None)
+        if lv.kind == "burst":
+            return rate * lv.on / (lv.on + lv.off) if rate else None
+        return self.stream_fps  # stream: unknown until learned
 
-    def _limit(self, above: float) -> Failure | None:
-        """The lowest failed rate at or above ``above`` fps."""
-        over = [f for f in self.failures if f.rate >= above * 0.99]
-        return min(over, key=lambda f: f.rate) if over else None
+    def slow_at(self, now: float) -> bool:
+        """Is the WiFi link known to be slow? Paused, or it first stepped down from the stream a while ago and
+        the stream hasn't run cleanly since (a brief dip, like a pattern switch, doesn't count)."""
+        if self.paused:
+            return True
+        return self.struggled_at is not None and now - self.struggled_at >= SLOW_AFTER
 
     @property
-    def ceiling(self) -> float | None:
-        """The failed rate the live view stays under now (None: nothing above it failed)."""
-        f = self._limit(self._rate())
-        return f.rate if f else None
+    def slow(self) -> bool:
+        return self.slow_at(time.monotonic())
 
-    @property
-    def hold(self) -> float:
-        f = self._limit(self._rate())
-        return f.hold if f else CEILING_HOLD
+    # -- what it sees ------------------------------------------------------------------------------
+    def begin(self, now: float, trouble_seen: float = 0.0) -> None:
+        """A connection (re)started, or another request just finished: judge afresh from now on."""
+        self.changed_at = self.clean_since = now
+        self.trouble_seen = max(self.trouble_seen, trouble_seen)
+        self.rtt_high = 0
+        if self.level == STREAM:
+            self.learn_until = now + LEARN
 
     def frame(self, now: float) -> None:
         self.arrivals.append(now)
-        while self.arrivals and now - self.arrivals[0] > 3.0:
+        while self.arrivals and now - self.arrivals[0] > 4.0:
             self.arrivals.popleft()
+
+    def shown(self, now: float, span: float = 1.0) -> float:
+        """Frames a second that arrived over the last ``span`` seconds."""
+        return sum(1 for t in self.arrivals if now - t <= span) / span
+
+    def device(self, fps: float, now: float) -> None:
+        """The device reported the frame rate it draws (a new pattern changes it: learn the stream again)."""
+        old = self.learned_at_device_fps
+        self.device_fps = fps
+        if self.level == STREAM and old and abs(fps - old) > RELEARN_CHANGE * old:
+            self.learn_until = now + LEARN
 
     def rtt(self, seconds: float | None) -> None:
         """A websocket ping came back after ``seconds`` (None: it didn't come back in time)."""
@@ -193,120 +238,130 @@ class RateControl:
         high = seconds is None or seconds > max(RTT_FACTOR * best, best + RTT_MARGIN)
         self.rtt_high = self.rtt_high + 1 if high else 0
 
-    def shown(self, now: float, span: float = 1.0) -> float:
-        """Frames a second that arrived over the last ``span`` seconds."""
-        return sum(1 for t in self.arrivals if now - t <= span) / span
-
-    @property
-    def slow(self) -> bool:
-        """Is the WiFi link known to be slow? Paused, or it had to slow down and isn't back at the full stream
-        (every frame the device plays). Climbing after a start, with nothing failed, isn't slow."""
-        return bool(self.paused) or (self.struggled and self.target is not None)
-
-    def _clumped(self, now: float) -> bool:
-        """Streaming: are frames arriving in bunches (queued on the link) rather than evenly?"""
-        if self.mode != "stream" or not self.device_fps:
-            return False
-        recent = [t for t in self.arrivals if now - t <= 1.0]
-        gaps = [b - a for a, b in itertools.pairwise(recent)]
-        if len(gaps) < 5:
-            return False
-        bunched = sum(1 for g in gaps if g < 0.3 / self.device_fps)
-        return bunched / len(gaps) > CLUMPED
-
+    # -- judging -----------------------------------------------------------------------------------
     def check(self, now: float, last_trouble: float = 0.0) -> str | None:
-        """Judge the link right now; change the rate if needed. Returns what changed, if anything."""
+        """Judge the link right now; change the level if needed. Returns what changed, if anything."""
         if self.paused:
             return None
-        problem = ""
-        if last_trouble > self.trouble_seen:
-            self.trouble_seen = last_trouble
-            problem = "other requests to the device got slow"
-        elif self.rtt_high >= RTT_HIGH_TO_SLOW:
-            self.rtt_high = 0
-            got = "no answer" if self.last_rtt is None else f"{self.last_rtt * 1000:.0f} ms"
-            problem = f"ping round trips went from {(self.best_rtt or 0) * 1000:.0f} ms to {got}"
+        lv = self.current
+        problem, stumble = "", False
+        if lv.kind == "stream" and now >= self.learn_until > 0:
+            problem = self._learn(now)
         exp = self.expected()
         span = min(3.0, max(JUDGE_SPAN, 3.0 / exp)) if exp else JUDGE_SPAN
-        settled = now - self.changed_at >= span  # the window holds only frames at the current rate
-        if not problem and settled and exp:
+        settled = now - self.changed_at >= span
+        got = self.shown(now, span)
+
+        if not problem and last_trouble > self.trouble_seen:
+            self.trouble_seen = last_trouble
+            problem, stumble = "other requests to the device got slow", True
+        if not problem:
+            if lv.kind == "stream":
+                behind = bool(self.stream_fps) and got < 0.85 * (self.stream_fps or 0)
+                if self.rtt_high >= RTT_HIGH_STREAM or (self.rtt_high >= RTT_HIGH_WITH_FRAMES and behind):
+                    problem = self._rtt_problem()
+            elif self.rtt_high >= RTT_HIGH_POLL:
+                problem = self._rtt_problem()
+        if not problem and settled and exp and self.learn_until == 0.0:
             last = max(self.arrivals[-1], self.changed_at) if self.arrivals else self.changed_at
-            got_fps = self.shown(now, span)
-            if self.mode == "stream" and now - last > max(STALL_FRAMES / exp, STALL_MIN):
-                problem = f"no frame for {(now - last) * 1000:.0f} ms"
-            elif got_fps < (BEHIND if self.mode == "stream" else BEHIND_ASKED) * exp:
-                problem = f"{got_fps:.1f} of {exp:.0f} frames a second got through"
-            elif got_fps < CLUMPED_BEHIND * exp and self._clumped(now):
-                problem = f"frames arrive in bunches, {got_fps:.1f} of {exp:.0f} a second"
+            if lv.kind == "stream":
+                if now - last > max(STALL, 4.0 / exp):
+                    problem, stumble = f"no frame for {now - last:.1f} s", True
+                elif got < BEHIND_STREAM * exp:
+                    problem = f"{got:.1f} of the {exp:.1f} frames a second it was sending got through"
+            elif got < (BEHIND_POLL if lv.kind == "poll" else BEHIND_BURST) * exp:
+                problem = f"{got:.1f} of {exp:.1f} frames a second got through"
         if problem:
-            return self._slower(now, problem, span)
+            self.rtt_high = 0
+            return self._down(now, problem, stumble)
+
         if self.struggling_since is not None and settled:
             self.struggling_since = None
-        if self.target is None:
+        if self.level == STREAM:
+            if self.struggled_at is not None and now - self.clean_since >= STREAM_SETTLED:
+                self.struggled_at = None  # streaming cleanly again: the link keeps up
+            f = self.failures.get(STREAM)
+            if f and now - self.clean_since >= STREAM_TRUSTED:
+                del self.failures[STREAM]  # streamed cleanly for a while: forget its trouble
             return None
-        if self.target < FAST_RAMP_UNTIL:
-            wait = FAST_RAMP_AFTER
-        else:
-            wait = UP_AFTER if self.ever_failed else max(DOUBLE_AFTER, span)
-        arrived = sum(1 for a in self.arrivals if a >= self.changed_at)  # at the current rate
-        if now - self.clean_since >= wait and arrived >= min(3, max(1, self.target * wait / 2)):
-            return self._faster(now)
+        wait = POLL_CLEAN if lv.kind == "poll" and not self.failures else UP_AFTER
+        arrived = sum(1 for a in self.arrivals if a >= self.changed_at)
+        if now - self.clean_since >= wait and arrived >= min(3, max(1, (exp or 1) * wait / 2)):
+            return self._up(now)
         return None
 
-    def _slower(self, now: float, problem: str, span: float = 1.0) -> str | None:
+    def _learn(self, now: float) -> str:
+        """Set how fast the Pixelblaze sends while streaming. Returns a problem, or ""."""
+        since = self.learn_until - LEARN  # only frames since streaming (re)started
+        self.learn_until = 0.0
+        rate = sum(1 for a in self.arrivals if a > since) / max(now - since, 1e-6)
+        if rate <= 0:
+            return "no frames while streaming"
+        old, at = self.stream_fps, self.learned_at_device_fps
+        same_pattern = old and at and self.device_fps and abs(self.device_fps - at) <= RELEARN_CHANGE * at
+        if same_pattern and old and rate < BEHIND_STREAM * old:
+            # Same pattern as when it was learned, far fewer frames: the link, not a new normal.
+            return f"{rate:.1f} of the {old:.1f} frames a second it sends got through"
+        self.stream_fps = max(old or 0.0, rate) if same_pattern else rate
+        self.learned_at_device_fps = self.device_fps
+        return ""
+
+    def _rtt_problem(self) -> str:
+        got = "no answer" if self.last_rtt is None else f"{self.last_rtt * 1000:.0f} ms"
+        return f"ping round trips went from {(self.best_rtt or 0) * 1000:.0f} ms to {got}"
+
+    def _down(self, now: float, problem: str, stumble: bool) -> str | None:
         self.clean_since = now
-        self.struggled = self.ever_failed = True
-        current = self._rate()
-        if current <= MIN_FPS:
+        if self.level == START or self.level not in DROP:
             if self.struggling_since is None:
                 self.struggling_since = now
             if now - self.struggling_since >= PAUSE_AFTER:
                 self.paused = (
-                    f"Live view paused: the WiFi connection to the Pixelblaze is too slow even for "
-                    f"{MIN_FPS:g} frame a second ({problem})."
+                    "Live view paused: the WiFi connection to the Pixelblaze is too slow even for "
+                    f"1 frame a second ({problem})."
                 )
                 return self.paused
             return None
-        # Remember the failed rate (failing at a remembered one again doubles its hold); higher ones stay too.
-        same = next((f for f in self.failures if abs(f.rate - current) <= 0.05 * current), None)
-        if same is not None:
-            same.hold = min(same.hold * 2, CEILING_HOLD_MAX)
-            same.until = now + same.hold
-            hold = same.hold
+        failed = self.level
+        f = self.failures.get(failed)
+        if f is not None and now - f.last <= HOLD_WINDOW:
+            f.count += 1
         else:
-            self.failures.append(Failure(current, CEILING_HOLD, now + CEILING_HOLD))
-            hold = CEILING_HOLD
-        got = self.shown(now, span)
-        new = BACKOFF * got if got > 0 else current / 2
-        self.target = max(MIN_FPS, min(new, BACKOFF * current))
+            f = self.failures[failed] = Failure(count=1, last=now)
+        f.last = now
+        held = ""
+        if f.count >= FAILS_TO_HOLD and not stumble:
+            f.hold = HOLD if f.hold == 0 else min(f.hold * 2, HOLD_MAX)
+            f.until = now + f.hold
+            held = f"; {LEVELS[failed]} held off for {f.hold:.0f} s"
+        if failed == STREAM and self.struggled_at is None and (not stumble or f.count >= FAILS_TO_HOLD):
+            self.struggled_at = now  # a lone stumble (a pattern switch) isn't "slow WiFi"; repeated ones are
+        self.level = DROP[failed]
         self.changed_at = now
-        return f"slower: {self.target:.0f} fps ({problem}); staying under {current:.0f} fps for {hold:.0f} s"
+        return f"slower: {self.current} ({problem}){held}"
 
-    def _faster(self, now: float) -> str | None:
-        current = self._rate()
-        f = self._limit(current)
-        if f is not None and current >= f.rate * 0.99:  # held a rate that failed before: the link got better
-            self.failures.remove(f)
-            f = self._limit(current * 1.01)
-        cap = None
-        if f is not None:
-            cap = f.rate if now >= f.until else BELOW_CEILING * f.rate
-            if current >= cap * 0.99:
-                return None  # stay just under the lowest rate that failed until it's time to try it again
-        if current < FAST_RAMP_UNTIL:
-            new = min(current * 2, FAST_RAMP_UNTIL)
-        else:
-            new = current * (UP_STEP if self.ever_failed else 2.0)
-        if cap is not None:
-            new = min(new, cap)
+    def _up(self, now: float) -> str | None:
+        nxt = CLIMB.get(self.level)
+        if nxt is None:
+            return None
+        f = self.failures.get(nxt)
+        if f is not None and f.until > now:
+            # Held off: climb into the bursts below the stream instead, or wait.
+            if nxt == STREAM and self.level < 4:
+                nxt = 4
+                f = self.failures.get(nxt)
+                if f is not None and f.until > now:
+                    return None
+            else:
+                return None
+        passed = self.level
+        if passed in self.failures and passed != START:
+            del self.failures[passed]  # this level held up: forget its trouble
+        self.level = nxt
         self.changed_at = self.clean_since = now
-        if self.device_fps and new >= STREAM_SHARE * self.device_fps:
-            self.target = None
-            self.struggled = False  # every frame again: the link keeps up
-            return "faster: full stream"
-        self.target = new
-        trying = f is not None and new >= f.rate * 0.99
-        return f"faster: {new:.0f} fps" + (" (trying a rate that failed before)" if trying else "")
+        if nxt == STREAM:
+            self.learn_until = now + LEARN
+        return f"faster: {self.current}"
 
     def dropped(self, now: float) -> str | None:
         """The connection was lost or refused. Returns the reason to pause, if it should."""
@@ -321,11 +376,11 @@ class RateControl:
         return None
 
     def resume(self) -> None:
-        """Start again carefully from the bottom, with a clean slate (it climbs if the link keeps up)."""
-        self.target = START_FPS
+        """Start again from the bottom with a clean slate (it climbs if the link keeps up)."""
+        self.level = START
         self.paused = ""
-        self.struggled = True  # it paused for a reason: say so until the full stream runs again
         self.struggling_since = None
+        self.struggled_at = time.monotonic()  # it paused for a reason: say so until the stream runs again
         self.failures.clear()
         self.arrivals.clear()
         self.drops.clear()
@@ -362,11 +417,13 @@ class LiveView:
             "address": self.address,
             "error": r.paused or self.error,
             "paused": bool(r.paused),
-            "fps": r.target,  # asked for; None: the full stream
+            "fps": r.target,  # asked for one at a time; None for bursts and the stream
             "mode": r.mode,
+            "level": str(r.current),
+            "streamFps": r.stream_fps,  # what the Pixelblaze sends when streaming (learned)
             "shownFps": r.shown(now, 3.0) if r.arrivals else None,  # arriving, last 3 seconds
             "deviceFps": r.device_fps,  # what the Pixelblaze draws
-            "slow": r.slow,  # showing clearly fewer frames than the Pixelblaze draws
+            "slow": r.slow_at(now),  # the WiFi link is known to be slow
         }
 
     def start(self, address: str) -> None:
@@ -387,7 +444,7 @@ class LiveView:
         self.rate.resume()
         self.error = ""
         self._launch(old)
-        log.info("live view of %s resumed at %g fps", self.address, START_FPS)
+        log.info("live view of %s resumed at %s", self.address, self.rate.current)
 
     def _launch(self, old: threading.Thread | None) -> None:
         self._stop = threading.Event()  # a fresh flag: an old thread still closing keeps seeing its own
@@ -448,8 +505,7 @@ class LiveView:
         log.info("live view of %s stopped%s", self.address, f" ({self.rate.paused})" if self.rate.paused else "")
 
     def _rate_text(self) -> str:
-        r = self.rate
-        return "full stream" if r.target is None else f"{r.target:.0f} fps ({r.mode})"
+        return str(self.rate.current)
 
     def _stream(self, ws: ClientConnection, stop: threading.Event) -> None:
         """Ask for frames the way the current rate needs until stopped or paused."""
@@ -458,7 +514,6 @@ class LiveView:
         r.begin(now, connlog.last_trouble(self.address))
         self._summary_at = now + SUMMARY_EVERY
         streaming = False  # updates switched on (and left on)
-        self._latency = 0.06  # seconds from asking to the first frame (a running average)
         self._ping_at = now
         self._ping_busy = False
         self._rtt_result: list[float | None] = []
@@ -473,8 +528,8 @@ class LiveView:
                     self._receive(ws, stop, time.monotonic() + TICK, judge=False)
                 r.begin(time.monotonic(), connlog.last_trouble(self.address))
                 continue
-            mode = r.mode
-            if mode == "stream":
+            lv = r.current
+            if lv.kind == "stream":
                 if not streaming:
                     ws.send(json.dumps({"sendUpdates": True}))
                     streaming = True
@@ -484,21 +539,16 @@ class LiveView:
                 ws.send(json.dumps({"sendUpdates": False}))
                 streaming = False
             start = time.monotonic()
-            if mode == "burst":
-                # On for the share of the cycle that carries the asked rate, plus the time the first frame
-                # takes to come (frames still on the way after "off" arrive too, and are counted).
-                share = min(1.0, (r.target or 0) / (r.device_fps or r.target or 1))
+            if lv.kind == "burst":  # a second or so of the stream, then a rest
                 ws.send(json.dumps({"sendUpdates": True}))
-                first = self._receive(ws, stop, start + min(CYCLE, CYCLE * share + self._latency))
-                if first is not None:
-                    self._latency = 0.8 * self._latency + 0.2 * (first - start)
+                self._receive(ws, stop, start + lv.on)
                 ws.send(json.dumps({"sendUpdates": False}))
-                self._receive(ws, stop, start + CYCLE)
+                self._receive(ws, stop, start + lv.on + lv.off)
             else:  # poll: one frame at a time
                 ws.send(json.dumps({"sendUpdates": True}))
                 self._receive(ws, stop, start + FRAME_WAIT, first_only=True)
                 ws.send(json.dumps({"sendUpdates": False}))
-                self._receive(ws, stop, start + 1.0 / (r.target or MIN_FPS))
+                self._receive(ws, stop, start + 1.0 / lv.fps)
 
     def _measure_rtt(self, ws: ClientConnection) -> None:
         """About once a second, send a websocket ping; a helper thread times the answer exactly."""
@@ -561,17 +611,17 @@ class LiveView:
         with contextlib.suppress(ValueError, TypeError):
             data = json.loads(msg)
             if isinstance(data, dict) and isinstance(data.get("fps"), int | float) and data["fps"] > 0:
-                self.rate.device_fps = float(data["fps"])
+                self.rate.device(float(data["fps"]), time.monotonic())
 
     def _judge(self, now: float) -> None:
         r = self.rate
-        was_slow = r.slow
+        was_slow = r.slow_at(now)
         if (change := r.check(now, connlog.last_trouble(self.address))) is not None:
             self._summary_changes += 1
             level = logging.WARNING if r.paused or change.startswith("slower") else logging.INFO
             log.log(level, "live view of %s: %s", self.address, change)
             self._push()
-        elif r.slow != was_slow or now - self._status_at >= STATUS_EVERY:
+        elif r.slow_at(now) != was_slow or now - self._status_at >= STATUS_EVERY:
             self._push()  # about once a second: the page shows the frame rates
         if now >= self._summary_at:
             self._summary(now)
@@ -586,7 +636,8 @@ class LiveView:
             if r.best_rtt is not None
             else ", no ping answers"
         )
-        clean = f", clean for {now - r.clean_since:.0f} s" + (f", ceiling {r.ceiling:.0f} fps" if r.ceiling else "")
+        sends = f", it sends {r.stream_fps:.1f} fps when streaming" if r.stream_fps else ""
+        clean = f", clean for {now - r.clean_since:.0f} s{sends}" + (f", held off: {r.ceiling}" if r.ceiling else "")
         gaps = [b - a for a, b in itertools.pairwise(r.arrivals)]
         worst = f", worst gap {max(gaps) * 1000:.0f} ms" if gaps else ""
         median = f", median gap {statistics.median(gaps) * 1000:.0f} ms" if gaps else ""

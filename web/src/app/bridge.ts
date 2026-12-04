@@ -102,7 +102,9 @@ export interface LiveStatus {
   paused: boolean
   fps: number | null // frames a second asked for; null: the full stream
   mode: 'stream' | 'burst' | 'poll'
-  shownFps: number | null // arriving, last 2 seconds
+  level: string // e.g. "full stream", "4 fps, one at a time"
+  streamFps: number | null // what the Pixelblaze sends when streaming (learned)
+  shownFps: number | null // arriving, last 3 seconds
   deviceFps: number | null // what the Pixelblaze draws
   slow: boolean // showing clearly fewer frames than the Pixelblaze draws
 }

@@ -136,19 +136,19 @@ two-view overlaps, with scale from the LED spacing, would remove this limit (see
   Contain) and each saved pattern's PBP file, so restoring needs no compiling. Restoring verifies every pattern
   arrived and never deletes.
 - **Live view** (`device/live.py`): `{"sendUpdates": true}` makes the device send binary type-5 frames (R, G, B per
-  preview pixel, wiring order; every pixel at 372 on firmware 3.70) for every frame it draws, as its web page's
-  preview strip uses: about 85 KB/s at 700 pixels and 40 fps, which a weak WiFi link can't carry. `RateControl`
-  starts at 1 fps and climbs while the link stays clean (doubling: every second to 8, then after each rate was judged
-  for 2 s; once a rate has failed, 1.5 times every 3 s; up to the full
-  stream). It measures every frame against the fps the device reports, a websocket ping each second, and the app's
-  other requests (`connlog.last_trouble`); when frames stall or fall behind, pings take several times the best seen,
-  or requests connect slowly, it cuts at once to 80% of what gets through and remembers every failed rate (stays at 80%
-  of the lowest one above it for 60 s, then tries it once; each failed try doubles its hold, up to 5 minutes;
-  passing one forgets only that one). Under 90%
-  of the device's fps it asks in bursts, under 12 fps one frame at a time. At 1 fps and still struggling for 15 s,
-  or after 3 dropped connections in a minute, it pauses (with a Resume button). While any other request runs
-  (`client.busy()`) it asks for nothing. The page warns that the WiFi is slow once it had to slow down, until
-  it runs the full stream again. Reconnects back off, and a new connection opens only after the old one closed. One websocket stays open only while a preview
+  preview pixel, wiring order; every pixel at 372 on firmware 3.70) until told `false`, as its web page's
+  preview strip uses. On firmware 3.70 it sends a frame for every other one it draws (a steady 23.4 fps while
+  drawing 46.9: 2,101-byte frames at 700 pixels, about 48 KB/s). `RateControl` climbs a fixed ladder (`LEVELS`): one
+  frame at a time at 1, 2, 4 and 8 fps (a second each while healthy), then the stream (updates left on, as the
+  device's own page does). Streaming, it learns what the device actually sends in the first 3 s (again when the
+  device's fps changes by more than 20%, a new pattern, but never lower for the same pattern) and judges against
+  that. Trouble is frames stalling (1 s) or falling below 70% of that rate, websocket pings at several times the best
+  for 4 s (2 s if frames also slow), or other requests connecting slowly (`connlog.last_trouble`); then it steps
+  down: bursts of 1 s on and 1 s off, 1 s on and 3 s off, then one at a time at 4 and 1 fps. A lone stall (a
+  pattern switch) steps down only briefly; a level that fails twice in 60 s is held off for 60 s, doubling to 5
+  minutes. The page warns that the WiFi is slow 5 s after the first real step down, until the stream has run cleanly
+  for 10 s. At 1 fps and still struggling for 15 s, or after 3 dropped connections in a minute, it pauses (with a
+  Resume button). While any other request runs (`client.busy()`) it asks for nothing. One websocket stays open only while a preview
   shows the device. The preview draws those
   colours on the device's own map (its Mapper source, or the stored map if there is none; normalized with its Fill /
   Contain exactly as the emulator does the app's map), re-read after a map is sent, or as a strip with no map.
