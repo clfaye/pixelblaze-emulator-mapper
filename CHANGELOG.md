@@ -12,8 +12,9 @@ lists what was **Added**, **Changed** and **Fixed**.
   one by one. A Pixelblaze sends a frame for every other one it draws (about 23 a second while drawing 47), so the
   live view now judges the link against what it actually sends: it often shows twice as many frames as before on
   the same WiFi. When the link struggles it steps down to long bursts (a second on, one or three off), then one
-  frame at a time. A single stumble, like the second or two a pattern switch takes, steps down only briefly; a
-  level that fails twice in a minute is held off for a minute. The "WiFi is slow" warning appears only after
+  frame at a time. It only steps down when pings or other requests show the WiFi struggling (or frames stop for
+  6 seconds): a dip in frames on a healthy link, like the second or two a pattern switch takes, is the Pixelblaze,
+  and the live view stays put. A level that fails twice in a minute is held off for a minute. The "WiFi is slow" warning appears only after
   stepping down for a while; otherwise the line says "Healthy WiFi: showing 23 fps here (full-speed preview), the
   Pixelblaze is playing at 47 fps".
 

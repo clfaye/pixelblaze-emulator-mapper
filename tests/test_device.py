@@ -696,6 +696,40 @@ def test_a_new_pattern_means_learning_the_stream_again():
     assert changes == [] and abs((rc.stream_fps or 0) - 10) < 1.5
 
 
+def _healthy_pings(rc):
+    for rtt in (0.010, 0.012, 0.011):
+        rc.rtt(rtt)
+
+
+def test_a_frame_dip_on_a_healthy_link_keeps_the_stream():
+    from pbmapper.device.live import LONG_STALL, STREAM, RateControl
+
+    rc = RateControl(device_fps=46.9)
+    t = _streaming(rc)
+    _healthy_pings(rc)
+    t, changes = _frames(rc, t, 3, 10)  # far fewer frames, but pings are fine: the Pixelblaze, not the WiFi
+    assert rc.level == STREAM and not any(c.startswith("slower") for c in changes)
+    assert any(c.startswith("steady") for c in changes) and not rc.slow_at(t)
+    t += 0.5
+    assert rc.check(t + LONG_STALL) is not None and rc.level != STREAM  # no frames at all for long: step down
+
+
+def test_bursts_are_judged_over_whole_cycles():
+    from pbmapper.device.live import RateControl
+
+    rc = RateControl(device_fps=46.9, stream_fps=23.4, level=4)  # 1 s on, 3 s off
+    rc.begin(0.0)
+    t, changes = 0.0, []
+    for _ in range(4):  # frames only during the "on" second of each 4 s cycle
+        t, c = _frames(rc, t, 1.0, 23.4)
+        changes += c
+        for _ in range(30):
+            t += 0.1
+            if (x := rc.check(t)) is not None:
+                changes.append(x)
+    assert changes and changes[0].startswith("faster")  # judged over whole cycles: it holds, then climbs
+
+
 def test_impossibly_quick_pings_are_ignored():
     from pbmapper.device.live import RateControl
 

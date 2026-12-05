@@ -85,11 +85,18 @@ POLL_CLEAN = 1.0  # seconds clean at a one-at-a-time level before climbing
 UP_AFTER = 3.0  # seconds clean at a burst level, or after a stumble, before climbing
 LEARN = 3.0  # seconds of streaming that set how fast the Pixelblaze actually sends
 RELEARN_CHANGE = 0.2  # relearn when the device's frame rate changes by more than this share (new pattern)
-JUDGE_SPAN = 2.0  # seconds of frames judged together (longer at low rates: at least 3 frames)
-BEHIND_POLL = 0.6  # one at a time: fewer than this share of the frames asked (each costs a round trip)
+JUDGE_SPAN = 2.0  # seconds of frames judged together one at a time (longer at low rates: at least 3 frames)
+STREAM_SPAN = 4.0  # ...streaming (a 1 s gap, like a pattern switch, is then 75% rather than half)
+BURST_CYCLES = 2  # ...in bursts: whole on/off cycles, never a window that falls in the "off" part
+BEHIND_POLL = 0.4  # one at a time: fewer than this share of the frames asked (the asking itself limits it)
 BEHIND_BURST = 0.5  # bursts: fewer than this share of the stream's rate times the on-share (lumpy by nature)
 BEHIND_STREAM = 0.7  # stream: fewer than this share of what the Pixelblaze was sending
 STALL = 1.0  # stream: no frame for this many seconds (or 4 of its frame times, if longer)
+# Frames alone don't decide: while pings stay at their usual value and requests connect quickly, the WiFi is
+# fine and a dip in frames is the Pixelblaze (a pattern switch, a busy moment), so the live view stays put.
+TROUBLE_FRESH = 10.0  # seconds a slow request elsewhere keeps counting as "the link is struggling"
+LONG_STALL = 6.0  # no frame for this long counts even while pings look healthy
+NOTE_EVERY = 30.0  # seconds between log notes about frame dips on a healthy link
 RTT_FACTOR = 4.0  # a websocket ping round trip this many times the best seen...
 RTT_MARGIN = 0.15  # ...and at least this many seconds over it counts as high (10 ms -> 300 ms seen when overloaded)
 RTT_HIGH_POLL = 2  # high round trips in a row that count as trouble below the stream
@@ -153,6 +160,7 @@ class RateControl:
     struggling_since: float | None = None  # at the lowest level, since when it has struggled
     struggled_at: float | None = None  # when it last stepped down from the stream (None: back at it since)
     trouble_seen: float = 0.0  # the last slow request already acted on (connlog.last_trouble)
+    dip_noted_at: float = -1e9  # when a frame dip on a healthy link was last noted in the log
     drops: deque[float] = field(default_factory=deque)
     failures: dict[int, Failure] = field(default_factory=dict)
     best_rtt: float | None = None  # the quickest websocket ping round trip seen (seconds)
@@ -248,7 +256,12 @@ class RateControl:
         if lv.kind == "stream" and now >= self.learn_until > 0:
             problem = self._learn(now)
         exp = self.expected()
-        span = min(3.0, max(JUDGE_SPAN, 3.0 / exp)) if exp else JUDGE_SPAN
+        if lv.kind == "stream":
+            span = STREAM_SPAN
+        elif lv.kind == "burst":
+            span = BURST_CYCLES * (lv.on + lv.off)
+        else:
+            span = min(3.0, max(JUDGE_SPAN, 3.0 / exp)) if exp else JUDGE_SPAN
         settled = now - self.changed_at >= span
         got = self.shown(now, span)
 
@@ -262,15 +275,29 @@ class RateControl:
                     problem = self._rtt_problem()
             elif self.rtt_high >= RTT_HIGH_POLL:
                 problem = self._rtt_problem()
+        frames_only = False  # the problem is fewer frames, with nothing wrong in pings or requests
+        if problem and lv.kind == "stream" and not stumble and self.rtt_high == 0:
+            frames_only = True  # from learning: "far fewer frames than it sends"
         if not problem and settled and exp and self.learn_until == 0.0:
             last = max(self.arrivals[-1], self.changed_at) if self.arrivals else self.changed_at
             if lv.kind == "stream":
                 if now - last > max(STALL, 4.0 / exp):
-                    problem, stumble = f"no frame for {now - last:.1f} s", True
+                    problem, stumble, frames_only = f"no frame for {now - last:.1f} s", True, True
                 elif got < BEHIND_STREAM * exp:
                     problem = f"{got:.1f} of the {exp:.1f} frames a second it was sending got through"
+                    frames_only = True
             elif got < (BEHIND_POLL if lv.kind == "poll" else BEHIND_BURST) * exp:
-                problem = f"{got:.1f} of {exp:.1f} frames a second got through"
+                problem, frames_only = f"{got:.1f} of {exp:.1f} frames a second got through", True
+        if problem and frames_only and self._link_healthy(now):
+            stall = now - (self.arrivals[-1] if self.arrivals else self.changed_at)
+            if stall < LONG_STALL:
+                # Pings and requests say the WiFi is fine: it's the Pixelblaze (a pattern switch, a busy
+                # moment). Stay at this level; just note it now and then.
+                self.changed_at = now  # judge a fresh window from here
+                if now - self.dip_noted_at >= NOTE_EVERY:
+                    self.dip_noted_at = now
+                    return f"steady at {lv}: {problem}, but pings and requests are fine"
+                return None
         if problem:
             self.rtt_high = 0
             return self._down(now, problem, stumble)
@@ -305,6 +332,12 @@ class RateControl:
         self.stream_fps = max(old or 0.0, rate) if same_pattern else rate
         self.learned_at_device_fps = self.device_fps
         return ""
+
+    def _link_healthy(self, now: float) -> bool:
+        """Do pings and requests say the WiFi is fine right now? (Unknown, without ping answers: no.)"""
+        if self.best_rtt is None or self.last_rtt is None or self.rtt_high > 0:
+            return False
+        return self.trouble_seen == 0.0 or now - self.trouble_seen > TROUBLE_FRESH  # 0: no slow request yet
 
     def _rtt_problem(self) -> str:
         got = "no answer" if self.last_rtt is None else f"{self.last_rtt * 1000:.0f} ms"

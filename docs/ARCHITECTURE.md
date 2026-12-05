@@ -142,8 +142,10 @@ two-view overlaps, with scale from the LED spacing, would remove this limit (see
   frame at a time at 1, 2, 4 and 8 fps (a second each while healthy), then the stream (updates left on, as the
   device's own page does). Streaming, it learns what the device actually sends in the first 3 s (again when the
   device's fps changes by more than 20%, a new pattern, but never lower for the same pattern) and judges against
-  that. Trouble is frames stalling (1 s) or falling below 70% of that rate, websocket pings at several times the best
-  for 4 s (2 s if frames also slow), or other requests connecting slowly (`connlog.last_trouble`); then it steps
+  that (over 4 s; bursts over two whole cycles). Trouble is websocket pings at several times the best for 4 s
+  (2 s if frames also slow), or other requests connecting slowly (`connlog.last_trouble`). Fewer frames alone (a
+  stall, or under 70% of that rate) count only when pings or requests also look bad, or no frame comes for 6 s:
+  with a healthy link a dip is the Pixelblaze itself (a pattern switch), and the live view stays put. Then it steps
   down: bursts of 1 s on and 1 s off, 1 s on and 3 s off, then one at a time at 4 and 1 fps. A lone stall (a
   pattern switch) steps down only briefly; a level that fails twice in 60 s is held off for 60 s, doubling to 5
   minutes. The page warns that the WiFi is slow 5 s after the first real step down, until the stream has run cleanly
