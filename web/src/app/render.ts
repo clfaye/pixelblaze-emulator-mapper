@@ -1,10 +1,11 @@
 // Redrawing the parts of the page that depend on what's playing.
 
-import { $ } from './dom.ts'
+import { $, el } from './dom.ts'
 import { controlKey, rebuildAllControls } from './controls.ts'
-import { renderPatternList, renderPlaylist, renderSeq } from './patternsTab.ts'
+import { code } from './editTab.ts'
+import { kindsOf, renderPatternList, renderPlaylist, renderSeq } from './patternsTab.ts'
 import { emu, rt } from './runtime.ts'
-import { state } from './state.ts'
+import { patternById, state } from './state.ts'
 
 // Mapper preview: the device-style test rainbow, or the pattern that's playing, on this map.
 try {
@@ -43,6 +44,11 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('#mapShow button'))
 let lastControlsSig = ''
 export function renderAll(): void {
   $('nowName').textContent = (rt.running ? '▶ ' : '⏸ ') + (rt.liveName || 'Nothing playing')
+  // The playing pattern's 1D / 2D / 3D / Sound tags at the left end of the row, as on the Pixelblaze's row above.
+  const source = rt.editorLive ? code.value : (patternById(state.activeId)?.source ?? '')
+  const tags = $('emuNowTags')
+  tags.textContent = ''
+  for (const k of source ? kindsOf(source) : []) tags.append(el('span', { cls: 'tag kind k' + k, textContent: k }))
   renderMapShow()
   const seqText =
     state.seqMode === 'off'

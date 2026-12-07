@@ -5,7 +5,7 @@
 import { type DevicePattern, api, message } from './bridge.ts'
 import { connection, deviceKey } from './connection.ts'
 import { $, el, menu } from './dom.ts'
-import { libraryExtras, libraryTags, previewExtras, renderPatternList } from './patternsTab.ts'
+import { libraryExtras, libraryTags, renderPatternList } from './patternsTab.ts'
 import { type SavedPattern, save, state, uid } from './state.ts'
 import { queuePreview } from './thumbs.ts'
 import { liveStreaming, liveThrottled } from './liveView.ts'
@@ -39,8 +39,8 @@ function say(text: string, kind: '' | 'ok' | 'err' | 'warn' = ''): void {
   m.className = 'small ' + (kind || 'muted')
 }
 function libSay(text: string, kind: '' | 'ok' | 'err' = ''): void {
-  // Shown by the library and under the Patterns preview (both have these buttons).
-  for (const id of ['importMsg', 'patPrevMsg']) {
+  // Shown in the library's heading, next to the patterns these buttons are on.
+  for (const id of ['importMsg']) {
     const m = $(id)
     m.textContent = text
     m.className = 'small ' + (kind || 'muted')
@@ -380,30 +380,6 @@ export async function saveThere(p: SavedPattern): Promise<string | null> {
 }
 
 export function setupDevicePatterns(): void {
-  previewExtras.push((p, bar) => {
-    const dev = connection.device()
-    if (!connection.usable() || !dev) {
-      bar.append(el('span', { cls: 'muted small', textContent: 'Connect a Pixelblaze (top right) to send it there.' }))
-      return
-    }
-    const pid = p.devices?.[deviceKey(dev)]
-    const onDevice = !!pid && list.some((x) => x.id === pid)
-    const play = el('button', {
-      cls: 'btn',
-      type: 'button',
-      textContent: 'Play on Pixelblaze',
-      title: `Try it on ${dev.name} without adding it to its patterns`,
-    })
-    play.addEventListener('click', () => void playThere(p))
-    const keep = el('button', {
-      cls: 'btn success',
-      type: 'button',
-      textContent: onDevice ? 'Update on Pixelblaze' : 'Save to Pixelblaze',
-      title: `Save it among ${dev.name}’s patterns`,
-    })
-    keep.addEventListener('click', () => void saveThere(p))
-    bar.append(play, keep)
-  })
   libraryTags.push((p) => {
     const dev = connection.device()
     const pid = dev ? p.devices?.[deviceKey(dev)] : undefined

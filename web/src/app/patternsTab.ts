@@ -15,27 +15,11 @@ export const pendingDelete = new Set<string>()
 /** Extra per-pattern controls and labels (the desktop app adds Pixelblaze actions here). */
 export const libraryExtras: ((p: SavedPattern, acts: HTMLElement) => void)[] = []
 export const libraryTags: ((p: SavedPattern) => string | null)[] = []
-/** Extra buttons under the Patterns tab preview (the desktop app adds Pixelblaze ones). */
-export const previewExtras: ((p: SavedPattern, bar: HTMLElement) => void)[] = []
-
-/** The Patterns tab preview: which pattern it shows, and what you can do with it. */
+/** The Patterns tab's Emulator preview heading: the pattern it shows. (Edit and the Pixelblaze actions are on each
+ * library pattern.) */
 export function renderPreviewPanel(): void {
   const p = rt.editorLive ? undefined : patternById(state.activeId)
   $('patPrevName').textContent = p ? p.name : rt.liveName ? `${rt.liveName} (from the editor)` : ''
-  const bar = $('patPrevActs')
-  bar.innerHTML = ''
-  if (!p) {
-    bar.append(el('span', { cls: 'muted small', textContent: 'Click a pattern in the library to preview it here.' }))
-    return
-  }
-  const edit = el('button', { cls: 'btn primary', type: 'button', textContent: 'Edit' })
-  edit.addEventListener('click', () => {
-    activate(p.id, { keepEditor: true })
-    loadIntoEditor(p)
-    showTab('edit')
-  })
-  bar.append(edit)
-  for (const extra of previewExtras) extra(p, bar)
 }
 
 const FILTER_KEY = 'pbmapper:libFilter'

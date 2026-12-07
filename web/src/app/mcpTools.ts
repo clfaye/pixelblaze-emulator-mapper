@@ -14,6 +14,7 @@ import { reloadDevicePlaylist } from './devicePlaylist.ts'
 import { $, el } from './dom.ts'
 import { code, runEditor, setStatus, updateEditTitle, loadIntoEditor } from './editTab.ts'
 import { previewSource, liveFrame, reloadLiveMap, setSource } from './liveView.ts'
+import { type PaneTab, devicePreviewCanvas } from './devicePreviews.ts'
 import { MAP_EXAMPLES, mapText, refreshMapGutter, saveMap, setMapStatus } from './mapperTab.ts'
 import { kindsOf, libraryTags, renderPatternList } from './patternsTab.ts'
 import { renderAll } from './render.ts'
@@ -238,6 +239,8 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
     if (!['patterns', 'edit', 'mapper'].includes(rt.currentTab)) showTab('patterns')
     await nextFrame()
     await nextFrame()
+    const tab = rt.currentTab as PaneTab
+    const device = previewSource() === 'pixelblaze' ? devicePreviewCanvas(tab) : null
     const id =
       rt.currentTab === 'mapper'
         ? 'mapView'
@@ -248,7 +251,7 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
           : $('patMapBox').hidden
             ? 'patView'
             : 'patMapView'
-    const src = $<HTMLCanvasElement>(id)
+    const src = device ?? $<HTMLCanvasElement>(id)
     if (!src.width || !src.height) fail('The preview is not visible right now.')
     const scale = Math.min(1, 900 / Math.max(src.width, src.height))
     const c = document.createElement('canvas')
@@ -258,19 +261,19 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
     g.fillStyle = '#000'
     g.fillRect(0, 0, c.width, c.height)
     g.drawImage(src, 0, 0, c.width, c.height)
-    const live = previewSource() === 'pixelblaze' && document.body.classList.contains('live-preview')
+    const live = !!device
     const what = live
       ? `The Pixelblaze's live LEDs (${connection.device()?.name ?? ''})`
       : `The emulator playing ${rt.liveName || 'nothing'}`
     return {
       image: c.toDataURL('image/png').split(',')[1],
-      text: `${what}, ${id.includes('Map') ? 'on the map' : 'as a strip'} (${rt.currentTab} tab).`,
+      text: `${what}, ${src.closest('.square') ? 'on the map' : 'as a strip'} (${rt.currentTab} tab, ${live ? 'Pixelblaze' : 'Emulator'} preview).`,
     }
   },
 
   get_pixel_colors(a) {
     const limit = Math.max(1, Math.min(10000, Number(a.limit) || 10000))
-    const live = liveFrame()
+    const live = previewSource() === 'pixelblaze' ? liveFrame() : null
     const colors = live ? live.colors : emu.colors
     const n = Math.min(limit, Math.floor(colors.length / 3))
     const out: number[][] = []
@@ -467,7 +470,9 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
     if (s !== 'emulator' && s !== 'pixelblaze') fail('source is emulator or pixelblaze.')
     if (s === 'pixelblaze' && !connection.usable()) fail('No usable Pixelblaze is connected.')
     setSource(s as 'emulator' | 'pixelblaze')
-    return { text: `The previews show ${s === 'pixelblaze' ? 'the Pixelblaze’s live LEDs' : 'the emulator'}.` }
+    return {
+      text: `capture_preview and get_pixel_colors now look at the ${s === 'pixelblaze' ? 'Pixelblaze preview (its live LEDs)' : 'Emulator preview'}; both previews show on screen.`,
+    }
   },
 
   show_tab(a) {

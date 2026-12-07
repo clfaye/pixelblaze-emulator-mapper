@@ -156,9 +156,9 @@ TOOLS: list[dict[str, Any]] = [
     _tool(
         "capture_preview",
         "Look at the preview",
-        "A PNG picture of the preview as it is now: the pattern on the map (2D/3D) or as a strip. Shows the"
-        " Pixelblaze's live LEDs instead when the preview is switched to the Pixelblaze. Switches to the Patterns"
-        " tab first when the open tab has no preview.",
+        "A PNG picture of the preview as it is now: the pattern on the map (2D/3D) or as a strip. The Emulator"
+        " preview, or the Pixelblaze preview (its live LEDs) after set_preview_source pixelblaze. Switches to the"
+        " Patterns tab first when the open tab has no preview.",
         read_only=True,
     ),
     _tool(
@@ -247,8 +247,9 @@ TOOLS: list[dict[str, Any]] = [
     ),
     _tool(
         "set_preview_source",
-        "Preview the emulator or the Pixelblaze",
-        "Show the emulator in the previews, or the connected Pixelblaze's live LEDs on its own map.",
+        "Look at the emulator or the Pixelblaze",
+        "Which preview capture_preview and get_pixel_colors look at: the Emulator preview, or the Pixelblaze"
+        " preview (the connected Pixelblaze's live LEDs on its own map). Both always show on screen.",
         {"source": {"type": "string", "enum": ["emulator", "pixelblaze"]}},
         ["source"],
     ),
@@ -256,7 +257,7 @@ TOOLS: list[dict[str, Any]] = [
         "show_tab",
         "Open a tab",
         "Switch the window to a tab so the user sees it.",
-        {"tab": {"type": "string", "enum": ["patterns", "edit", "mapper", "settings"]}},
+        {"tab": {"type": "string", "enum": ["patterns", "edit", "mapper", "settings", "videos"]}},
         ["tab"],
     ),
     _tool(

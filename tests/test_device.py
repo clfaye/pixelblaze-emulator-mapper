@@ -553,6 +553,46 @@ def test_live_view_streams_preview_frames_and_stops_cleanly():
     assert not live.running
 
 
+def test_live_view_carries_controls_and_variables_on_its_own_connection():
+    import time as _time
+
+    from pbmapper.device.live import LiveView
+
+    asked = []
+    frame = bytes([5]) + bytes(range(30))
+
+    def handler(conn):
+        for msg in conn:
+            data = json.loads(msg)
+            asked.append(data)
+            if data.get("sendUpdates"):
+                conn.send(frame)
+            if data.get("getVars"):
+                conn.send(json.dumps({"vars": {"speed": 0.5, "hue": [0.1, 0.2]}}))
+
+    server = serve(handler, "127.0.0.1", 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    got_vars = []
+    live = LiveView(lambda rgb: None, ws_port=server.socket.getsockname()[1], on_vars=got_vars.append)
+    assert not live.send({"getVars": True})  # nothing open yet: send it another way
+    try:
+        live.start("127.0.0.1")
+        deadline = _time.monotonic() + 3
+        while not live.send({"getVars": True}) and _time.monotonic() < deadline:
+            _time.sleep(0.02)
+        live.send({"setControls": {"sliderSpeed": 0.25}, "save": False})
+        while (not got_vars or {"setControls": {"sliderSpeed": 0.25}, "save": False} not in asked) and (
+            _time.monotonic() < deadline
+        ):
+            _time.sleep(0.02)
+    finally:
+        live.stop()
+        server.shutdown()
+    assert got_vars[0] == {"speed": 0.5, "hue": [0.1, 0.2]}
+    assert {"setControls": {"sliderSpeed": 0.25}, "save": False} in asked
+    assert not live.send({"getVars": True})  # stopped
+
+
 def _frames(rc, t, seconds, fps, trouble=0.0):
     """Frames arriving evenly at ``fps`` for ``seconds``, checking after each. Returns (time, changes)."""
     changes = []

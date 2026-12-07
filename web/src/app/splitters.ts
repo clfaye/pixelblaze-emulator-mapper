@@ -102,4 +102,12 @@ export function setupSplitters(): void {
   if (edit) addSplitter('edit', edit, () => edit.firstElementChild as HTMLElement | null)
   const map = q('#tab-mapper .mapgrid')
   if (map) addSplitter('mapper', map, () => map.firstElementChild as HTMLElement | null)
+  // Between the emulator's and the Pixelblaze's columns on Edit and Mapper.
+  for (const [name, sel] of [
+    ['edit-cols', '#tab-edit .editgrid > .cols'],
+    ['mapper-cols', '#tab-mapper .mapgrid > .cols'],
+  ]) {
+    const g = q(sel)
+    if (g) addSplitter(name, g, () => g.firstElementChild as HTMLElement | null)
+  }
 }

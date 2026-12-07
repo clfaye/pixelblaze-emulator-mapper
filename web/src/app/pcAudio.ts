@@ -117,9 +117,11 @@ export function audioTick(): void {
       : !on
         ? 'PC audio off: sound-reactive patterns use their own defaults, as with no sensor board.'
         : `${patternHears ? 'This pattern hears' : 'Listening to'} the PC’s audio${where}` +
-          (s.maxFrequency ? ` · peak ${Math.round(s.maxFrequency)} Hz` : ' · silent') +
-          (patternHears ? '' : ' (this pattern doesn’t use sound)')
+          (patternHears ? '' : ' (this pattern doesn’t use sound)') +
+          // The changing reading on a line of its own, so the line above doesn't jump around.
+          (s.maxFrequency ? `\nPeak ${Math.round(s.maxFrequency)} Hz` : '\nSilent')
     b.label.className = 'small ' + (problem ? 'err' : 'muted')
+    b.label.style.whiteSpace = 'pre-line'
   }
 }
 

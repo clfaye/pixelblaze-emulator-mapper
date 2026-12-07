@@ -88,6 +88,9 @@ class MapInfo(TypedDict):
 
 class WeakInfo(TypedDict):
     summary: str
+    one_view: int  # found by one clip only (blue)
+    filled_in: int  # filled in (yellow)
+    guessed: int  # never seen (red)
     first: int
     last: int
     count: int
@@ -294,6 +297,9 @@ class Api:
             "weak": [
                 {
                     "summary": w.summary,
+                    "one_view": w.one_view,
+                    "filled_in": w.filled_in,
+                    "guessed": w.guessed,
                     "first": w.first,
                     "last": w.last,
                     "count": len(w.leds),
@@ -644,9 +650,31 @@ class Api:
     def device_live_start(self, address: str) -> dict[str, Any]:
         """Stream what the Pixelblaze's LEDs show to the page (until device_live_stop)."""
         if self._live is None:
-            self._live = LiveView(self._live_feed, on_status=self._live_status)
+            self._live = LiveView(self._live_feed, on_status=self._live_status, on_vars=self._live_vars)
         self._live.start(address)
         return self.device_live_status()
+
+    def _live_vars(self, values: dict[str, Any]) -> None:
+        if self._window is not None:
+            self._window.run_js(f"window.pbLive && window.pbLive.vars && window.pbLive.vars({json.dumps(values)})")
+
+    def device_live_send(self, message: dict[str, Any]) -> bool:
+        """Send a small message on the live view's connection: ``{"getVars": true}``, ``{"setControls": {...},
+        "save": bool}`` or ``{"brightness": 0..1}`` (not saved). False when the live view has no connection open (send it another way then)."""
+        allowed = {"getVars", "setControls", "save", "brightness"}
+        if not isinstance(message, dict) or not message or set(message) - allowed:
+            raise DeviceError("Only getVars, setControls and brightness go on the live connection.")
+        if "brightness" in message and message.get("save"):
+            raise DeviceError("Brightness from the top bar isn't saved (no flash write while streaming).")
+        return self._live is not None and self._live.send(message)
+
+    def device_brightness_now(self, address: str, brightness: float) -> None:
+        """Change the device's brightness without saving it (when the live view has no connection open)."""
+        Pixelblaze(address).set_brightness_now(brightness)
+
+    def device_set_active_controls(self, address: str, values: dict[str, Any], save: bool) -> None:
+        """Set controls of the pattern the device plays (its own connection, when the live view has none)."""
+        Pixelblaze(address).set_active_controls(values, save)
 
     def device_live_resume(self) -> dict[str, Any]:
         """Try the live view again now after it paused itself (it also tries on its own every few minutes)."""

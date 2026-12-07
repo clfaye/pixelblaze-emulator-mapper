@@ -5,7 +5,7 @@ Pixelblaze Emulator Mapper is a Python desktop app whose window shows a web UI.
 ```mermaid
 flowchart LR
   subgraph Window["Window (pywebview, WebView2 on Windows)"]
-    UI["web/src/app: emulator UI<br/>Patterns · Edit · Mapper · Settings<br/>+ Map from videos"]
+    UI["web/src/app: emulator UI<br/>Patterns · Edit · Mapper · Settings<br/>· Map from videos"]
     ENG["web/src/engine<br/>Pixelblaze language + runtime"]
     UI --> ENG
   end
@@ -189,7 +189,10 @@ app window.
 
 `web/src/app` is the UI. The desktop-only parts talk to Python through `bridge.ts`; the connected device is
 `connection.ts` (shown by `deviceBar.ts`, used by `devicePatterns.ts`, `deviceMaps.ts` and `devicePanel.ts`). There is one module per tab, `runtime.ts` holds the shared emulator and session state
-(`rt`), `state.ts` holds what is saved (localStorage), and `desktop.ts` is the Map from videos card. The Mapper
+(`rt`), `state.ts` holds what is saved (localStorage), and `desktop.ts` is the Map from videos tab. Patterns, Edit
+and Mapper show the emulator and the connected Pixelblaze side by side: `devicePreviews.ts` draws the Pixelblaze
+preview above each emulator preview (from `liveView.ts`, which streams whenever a Pixelblaze is connected and one of
+those tabs is open), `pbEditor.ts` is the Pixelblaze editor and `deviceMaps.ts` the Pixelblaze pixel mapper. The Mapper
 preview (`mapPreview.ts`) reimplements the device's own preview renderer and camera.
 
 ## The AI connector

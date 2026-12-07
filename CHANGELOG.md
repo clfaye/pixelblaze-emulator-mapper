@@ -7,6 +7,17 @@ lists what was **Added**, **Changed** and **Fixed**.
 
 ### Added
 
+- **The Pixelblaze editor** (Edit tab) opens the pattern the Pixelblaze plays, plays your edits on it as you type
+  (compiled with its own compiler, not saved), and *Save* keeps them there. *Edit* on each Pixelblaze pattern
+  (Patterns tab) opens that one.
+- **Pixelblaze controls and Vars Watch:** under the Pixelblaze preview, the sliders, colour pickers and toggles of the
+  pattern it plays; moving one changes it live on the Pixelblaze and letting go saves it there. On the Edit tab, its
+  exported variables update live (*Pixelblaze Vars Watch*). Both go over the live view's own connection, so the
+  preview keeps streaming.
+- **A yellow notice on the Pixelblaze preview** when it plays something other than what the Pixelblaze editor has
+  open (say, its sequencer moved on), with *Play* and *Pause sequencer*.
+- **The Pixelblaze pixel mapper** (Mapper tab): the Pixelblaze's map in its own editor, checked as you type, with
+  Fill / Contain and *Save to Pixelblaze*.
 - **Send to Pixelblaze** on the emulator's playlist makes the Pixelblaze's playlist the same: the same patterns in
   the same order with the same times, each with the same code and control settings. It sends patterns that are
   missing or whose code differs, sets controls that differ, then the list, and reads it back to check. It shows
@@ -20,6 +31,36 @@ lists what was **Added**, **Changed** and **Fixed**.
 
 ### Changed
 
+- **The emulator and the Pixelblaze side by side on every tab, with clear labels.** Patterns: *Emulator sequencer* /
+  *Pixelblaze sequencer*, their playlists and patterns. Edit: an *Emulator editor* next to a new *Pixelblaze
+  editor*. Mapper: an *Emulator pixel mapper* next to a new *Pixelblaze pixel mapper*. Settings: *Emulator settings* /
+  *Pixelblaze settings*. *Send to Pixelblaze* and *Send to emulator* move playlists, code and maps either way.
+- **Two previews instead of a switch.** Patterns, Edit and Mapper show a *Pixelblaze preview* (its live LEDs) above
+  an *Emulator preview*; the *Emulator | Pixelblaze* switch is gone (and with it the case where switching quickly
+  could leave the live view stopped).
+- **Edit on a Pixelblaze pattern also plays it there,** as Edit on a library pattern plays it in the emulator, so
+  the Pixelblaze preview shows what you are editing. (Like *Play*, this stops its sequencer on the pattern.)
+- **The Emulator preview lost its Edit / Play on Pixelblaze / Update on Pixelblaze buttons:** each library pattern
+  has *Edit* and the same Pixelblaze actions.
+- **The top bar shows the Pixelblaze too:** its LEDs as a 1D strip and the pattern it plays (with the same 1D / 2D /
+  3D / Sound tags as the library, worked out from its code), above the emulator's,
+  with its own brightness slider. That slider changes the Pixelblaze live and doesn't save (no flash write while
+  the live view streams), so after a power cut it comes back at its saved brightness. The live view now runs on
+  every tab while a Pixelblaze is connected. The emulator's row shows its pattern's tags in the same place, and the
+  *1D* button that hid the strip is gone (the strips always show, as on the Pixelblaze's own page).
+- **Fill / Contain sits under each pixel mapper's editor,** next to its Save button, for the emulator and the
+  Pixelblaze alike.
+- **The sound line under the previews** puts the changing peak reading on a line of its own, so the line above it
+  no longer jumps around.
+- **A clearer report after building a map,** in four colours used everywhere (the report, the Coverage view and
+  the weak-spot pictures): found by two or more clips (green), found by one clip only (blue, was a shade of green
+  hard to tell apart), filled in (yellow, with which LEDs) and never seen (red, with where: the start, the end or a
+  long gap, and how each was placed). The weak-spot cards and pictures use the same words: "Between LEDs 120 and
+  180: 14 weak (9 found by one clip only (blue), 5 filled in (yellow))", with the circles in those colours.
+- **Map from videos has its own tab** (after Settings), with its own *Built map preview*: the map you build shows
+  there on its own (Rainbow for the wiring order, or Coverage), so you can look it over before sending it.
+  *Show coverage* colours that preview instead of playing a pattern in the emulator, and a built map is no longer
+  put into the emulator by itself: *Send map to the emulator* and *Send map to the Pixelblaze* are separate choices.
 - **Each column of the Patterns tab has its own sequencer.** The emulator's sequencer used to run across the top of
   both columns though it only drives the emulator; it now sits above the emulator's playlist.
 - **The emulator's playlist looks and works like the Pixelblaze's:** a moving preview and "1. name" on each entry

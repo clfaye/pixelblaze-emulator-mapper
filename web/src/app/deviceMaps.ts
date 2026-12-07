@@ -1,5 +1,5 @@
-// Mapper tab, desktop app: get the connected Pixelblaze's map into the editor, or send this app's
-// map to it, and show what map the Pixelblaze has.
+// Mapper tab, desktop app: the "Pixelblaze pixel mapper" column (the connected Pixelblaze's map in its own editor,
+// Save to Pixelblaze, Send to emulator) and the emulator mapper's Send to Pixelblaze.
 
 import { reloadLiveMap } from './liveView.ts'
 import { startupReached, startupUntil } from './deviceStartup.ts'
@@ -7,30 +7,94 @@ import { api, message } from './bridge.ts'
 import { connection } from './connection.ts'
 import { $ } from './dom.ts'
 import { loadMapText, mapXferSay } from './mapFiles.ts'
-import { mapText } from './mapperTab.ts'
+import { mapText, saveMap } from './mapperTab.ts'
+import { createCodeEditor } from './codeEditor.ts'
+import { parseMap } from './layouts.ts'
 import { rt } from './runtime.ts'
 import { state } from './state.ts'
 
-async function showDeviceMap(): Promise<void> {
+// -- The Pixelblaze pixel mapper (middle column): its map in its own editor -----------------------------
+
+export const pbMapEditor = createCodeEditor($('pbMapText'), { pixelblaze: false })
+let pbLoadedFor = ''
+let pbDirty = false
+
+function pbStatus(ok: boolean, text: string): void {
+  const st = $('pbMapStatus')
+  st.className = 'mapstatus ' + (ok ? 'ok' : 'err')
+  st.textContent = text
+}
+
+/** The text of a device map: what its Mapper shows (a JSON array laid out one point per line, as the emulator's
+ * mapper shows one), or its stored points (0..1) when it has no text. */
+function mapTextOf(m: { text: string; points: number[][] }): string {
+  const lines = (pts: number[][], round: (v: number) => number) =>
+    '[\n' + pts.map((p) => '  [' + p.map((v) => String(round(v))).join(', ') + ']').join(',\n') + '\n]'
+  if (!m.text) return lines(m.points, (v) => Math.round(v * 10000) / 10000)
+  try {
+    const pts: unknown = JSON.parse(m.text)
+    if (Array.isArray(pts) && pts.every((p) => Array.isArray(p) && p.every((v) => typeof v === 'number')))
+      return lines(pts as number[][], (v) => v)
+  } catch {
+    /* a map function: keep it as written */
+  }
+  return m.text
+}
+
+/** Check the Pixelblaze editor's map; returns its points, or null (and says why). */
+function pbPoints(): number[][] | null {
+  const dev = connection.device()
+  if (!dev) return null
+  const text = pbMapEditor.getValue().trim()
+  if (!text) {
+    pbStatus(false, 'Empty: type or paste a map, or Send to Pixelblaze from the emulator’s mapper.')
+    return null
+  }
+  try {
+    const pts = parseMap(text, dev.pixelCount)
+    const dims = pts.some((p) => p.length >= 3) ? 3 : 2
+    pbStatus(true, `Looks ok: ${pts.length} points, ${dims}D${pbDirty ? ' (not saved to the Pixelblaze yet)' : ''}.`)
+    return pts
+  } catch (e) {
+    pbStatus(false, message(e))
+    return null
+  }
+}
+
+/** Read the Pixelblaze's map into its editor (after its pattern previews, one thing at a time). */
+async function loadDeviceMap(force = false): Promise<void> {
   const dev = connection.device()
   const line = $('mapDevState')
   if (!dev || !dev.supported) {
     line.textContent = ''
     return
   }
+  if (pbDirty && !force) return // don't throw away edits
   line.textContent = `${dev.name}'s map is read after its pattern previews…`
   await startupUntil('map', dev.address) // one thing at a time after connecting (deviceStartup.ts)
   if (connection.device()?.address !== dev.address) return
   try {
     const m = await api().device_map(dev.address)
     startupReached('map', dev.address)
+    pbLoadedFor = dev.address
     line.textContent = m.count
       ? `${dev.name} has a ${m.count}-point ${m.dims}D map (${m.fit === 'contain' ? 'Contain' : 'Fill'}).`
       : `${dev.name} has no map.`
+    pbMapEditor.setValue(m.count || m.text ? mapTextOf(m) : '')
+    $<HTMLSelectElement>('pbMapMode').value = m.fit
+    pbDirty = false
+    if (m.count || m.text) pbPoints()
+    else pbStatus(true, '')
   } catch (e) {
     startupReached('map', dev.address) // the live view keeps trying; the next step goes ahead
     line.textContent = `Couldn't read ${dev.name}'s map: ${message(e)}`
   }
+}
+
+/** Read the Pixelblaze's map again (after a map was sent to it from elsewhere). */
+export function reloadDeviceMap(): void {
+  pbDirty = false
+  void loadDeviceMap(true)
 }
 
 function setMode(fit: 'fill' | 'contain'): void {
@@ -40,36 +104,40 @@ function setMode(fit: 'fill' | 'contain'): void {
   sel.dispatchEvent(new Event('change'))
 }
 
-async function getFromDevice(): Promise<void> {
+/** Pixelblaze pixel mapper → emulator: its map (as in its editor) becomes the emulator's, saved. */
+function sendToEmulator(): void {
   const dev = connection.device()
   if (!dev) return
-  mapXferSay(`Reading ${dev.name}'s map…`)
+  if (!pbPoints()) {
+    mapXferSay('The Pixelblaze’s map has a problem (see under it); nothing sent.', 'err')
+    return
+  }
+  loadMapText(pbMapEditor.getValue())
+  setMode($<HTMLSelectElement>('pbMapMode').value as 'fill' | 'contain')
+  saveMap()
+  const note =
+    dev.pixelCount !== state.settings.pixelCount
+      ? ` It is set up for ${dev.pixelCount} pixels; the emulator uses ${state.settings.pixelCount}.`
+      : ''
+  mapXferSay(`The emulator now has ${dev.name}'s map.${note}`, 'ok')
+}
+
+/** Save the Pixelblaze editor's map on the Pixelblaze. */
+async function saveOnDevice(): Promise<void> {
+  const dev = connection.device()
+  const points = pbPoints()
+  if (!dev || !points) return
+  const fit = $<HTMLSelectElement>('pbMapMode').value as 'fill' | 'contain'
   try {
-    const m = await api().device_map(dev.address)
-    if (!m.count && !m.text) {
-      mapXferSay(`${dev.name} has no map.`, 'err')
-      return
-    }
-    // The text is what the Pixelblaze's Mapper shows; without it, use its stored points (0..1).
-    const text =
-      m.text ||
-      '[\n' +
-        m.points
-          .map((p) => '  [' + p.map((v) => (Math.round(v * 10000) / 10000).toString()).join(', ') + ']')
-          .join(',\n') +
-        '\n]'
-    loadMapText(text)
-    setMode(m.fit)
-    const note =
-      dev.pixelCount !== state.settings.pixelCount
-        ? ` It is set up for ${dev.pixelCount} pixels; this app uses ${state.settings.pixelCount}.`
-        : ''
-    mapXferSay(
-      `Loaded ${dev.name}'s map (${m.count} points, ${m.fit === 'contain' ? 'Contain' : 'Fill'}). Click Save to keep it.${note}`,
-      'ok'
-    )
+    pbStatus(true, `Saving the map on ${dev.name}…`)
+    const n = await api().device_send_map(dev.address, points, fit, pbMapEditor.getValue())
+    pbDirty = false
+    pbStatus(true, `Saved: ${dev.name} now has this ${n}-point map (${fit === 'contain' ? 'Contain' : 'Fill'}).`)
+    await connection.refresh()
+    reloadLiveMap() // the Pixelblaze preview uses its new map
+    void loadDeviceMap(true)
   } catch (e) {
-    mapXferSay(message(e), 'err')
+    pbStatus(false, message(e))
   }
 }
 
@@ -103,23 +171,40 @@ async function sendToDevice(fixCount = false): Promise<void> {
     const n = await api().device_send_map(dev.address, points, state.mapMode, mapText.value)
     mapXferSay(`${dev.name} now has this ${n}-point map (${state.mapMode === 'contain' ? 'Contain' : 'Fill'}).`, 'ok')
     await connection.refresh()
-    void showDeviceMap()
-    reloadLiveMap() // a preview showing the Pixelblaze uses its new map
+    reloadDeviceMap()
+    reloadLiveMap() // the Pixelblaze preview uses its new map
   } catch (e) {
     mapXferSay(message(e), 'err')
   }
 }
 
 export function setupDeviceMaps(): void {
-  $('mapFromDev').addEventListener('click', () => void getFromDevice())
+  $('mapFromDev').addEventListener('click', () => sendToEmulator())
   $('mapToDev').addEventListener('click', () => void sendToDevice())
-  let shownFor = ''
+  $('pbMapSave').addEventListener('click', () => void saveOnDevice())
+  $('pbMapRefresh').addEventListener('click', () => reloadDeviceMap())
+  let checkTimer = 0
+  pbMapEditor.onChange(() => {
+    pbDirty = true
+    clearTimeout(checkTimer)
+    checkTimer = window.setTimeout(() => void pbPoints(), 300)
+  })
+  pbMapEditor.onSave(() => void saveOnDevice())
+  $('pbMapMode').addEventListener('change', () => {
+    pbDirty = true
+    pbPoints()
+  })
   connection.onChange((dev) => {
-    $('mapDevBox').hidden = !connection.usable()
-    const key = dev ? dev.address : ''
-    if (key !== shownFor) {
-      shownFor = key
-      void showDeviceMap()
+    const usable = connection.usable()
+    $('mapDevBox').hidden = !usable
+    $('pbMapBox').hidden = !usable
+    $('pbMapOff').hidden = usable
+    $('pbMapName').textContent = dev?.name ?? ''
+    const key = dev && usable ? dev.address : ''
+    if (key !== pbLoadedFor && key) {
+      pbDirty = false
+      void loadDeviceMap(true)
     }
+    if (!key) pbLoadedFor = ''
   })
 }

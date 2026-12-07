@@ -126,6 +126,8 @@ SUMMARY_EVERY = 30.0  # seconds between the log's live-view summaries
 
 Feed = Callable[[bytes], None]
 StatusFeed = Callable[[dict[str, Any]], None]
+VarsFeed = Callable[[dict[str, Any]], None]
+OUTBOX_MAX = 20  # messages waiting to go out on the live connection (older ones are dropped first)
 
 
 def preview_colors(frame: bytes) -> bytes | None:
@@ -422,9 +424,16 @@ class RateControl:
 
 
 class LiveView:
-    def __init__(self, feed: Feed, ws_port: int = 81, on_status: StatusFeed | None = None) -> None:
+    def __init__(
+        self, feed: Feed, ws_port: int = 81, on_status: StatusFeed | None = None, on_vars: VarsFeed | None = None
+    ) -> None:
         self._feed = feed
         self._on_status = on_status
+        self._on_vars = on_vars
+        # Small messages for the device sent on the live connection itself (controls while dragging, asking for
+        # the pattern's variables): a separate request would pause the live view each time.
+        self._outbox: deque[str] = deque(maxlen=OUTBOX_MAX)
+        self._open = False
         self._ws_port = ws_port
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -537,6 +546,7 @@ class LiveView:
                     f"ws://{self.address}:{self._ws_port}", open_timeout=5, close_timeout=2, max_size=None
                 ) as ws:
                     connlog.connected(c)
+                    self._open = True
                     self.error = ""
                     failures = 0
                     self._push()
@@ -552,6 +562,8 @@ class LiveView:
                 if (why := self.rate.dropped(time.monotonic())) is not None:
                     log.warning("live view of %s: %s", self.address, why)
             finally:
+                self._open = False
+                self._outbox.clear()
                 connlog.end(c, outcome, f"{self._summary_frames} frames since the last summary, {self._rate_text()}")
             if stop.is_set() or self.rate.paused:
                 break
@@ -656,6 +668,7 @@ class LiveView:
                     first = now
             elif isinstance(msg, str):
                 self._note_status(msg)
+            self._send_outbox(ws)
             if judge:
                 self._measure_rtt(ws)
                 self._judge(now)
@@ -663,9 +676,27 @@ class LiveView:
                 return first  # polling: the rest of this frame's time is spent in the next call
         return first
 
+    def send(self, message: dict[str, Any]) -> bool:
+        """Queue a small message for the device on the live connection; False when there is none open (send it as an
+        ordinary request then)."""
+        if not (self.running and self._open):
+            return False
+        self._outbox.append(json.dumps(message))
+        return True
+
+    def _send_outbox(self, ws: ClientConnection) -> None:
+        while self._outbox:
+            try:
+                ws.send(self._outbox.popleft())
+            except Exception:  # the connection is going: the reconnect starts afresh
+                self._outbox.clear()
+                return
+
     def _note_status(self, msg: str) -> None:
         with contextlib.suppress(ValueError, TypeError):
             data = json.loads(msg)
+            if isinstance(data, dict) and isinstance(data.get("vars"), dict) and self._on_vars is not None:
+                self._on_vars(data["vars"])
             if isinstance(data, dict) and isinstance(data.get("fps"), int | float) and data["fps"] > 0:
                 self.rate.device(float(data["fps"]), time.monotonic())
 

@@ -1,8 +1,13 @@
-// "Map from videos" card in the Mapper tab. Only shown in the desktop app, where Python
+// The "Map from videos" tab. Only shown in the desktop app, where Python
 // (window.pywebview.api) decodes the clips, solves the 3D positions and talks to the Pixelblaze.
 
 import { type BuildResult, type ClipInfo, type WeakSpotInfo, api } from './bridge.ts'
 import { setupDevicePanel } from './devicePanel.ts'
+import { setupScanPreview, showBuiltMap, showCoverage } from './scanPreview.ts'
+import { COVERAGE, buildReport } from './scanReport.ts'
+
+const swatch = (c: readonly number[]) =>
+  `<span class="swatch" style="background: rgb(${c.map((v) => Math.round(v * 255)).join(', ')})"></span>`
 import { $, esc } from './dom.ts'
 
 export interface ScanHooks {
@@ -52,15 +57,16 @@ export function formatMap(points: number[][]): string {
 
 /** A Pixelblaze pattern that colors each LED by how it was placed. */
 export function coverageSource(status: number[], views: number[]): string {
-  // 0..4 views measured -> shades of green; 2 interpolated -> yellow; 3 guessed -> red.
-  const code = status.map((s, i) => (s === 1 ? Math.min(4, Math.max(1, views[i])) : s === 2 ? 5 : 6))
+  // The build report's colours (scanReport.ts): 0 found by 2+ clips green, 1 by one clip blue, 2 filled in yellow,
+  // 3 never seen red.
+  const code = status.map((s, i) => (s === 1 ? (views[i] >= 2 ? 0 : 1) : s === 2 ? 2 : 3))
   const rows: string[] = []
   for (let i = 0; i < code.length; i += 40) rows.push(code.slice(i, i + 40).join(', '))
   return `/*
   Map coverage, made by Pixelblaze Emulator Mapper.
-  Green: measured (brighter = seen by more clips). Yellow: filled in between
-  measured neighbors. Red: never seen, placed next to the nearest measured LED.
-  Film more clips from where the yellow and red LEDs face to improve them.
+  Green: found by two or more clips. Blue: found by one clip only. Yellow: filled
+  in between found neighbours. Red (pulsing): never seen. Film more clips from
+  where the blue, yellow and red LEDs face to improve them.
 */
 var t = 0
 var c = [
@@ -68,10 +74,11 @@ var c = [
 ]
 export function beforeRender(delta) { t = time(0.04) }
 export function render(index) {
-  k = index < ${code.length} ? c[index] : 6
-  if (k <= 4) hsv(0.33, 1, 0.25 + k * 0.1875)
-  else if (k == 5) hsv(0.15, 1, 1)
-  else hsv(0, 1, 0.5 + 0.5 * wave(t))
+  k = index < ${code.length} ? c[index] : 3
+  if (k == 0) rgb(0.1, 0.85, 0.2)
+  else if (k == 1) rgb(0.15, 0.45, 1)
+  else if (k == 2) rgb(1, 0.85, 0)
+  else hsv(0, 1, 0.55 + 0.45 * wave(t))
 }
 `
 }
@@ -191,8 +198,8 @@ export function setupScanPanel(hooks: ScanHooks): void {
       counts: { ...last.counts, beyond_last_seen: 0 },
     }
     hooks.setPixelCount(count)
-    hooks.setMap(formatMap(last.points))
     device.mapReady(last.points, formatMap(last.points))
+    showBuiltMap(last.points, last.status, last.views, hooks.mapMode())
     refresh()
     $('scanTrimNote')?.remove()
     const note = Object.assign(document.createElement('b'), {
@@ -223,20 +230,18 @@ export function setupScanPanel(hooks: ScanHooks): void {
       const spacing = Number($<HTMLInputElement>('scanSpacing').value) || 16.7
       const r = await api().build_map(ids, n(), spacing)
       last = r
-      hooks.setMap(formatMap(r.points))
-      device.mapReady(r.points, formatMap(r.points))
+      device.mapReady(r.points, formatMap(r.points)) // sent where the user chooses (buttons below)
+      showBuiltMap(r.points, r.status, r.views, hooks.mapMode()) // and shown on its own, on the right
       // LEDs after the last one any clip saw are most likely not there (pixel count set high on purpose).
       const real = r.last_seen + 1
-      const total = Math.max(1, real)
-      const pct = (k: number) => `${Math.round((100 * k) / total)}%`
-      const lines = [
-        `<b>${r.mode === '3d' ? '3D' : '2D'} map built</b> from ${r.clips_used.length} clip${r.clips_used.length === 1 ? '' : 's'} and saved.`,
-        `Measured ${r.counts.measured} LEDs (${pct(r.counts.measured)}` +
-          (r.counts.one_view ? `, ${r.counts.one_view} of them from one clip along the wire` : '') +
-          `), filled in ${r.counts.interpolated} between neighbors` +
-          (r.counts.guessed ? `, placed ${r.counts.guessed} that were never seen.` : '.') +
-          (r.mode === '3d' ? ` Fit error ${r.rms_px.toFixed(2)} px.` : ''),
-      ]
+      const lines = buildReport({
+        mode: r.mode,
+        clips: r.clips_used.length,
+        status: r.status,
+        views: r.views,
+        lastSeen: r.last_seen,
+        rmsPx: r.rms_px,
+      })
       if (r.counts.beyond_last_seen > 0)
         lines.push(
           `No LEDs after number ${r.last_seen} showed up in any clip, so your strip looks like it has <b>${real}</b> LEDs. ` +
@@ -250,10 +255,9 @@ export function setupScanPanel(hooks: ScanHooks): void {
       else if (r.mode === '2d') lines.push('One clip gives a flat map. Add clips from other spots for 3D.')
       for (const [name, why] of Object.entries(r.clips_rejected))
         lines.push(`<span class="warn">Not used: ${esc(name)}: ${esc(why)}.</span>`)
-      if (r.counts.guessed > total * 0.05)
-        lines.push(
-          '<span class="warn">Some LEDs were never seen. Show coverage to see where, then film from that side.</span>'
-        )
+      lines.push(
+        'Check it in the <b>Built map preview</b> (right; <i>Show coverage</i> colours it as above), then send it to the emulator, the Pixelblaze or both.'
+      )
       $('scanSummary').innerHTML = lines.join('<br>')
       showWeak(r.weak ?? [])
       $('scanTrim')?.addEventListener('click', () => trimTo(real))
@@ -276,13 +280,21 @@ export function setupScanPanel(hooks: ScanHooks): void {
     $('scanWeak').hidden = list.length === 0
     $('scanWeakSaved').textContent = ''
     $('scanWeakNote').textContent = list.length
-      ? `${list.length} place${list.length === 1 ? '' : 's'} where the map is least sure. Click one to see it; film those LEDs from another spot.`
+      ? `${list.length} place${list.length === 1 ? '' : 's'} where weak LEDs (blue, yellow, red in the report) are close together. ` +
+        'Each picture is from the clip that sees them best, with them circled in their colour. Film them from another spot.'
       : ''
     $('scanWeakList').innerHTML = list
       .map(
         (w, k) =>
           `<button class="weakcard" type="button" data-k="${k}" title="${esc(w.summary)}. Best seen in ${esc(w.clip)}.">${w.thumb ? `<img src="${w.thumb}" alt="" />` : ''}` +
-          `<span><b>LEDs ${w.first}–${w.last}</b>: ${w.count} weak</span>` +
+          `<span><b>Between LEDs ${w.first} and ${w.last}</b>: ${w.count} weak</span>` +
+          `<span>${[
+            w.one_view ? `${swatch(COVERAGE.oneClip)}${w.one_view} one clip` : '',
+            w.filled_in ? `${swatch(COVERAGE.filledIn)}${w.filled_in} filled in` : '',
+            w.guessed ? `${swatch(COVERAGE.neverSeen)}${w.guessed} never seen` : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')}</span>` +
           `<span class="muted">best seen in ${esc(w.clip)}</span></button>`
       )
       .join('')
@@ -342,10 +354,13 @@ export function setupScanPanel(hooks: ScanHooks): void {
   $('scanImport').addEventListener('click', () => void importVideos())
   $('scanBuild').addEventListener('click', () => void build())
   $('scanBuildNow').addEventListener('click', () => void build())
-  $('scanCoverage').addEventListener('click', () => {
+  $('scanSendEmu').addEventListener('click', () => {
     if (!last) return
-    hooks.playPattern('Map coverage', coverageSource(last.status, last.views))
-    hooks.showPatternInPreview()
+    hooks.setMap(formatMap(last.points))
+    flash('scanMapCopied', 'The emulator now has this map (Mapper tab).')
+  })
+  $('scanCoverage').addEventListener('click', () => {
+    if (last) showCoverage() // in the built map preview: nothing is sent anywhere
   })
   $('scanCopyMap').addEventListener('click', async () => {
     if (!last) return
@@ -357,7 +372,9 @@ export function setupScanPanel(hooks: ScanHooks): void {
     )
   })
 
+  setupScanPreview()
   card.hidden = false
+  $('videosTabBtn').hidden = false
   refresh()
   // Pixel count can change in Settings; keep the label current.
 }

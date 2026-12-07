@@ -60,9 +60,6 @@
         font-weight: normal;
         vertical-align: middle;
       }
-      body.live-preview .audiobar {
-        display: none; /* the device has its own sound input */
-      }
       .audiocanvas {
         display: block;
         width: 100%;
@@ -140,19 +137,20 @@
         font-size: 13px;
         border-bottom: 1px solid #222;
       }
-      .badge1d {
+      /* The left end of each top-bar row: the 1D / 2D / 3D / Sound tags of what plays. The same width on both rows, so
+         the two strips line up. */
+      .nowtags {
         flex: none;
-        border: 1px solid #888;
-        background: #000;
-        color: #ddd;
-        font: 10px/1 inherit;
-        padding: 3px 3px;
-        border-radius: 2px;
-        cursor: pointer;
+        width: 96px;
+        display: flex;
+        gap: 3px;
+        align-items: center;
       }
-      .badge1d.off {
-        color: #666;
-        border-color: #444;
+      .nowtags .tag {
+        margin-left: 0;
+      }
+      #pbNowBar {
+        border-bottom-color: #111;
       }
       /* live 1D preview: a pixelCount x 1 canvas stretched across the bar, like the device UI */
       .strip {
@@ -168,9 +166,6 @@
         height: 100%;
         display: block;
         background: #000;
-      }
-      .strip.off canvas {
-        visibility: hidden;
       }
       .nowbar .name {
         position: absolute;
@@ -222,6 +217,7 @@
         color: #eee;
       }
       .cols {
+        --split-cols: initial; /* not the outer grid's divider: each .cols has its own */
         display: grid;
         grid-template-columns: var(--split-cols, minmax(0, 1fr) minmax(0, 1fr));
         gap: 24px;
@@ -462,6 +458,8 @@
       .patside {
         position: sticky;
         top: calc(var(--pin-h, 0px) + 8px); /* below the pinned tabs and strip */
+        max-height: calc(100vh - var(--pin-h, 0px) - 16px);
+        overflow-y: auto;
       }
       .patside .toolbar {
         margin-top: 8px;
@@ -471,7 +469,7 @@
       }
       .editgrid {
         display: grid;
-        grid-template-columns: var(--split-cols, minmax(0, 1fr) clamp(360px, 40vw, 760px));
+        grid-template-columns: var(--split-cols, minmax(0, 1fr) clamp(320px, 30vw, 560px));
         gap: 18px;
       }
       .editor-wrap {
@@ -495,7 +493,8 @@
       .ace-host {
         width: 100%;
       }
-      #code {
+      #code,
+      #pbCode {
         height: 62vh;
         min-height: 480px;
       }
@@ -592,12 +591,59 @@
       /* Fills the window like the Edit tab: map editor takes the rest, preview grows with the window. */
       .mapgrid {
         display: grid;
-        grid-template-columns: var(--split-cols, minmax(0, 1fr) clamp(374px, 40vw, 760px));
+        grid-template-columns: var(--split-cols, minmax(0, 1fr) clamp(320px, 30vw, 560px));
         gap: 26px;
         align-items: start;
       }
-      #mapText {
+      #mapText,
+      #pbMapText {
         height: clamp(488px, 40vw, 760px);
+      }
+      /* Two previews stacked (Pixelblaze above, emulator below): keep both in view. */
+      .pbpane {
+        margin-bottom: 16px;
+      }
+      .videogrid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) clamp(320px, 30vw, 560px);
+        gap: 26px;
+        align-items: start;
+      }
+      .swatch {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 2px;
+        vertical-align: middle;
+        margin-right: 2px;
+      }
+      .videoside {
+        position: sticky;
+        top: calc(var(--pin-h, 0px) + 8px);
+      }
+      .mapfitnotes {
+        grid-column: 1 / -1; /* under both mappers */
+      }
+      .mapfit {
+        margin-top: 6px;
+      }
+      .pbnotice {
+        margin: 6px 0;
+        padding: 6px 8px;
+        border: 1px solid #a68a00;
+        border-radius: 3px;
+        background: rgba(166, 138, 0, 0.12);
+      }
+      .pbcontrols h3,
+      .pbvars h3 {
+        margin: 12px 0 6px;
+      }
+      .pbpane .preview-box.square,
+      #patMapBox,
+      #editMapBox,
+      #tab-mapper .mapgrid > div:last-child > .preview-box.square {
+        aspect-ratio: auto;
+        height: min(40vh, 30vw, 560px);
       }
       .preview-box.square {
         aspect-ratio: 1 / 1;
@@ -1186,6 +1232,7 @@
           <button data-tab="edit" role="tab">Edit</button>
           <button data-tab="mapper" role="tab">Mapper</button>
           <button data-tab="settings" role="tab">Settings</button>
+          <button data-tab="videos" role="tab" id="videosTabBtn" hidden>Map from videos</button>
         </div>
         <div class="navright"><span id="navStats">⏱ –</span></div>
         <div class="devchip" id="devChip" hidden>
@@ -1220,8 +1267,29 @@
         </div>
       </nav>
       <div id="devStatusLine" class="devstatusline small muted" role="status" aria-live="polite" hidden></div>
+      <!-- The Pixelblaze's LEDs above the emulator's, each with its own brightness (desktop app, when connected). -->
+      <div class="nowbar" id="pbNowBar" hidden>
+        <span class="nowtags" id="pbNowTags"></span>
+        <div class="strip">
+          <canvas id="pbStrip1d" width="100" height="1" aria-hidden="true"></canvas>
+          <span class="name"
+            ><span class="where" title="What the connected Pixelblaze is playing">Pixelblaze</span
+            ><span id="pbNowName">–</span></span
+          >
+        </div>
+        <span class="bulb" aria-hidden="true">💡</span>
+        <input
+          id="pbBrightness"
+          type="range"
+          min="0"
+          max="1"
+          step="0.01"
+          value="1"
+          aria-label="Pixelblaze brightness"
+        />
+      </div>
       <div class="nowbar">
-        <button id="stripToggle" class="badge1d" type="button" title="Show or hide the live 1D preview">1D</button>
+        <span class="nowtags" id="emuNowTags"></span>
         <div class="strip">
           <canvas id="strip1d" width="100" height="1" aria-hidden="true"></canvas>
           <span class="name"
@@ -1242,7 +1310,7 @@
             <div>
               <!-- Frozen while the lists scroll: each column's sequencer and playlist heading, then the next heading. -->
               <div class="colhead">
-                <h2>Sequencer <span class="muted small">on the emulator</span></h2>
+                <h2>Emulator sequencer</h2>
                 <div class="toolbar">
                   <div class="btn-group" id="seqMode">
                     <button class="btn primary" data-mode="off" type="button">Off</button>
@@ -1263,7 +1331,7 @@
                   >
                 </div>
                 <div id="seqInfo" class="muted small"></div>
-                <h2>Playlist on the emulator</h2>
+                <h2>Emulator playlist</h2>
                 <div class="toolbar">
                   <button class="btn xs" id="plSend" type="button" hidden>Send to Pixelblaze</button>
                   <button class="btn xs danger" id="plClear" type="button" hidden>Clear</button>
@@ -1274,7 +1342,7 @@
               <div class="list playlist" id="playlist"></div>
               <div class="colhead">
                 <h2>
-                  Library <span class="muted small">on this computer</span>
+                  Emulator patterns <span class="muted small">your library on this computer</span>
                   <button class="btn xs primary" id="newPattern" type="button">New pattern</button>
                   <button
                     class="btn xs"
@@ -1304,9 +1372,7 @@
             <div>
               <div id="devPatternsBox" hidden>
                 <div class="colhead">
-                  <h2>
-                    Sequencer <span class="muted small">on <span id="devSeqName">the Pixelblaze</span></span>
-                  </h2>
+                  <h2>Pixelblaze sequencer <span class="muted small" id="devSeqName"></span></h2>
                   <div class="toolbar">
                     <div class="btn-group" id="devSeqMode">
                       <button class="btn primary" data-mode="0" type="button">Off</button>
@@ -1328,7 +1394,7 @@
                     >
                   </div>
                   <div id="devSeqInfo" class="muted small"></div>
-                  <h2>Playlist on <span id="devPlName">the Pixelblaze</span></h2>
+                  <h2>Pixelblaze playlist <span class="muted small" id="devPlName"></span></h2>
                   <div class="toolbar">
                     <button class="btn xs" id="devPlCopy" type="button">Send to emulator</button>
                     <button class="btn xs danger" id="devPlClear" type="button">Clear</button>
@@ -1340,7 +1406,7 @@
                 <div class="list playlist" id="devPlaylist"></div>
                 <div class="colhead">
                   <h2>
-                    On <span id="devPatternsName">the Pixelblaze</span>
+                    Pixelblaze patterns <span class="muted small" id="devPatternsName"></span>
                     <button class="btn xs" id="devPatternsRefresh" type="button">Refresh</button>
                     <button
                       class="btn xs"
@@ -1363,10 +1429,8 @@
           </div>
         </div>
         <aside class="patside">
-          <h2>
-            Preview <span class="muted small" id="patPrevName"></span>
-            <span class="previewsrc" data-preview-src hidden></span>
-          </h2>
+          <div class="pbpane" id="pbPane-patterns"></div>
+          <h2>Emulator preview <span class="muted small" id="patPrevName"></span></h2>
           <div class="preview-box" id="patStripBox">
             <canvas id="patView" class="view" aria-label="Pattern preview"></canvas>
           </div>
@@ -1385,8 +1449,6 @@
             </div>
           </div>
           <div class="audiobar" data-audio-bar hidden></div>
-          <div class="toolbar" id="patPrevActs"></div>
-          <div class="small" id="patPrevMsg"></div>
           <div id="patternControlsCard" class="card" hidden>
             <h3 style="margin-top: 0">Controls</h3>
             <div class="controls" id="patternControls"></div>
@@ -1398,25 +1460,56 @@
     <!-- ───────────── Edit ───────────── -->
     <section id="tab-edit" class="page wide" hidden>
       <div class="editgrid">
-        <div>
-          <h2 id="editTitle">New Pattern</h2>
-          <div class="editor-wrap">
-            <div class="editor-head">
-              <button class="btn" id="openFile" type="button">Open file</button>
-              <input id="fileInput" type="file" accept=".js,.txt,.epe" hidden />
-              <button class="btn" id="editNew" type="button">New Pattern</button>
-              <label class="muted small" for="patternName">Name</label>
-              <input id="patternName" type="text" placeholder="Pattern name" />
-              <button class="btn primary" id="saveBtn" type="button">Save</button>
-              <button class="btn" id="saveNewBtn" type="button">Save as new</button>
-              <button class="btn" id="exportBtn" type="button">Export</button>
+        <div class="cols">
+          <div>
+            <h2>Emulator editor <span class="muted small" id="editTitle">New Pattern</span></h2>
+            <div class="editor-wrap">
+              <div class="editor-head">
+                <button class="btn" id="openFile" type="button">Open file</button>
+                <input id="fileInput" type="file" accept=".js,.txt,.epe" hidden />
+                <button class="btn" id="editNew" type="button">New Pattern</button>
+                <label class="muted small" for="patternName">Name</label>
+                <input id="patternName" type="text" placeholder="Pattern name" />
+                <button class="btn primary" id="saveBtn" type="button">Save</button>
+                <button class="btn" id="saveNewBtn" type="button">Save as new</button>
+                <button class="btn" id="exportBtn" type="button">Export</button>
+              </div>
+              <div id="code" class="ace-host" aria-label="Pattern code"></div>
+              <div id="status" class="status">Enter code above. Everything you type is compiled on the fly.</div>
             </div>
-            <div id="code" class="ace-host" aria-label="Pattern code"></div>
-            <div id="status" class="status">Enter code above. Everything you type is compiled on the fly.</div>
+            <div class="toolbar">
+              <button class="btn" id="editSendPb" type="button" hidden>Send to Pixelblaze</button>
+              <span class="small muted" id="editSendMsg"></span>
+            </div>
+          </div>
+          <div>
+            <h2>Pixelblaze editor <span class="muted small" id="pbEditTitle"></span></h2>
+            <div id="pbEditOff" class="card small muted" hidden>
+              Connect a Pixelblaze (top right) to edit the pattern it plays here, next to the emulator.
+            </div>
+            <div id="pbEditBox" hidden>
+              <div class="editor-wrap">
+                <div class="editor-head">
+                  <label class="muted small" for="pbEditName">Name</label>
+                  <input id="pbEditName" type="text" placeholder="Pattern name" />
+                  <button class="btn primary" id="pbEditSave" type="button">Save</button>
+                  <button class="btn" id="pbEditReload" type="button" title="Open the pattern the Pixelblaze plays now">
+                    Open what it plays
+                  </button>
+                </div>
+                <div id="pbCode" class="ace-host" aria-label="Pixelblaze pattern code"></div>
+                <div id="pbStatus" class="status">Opens the pattern the Pixelblaze plays.</div>
+              </div>
+              <div class="toolbar">
+                <button class="btn" id="pbEditSendEmu" type="button">Send to emulator</button>
+                <span class="small muted" id="pbEditMsg"></span>
+              </div>
+            </div>
           </div>
         </div>
         <div>
-          <h3>Preview <span class="previewsrc" data-preview-src hidden></span></h3>
+          <div class="pbpane" id="pbPane-edit"></div>
+          <h3>Emulator preview</h3>
           <div class="preview-box" id="editStripBox">
             <canvas id="editView" class="view" aria-label="Pattern preview"></canvas>
           </div>
@@ -1454,156 +1547,92 @@
 
     <!-- ───────────── Mapper ───────────── -->
     <section id="tab-mapper" class="page wide" hidden>
-      <!-- Desktop app only: build the map from phone videos of the scan pattern. -->
-      <div class="card scan" id="scanCard" hidden>
-        <h3 style="margin-top: 0">Map from videos</h3>
-        <ol class="scansteps">
-          <li>
-            <b>Connect to your Pixelblaze</b> (firmware 3.5 or later), so the app can play the scan pattern and send the
-            map for you.
-            <div class="toolbar">
-              <button class="btn" id="scanConnect" type="button">Connect…</button>
-              <span id="devStatus" class="devstatus muted small"
-                >Not connected. You can also do these steps by hand.</span
-              >
-            </div>
-          </li>
-          <li>
-            <b>Set the pixel count.</b> If you know exactly how many LEDs you have, use that number here (Settings) and
-            on the Pixelblaze. If you don't, use a number you're sure is more than you have: the scan finds how many
-            there really are, as long as you have no more than that number. Don't go under; any LEDs past the count
-            won't be scanned.
-            <div id="scanCountNote" class="countnote"></div>
-            <div class="toolbar" id="devCountRow" hidden>
-              <span class="muted small" id="devCountMsg"></span>
-              <button class="btn xs" id="devUseTheirs" type="button"></button>
-              <button class="btn xs" id="devSetTheirs" type="button"></button>
-            </div>
-          </li>
-          <li>
-            <b>Play the scan pattern on your Pixelblaze.</b>
-            <div class="toolbar" id="devScanRow" hidden>
-              <button class="btn primary" id="devScanStart" type="button">Play scan pattern on the Pixelblaze</button>
-              <button class="btn" id="devScanStop" type="button" hidden></button>
-              <span class="muted small" id="devScanMsg"></span>
-            </div>
-            <details id="scanByHand" class="byhand">
-              <summary>Or copy it in by hand</summary>
-              Copy it into a new pattern in the Pixelblaze editor and save it.
-              <div class="toolbar">
-                <button class="btn" id="scanCopy" type="button">Copy scan pattern</button>
-                <button class="btn" id="scanSaveJs" type="button">Save as .js</button>
-                <button class="btn" id="scanTry" type="button">Play it here</button>
-                <span class="muted small" id="scanCopied"></span>
-              </div>
-            </details>
-          </li>
-          <li>
-            <b>Film it.</b> Record about 10 seconds from each of 5 to 10 spots around the lights, holding the phone
-            still and upright, with every LED in the frame if you can. Space the spots about 45 to 60 degrees apart, so
-            every LED is seen from at least three of them; one clip on its own gives a flat 2D map. On iPhone, set
-            Camera &gt; Formats to <i>Most Compatible</i>.
-          </li>
-          <li>
-            <b>Import the clips</b> and build the map.
-            <div class="toolbar">
-              <button class="btn primary" id="scanImport" type="button">Import videos…</button>
-              <button class="btn success" id="scanBuild" type="button" disabled>Build map</button>
-              <label class="muted small"
-                >LED spacing
-                <input id="scanSpacing" type="number" min="1" step="0.1" value="16.7" style="width: 64px" /> mm</label
-              >
-            </div>
-          </li>
-        </ol>
-        <div id="scanClips" class="scanclips"></div>
-        <div id="scanBuildPrompt" class="toolbar buildprompt" hidden>
-          <span id="scanBuildPromptMsg"></span>
-          <button
-            class="btn primary"
-            id="scanBuildNow"
-            type="button"
-            title="Work out every LED's position from the clips"
-          >
-            Build map
-          </button>
-        </div>
-        <div id="scanResult" class="scanresult" hidden>
-          <div id="scanSummary"></div>
-          <div id="scanBuildBar" class="buildbar" hidden><div></div></div>
-          <div class="toolbar">
-            <button class="btn" id="scanCoverage" type="button">Show coverage</button>
-            <button class="btn primary" id="devSendMap" type="button" hidden>Send map to the Pixelblaze</button>
-            <button class="btn" id="scanCopyMap" type="button">Copy map for Pixelblaze</button>
-            <span class="muted small" id="scanMapCopied"></span>
-          </div>
-          <div id="scanWeak" class="scanweak" hidden>
-            <div class="toolbar">
-              <b>Weak spots</b>
-              <span class="muted small" id="scanWeakNote"></span>
-              <span style="flex: 1"></span>
-              <button
-                class="btn xs"
-                id="scanWeakSave"
-                type="button"
-                title="Save every weak-spot picture as a JPEG into a folder you pick"
-              >
-                Save pictures
-              </button>
-              <span class="muted small" id="scanWeakSaved"></span>
-            </div>
-            <div id="scanWeakList" class="weaklist"></div>
-          </div>
-        </div>
-        <dialog id="weakView" class="weakview">
-          <div class="toolbar">
-            <span id="weakViewTitle"></span>
-            <span style="flex: 1"></span>
-            <button class="btn xs" id="weakPrev" type="button" title="Previous weak spot">&larr;</button>
-            <button class="btn xs" id="weakNext" type="button" title="Next weak spot">&rarr;</button>
-            <button class="btn xs" id="weakClose" type="button" title="Close (Esc)">Close</button>
-          </div>
-          <img id="weakViewImg" alt="Weak spot picture" />
-        </dialog>
-      </div>
-      <!-- Same layout as the device's Mapper tab: example picker, editor + Save, square preview, Fill / Contain. -->
-      <div class="toolbar" style="margin-top: 4px">
-        <select id="mapExample" aria-label="Map example">
-          <optgroup label="Pixelblaze examples">
-            <option value="ring">Ring</option>
-            <option value="matrix">Matrix</option>
-            <option value="panels">Multiple Panel Matrix</option>
-            <option value="cube">Volumetric Cube</option>
-            <option value="walled">Walled Cube</option>
-          </optgroup>
-        </select>
-        <button class="btn success" id="loadMapExample" type="button">Load Example</button>
-        <span style="width: 12px"></span>
-        <button class="btn" id="mapOpen" type="button" title="A map file: a JSON array of points, or a map function">
-          Open map file…
-        </button>
-        <input id="mapFile" type="file" accept=".json,.txt,.js" hidden />
-        <button class="btn" id="mapSaveFile" type="button">Save map file…</button>
-        <span id="mapDevBox" hidden>
-          <span style="width: 12px; display: inline-block"></span>
-          <button class="btn" id="mapFromDev" type="button">Get map from Pixelblaze</button>
-          <button class="btn primary" id="mapToDev" type="button">Send map to Pixelblaze</button>
-        </span>
-      </div>
-      <div class="toolbar" style="margin-top: 0">
-        <span id="mapXferMsg" class="small muted"></span>
-        <span id="mapDevState" class="small muted"></span>
-      </div>
-      <h2>Pixel Mapper <span class="muted small">(this app's map)</span></h2>
       <div class="mapgrid">
-        <div>
-          <div class="editor-wrap">
-            <div id="mapText" class="ace-host" aria-label="Pixel map"></div>
+        <div class="cols">
+          <div>
+            <h2>Emulator pixel mapper</h2>
+            <!-- Same layout as the device's Mapper tab: example picker, editor + Save, Fill / Contain. -->
+            <div class="toolbar">
+              <select id="mapExample" aria-label="Map example">
+                <optgroup label="Pixelblaze examples">
+                  <option value="ring">Ring</option>
+                  <option value="matrix">Matrix</option>
+                  <option value="panels">Multiple Panel Matrix</option>
+                  <option value="cube">Volumetric Cube</option>
+                  <option value="walled">Walled Cube</option>
+                </optgroup>
+              </select>
+              <button class="btn success" id="loadMapExample" type="button">Load Example</button>
+              <button
+                class="btn"
+                id="mapOpen"
+                type="button"
+                title="A map file: a JSON array of points, or a map function"
+              >
+                Open map file…
+              </button>
+              <input id="mapFile" type="file" accept=".json,.txt,.js" hidden />
+              <button class="btn" id="mapSaveFile" type="button">Save map file…</button>
+              <span id="mapDevBox" hidden>
+                <button class="btn" id="mapToDev" type="button">Send to Pixelblaze</button>
+              </span>
+            </div>
+            <div class="small muted" id="mapXferMsg"></div>
+            <div class="editor-wrap">
+              <div id="mapText" class="ace-host" aria-label="Pixel map"></div>
+            </div>
+            <div id="mapStatus" class="mapstatus"></div>
+            <div class="toolbar mapfit">
+              <button class="btn" id="saveMap" type="button">Save</button>
+              <label class="small muted"
+                >Scaling
+                <select id="mapMode" aria-label="The emulator's map scaling">
+                  <option value="fill">Fill</option>
+                  <option value="contain">Contain</option>
+                </select></label
+              >
+            </div>
           </div>
-          <div id="mapStatus" class="mapstatus"></div>
-          <button class="btn" id="saveMap" type="button" style="margin-top: 6px">Save</button>
+          <div>
+            <h2>Pixelblaze pixel mapper <span class="muted small" id="pbMapName"></span></h2>
+            <div id="pbMapOff" class="card small muted" hidden>
+              Connect a Pixelblaze (top right) to see and change its map here, next to the emulator's.
+            </div>
+            <div id="pbMapBox" hidden>
+              <div class="toolbar">
+                <button class="btn" id="mapFromDev" type="button">Send to emulator</button>
+                <button class="btn" id="pbMapRefresh" type="button">Refresh</button>
+              </div>
+              <div class="small muted" id="mapDevState"></div>
+              <div class="editor-wrap">
+                <div id="pbMapText" class="ace-host" aria-label="The Pixelblaze's pixel map"></div>
+              </div>
+              <div id="pbMapStatus" class="mapstatus"></div>
+              <div class="toolbar mapfit">
+                <button class="btn" id="pbMapSave" type="button">Save to Pixelblaze</button>
+                <label class="small muted"
+                  >Scaling
+                  <select id="pbMapMode" aria-label="The Pixelblaze's map scaling">
+                    <option value="fill">Fill</option>
+                    <option value="contain">Contain</option>
+                  </select></label
+                >
+              </div>
+            </div>
+          </div>
+          <div class="mapfitnotes">
+            <p class="mapnote">Map coordinates are scaled into world units: a 1×1 world for 2D maps, 1×1×1 for 3D.</p>
+            <ul class="mapnote">
+              <li>Fill: each axis is stretched or squeezed to fill the whole world.</li>
+              <li>
+                Contain: the aspect ratio is kept, and the map is scaled so its largest dimension fills the world.
+              </li>
+            </ul>
+          </div>
         </div>
         <div>
+          <div class="pbpane" id="pbPane-mapper"></div>
+          <h3>Emulator preview</h3>
           <div class="preview-box square">
             <canvas id="mapView" class="view" aria-label="Map preview (drag to rotate)"></canvas>
             <div class="viewbtns" id="viewBtns" role="group" aria-label="View">
@@ -1635,15 +1664,6 @@
           <div id="mapControlsBox" hidden>
             <div class="controls" id="mapControls"></div>
           </div>
-          <select id="mapMode" class="fullwidth" aria-label="Map scaling">
-            <option value="fill">Fill</option>
-            <option value="contain">Contain</option>
-          </select>
-          <p class="mapnote">Map coordinates are scaled into world units: a 1×1 world for 2D maps, 1×1×1 for 3D.</p>
-          <ul class="mapnote">
-            <li>Fill: each axis is stretched or squeezed to fill the whole world.</li>
-            <li>Contain: the aspect ratio is kept, and the map is scaled so its largest dimension fills the world.</li>
-          </ul>
         </div>
       </div>
 
@@ -1698,7 +1718,7 @@ export function render2D(index, x, y) {
       <h2>Settings</h2>
       <div id="settingsCols">
         <div id="appSettingsCol">
-          <h3 id="appSettingsTitle" hidden>This app (emulator)</h3>
+          <h3 id="appSettingsTitle" hidden>Emulator settings</h3>
           <div class="card">
             <div class="form">
               <label for="setName">Name</label><input id="setName" type="text" /> <label for="setPixels">Pixels</label
@@ -1831,7 +1851,7 @@ export function render2D(index, x, y) {
           </div>
         </div>
         <div id="devSettingsCol" hidden>
-          <h3>Pixelblaze <span class="muted" id="devSetWho"></span></h3>
+          <h3>Pixelblaze settings <span class="muted" id="devSetWho"></span></h3>
           <div class="card muted" id="devSettingsOff">
             Connect to a Pixelblaze (the chip in the top bar) to see and change its settings, WiFi and backups.
           </div>
@@ -1841,6 +1861,138 @@ export function render2D(index, x, y) {
             <div class="card" id="devBackupCard"></div>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- ───────────── Map from videos (desktop app only) ───────────── -->
+    <section id="tab-videos" class="page wide" hidden>
+      <div class="videogrid">
+        <div>
+          <!-- Desktop app only: build the map from phone videos of the scan pattern. -->
+          <div class="card scan" id="scanCard">
+            <h2 style="margin-top: 0">Map from videos</h2>
+            <ol class="scansteps">
+              <li>
+                <b>Connect to your Pixelblaze</b> (firmware 3.5 or later), so the app can play the scan pattern and send
+                the map for you.
+                <div class="toolbar">
+                  <button class="btn" id="scanConnect" type="button">Connect…</button>
+                  <span id="devStatus" class="devstatus muted small"
+                    >Not connected. You can also do these steps by hand.</span
+                  >
+                </div>
+              </li>
+              <li>
+                <b>Set the pixel count.</b> If you know exactly how many LEDs you have, use that number here (Settings)
+                and on the Pixelblaze. If you don't, use a number you're sure is more than you have: the scan finds how
+                many there really are, as long as you have no more than that number. Don't go under; any LEDs past the
+                count won't be scanned.
+                <div id="scanCountNote" class="countnote"></div>
+                <div class="toolbar" id="devCountRow" hidden>
+                  <span class="muted small" id="devCountMsg"></span>
+                  <button class="btn xs" id="devUseTheirs" type="button"></button>
+                  <button class="btn xs" id="devSetTheirs" type="button"></button>
+                </div>
+              </li>
+              <li>
+                <b>Play the scan pattern on your Pixelblaze.</b>
+                <div class="toolbar" id="devScanRow" hidden>
+                  <button class="btn primary" id="devScanStart" type="button">
+                    Play scan pattern on the Pixelblaze
+                  </button>
+                  <button class="btn" id="devScanStop" type="button" hidden></button>
+                  <span class="muted small" id="devScanMsg"></span>
+                </div>
+                <details id="scanByHand" class="byhand">
+                  <summary>Or copy it in by hand</summary>
+                  Copy it into a new pattern in the Pixelblaze editor and save it.
+                  <div class="toolbar">
+                    <button class="btn" id="scanCopy" type="button">Copy scan pattern</button>
+                    <button class="btn" id="scanSaveJs" type="button">Save as .js</button>
+                    <button class="btn" id="scanTry" type="button">Play it here</button>
+                    <span class="muted small" id="scanCopied"></span>
+                  </div>
+                </details>
+              </li>
+              <li>
+                <b>Film it.</b> Record about 10 seconds from each of 5 to 10 spots around the lights, holding the phone
+                still and upright, with every LED in the frame if you can. Space the spots about 45 to 60 degrees apart,
+                so every LED is seen from at least three of them; one clip on its own gives a flat 2D map. On iPhone,
+                set Camera &gt; Formats to <i>Most Compatible</i>.
+              </li>
+              <li>
+                <b>Import the clips</b> and build the map.
+                <div class="toolbar">
+                  <button class="btn primary" id="scanImport" type="button">Import videos…</button>
+                  <button class="btn success" id="scanBuild" type="button" disabled>Build map</button>
+                  <label class="muted small"
+                    >LED spacing
+                    <input id="scanSpacing" type="number" min="1" step="0.1" value="16.7" style="width: 64px" />
+                    mm</label
+                  >
+                </div>
+              </li>
+            </ol>
+            <div id="scanClips" class="scanclips"></div>
+            <div id="scanBuildPrompt" class="toolbar buildprompt" hidden>
+              <span id="scanBuildPromptMsg"></span>
+              <button
+                class="btn primary"
+                id="scanBuildNow"
+                type="button"
+                title="Work out every LED's position from the clips"
+              >
+                Build map
+              </button>
+            </div>
+            <div id="scanResult" class="scanresult" hidden>
+              <div id="scanSummary"></div>
+              <div id="scanBuildBar" class="buildbar" hidden><div></div></div>
+              <div class="toolbar">
+                <button class="btn primary" id="scanSendEmu" type="button">Send map to the emulator</button>
+                <button class="btn primary" id="devSendMap" type="button" hidden>Send map to the Pixelblaze</button>
+                <button
+                  class="btn"
+                  id="scanCoverage"
+                  type="button"
+                  title="Colour the built map preview (right) by how well each LED was seen"
+                >
+                  Show coverage
+                </button>
+                <button class="btn" id="scanCopyMap" type="button">Copy map for Pixelblaze</button>
+                <span class="muted small" id="scanMapCopied"></span>
+              </div>
+              <div id="scanWeak" class="scanweak" hidden>
+                <div class="toolbar">
+                  <b>Weak spots</b>
+                  <span class="muted small" id="scanWeakNote"></span>
+                  <span style="flex: 1"></span>
+                  <button
+                    class="btn xs"
+                    id="scanWeakSave"
+                    type="button"
+                    title="Save every weak-spot picture as a JPEG into a folder you pick"
+                  >
+                    Save pictures
+                  </button>
+                  <span class="muted small" id="scanWeakSaved"></span>
+                </div>
+                <div id="scanWeakList" class="weaklist"></div>
+              </div>
+            </div>
+            <dialog id="weakView" class="weakview">
+              <div class="toolbar">
+                <span id="weakViewTitle"></span>
+                <span style="flex: 1"></span>
+                <button class="btn xs" id="weakPrev" type="button" title="Previous weak spot">&larr;</button>
+                <button class="btn xs" id="weakNext" type="button" title="Next weak spot">&rarr;</button>
+                <button class="btn xs" id="weakClose" type="button" title="Close (Esc)">Close</button>
+              </div>
+              <img id="weakViewImg" alt="Weak spot picture" />
+            </dialog>
+          </div>
+        </div>
+        <aside class="videoside" id="scanPreviewPane"></aside>
       </div>
     </section>
 

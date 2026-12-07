@@ -30,7 +30,7 @@ didn't try to copy it; this app's library borrows some of its stock patterns and
 1. **Install:** download `PixelblazeEmulatorMapper-windows.zip` from [Releases](../../releases), unzip, run
    `PixelblazeEmulatorMapper.exe`.
 2. **Connect:** click *No Pixelblaze* in the top bar and pick your Pixelblaze, or type its address (firmware 3.5+).
-3. **Scan:** in the *Mapper* tab, under *Map from videos*, set the pixel count and click *Play scan pattern on the
+3. **Scan:** in the *Map from videos* tab, set the pixel count and click *Play scan pattern on the
    Pixelblaze*.
 4. **Film:** about 10 seconds from each of 5 to 10 spots around the lights, 45 to 60 degrees apart. Hand-held is fine.
 5. **Build:** *Import videos…*, then *Build map*. Check *Weak spots* for places to film again, then *Send map to the
@@ -56,11 +56,12 @@ hardware, to try a pattern on your map before it goes to the device, or to brows
 
 - **Where it shows:** the strip under the top bar, and the previews on the Patterns, Edit and Mapper tabs (1D, 2D or
   3D, following the map). Sound-reactive patterns hear what the PC is playing.
-- **Emulator or Pixelblaze?** The Patterns and Edit previews have an **Emulator | Pixelblaze** switch; the
-  highlighted button is what you're seeing. On *Pixelblaze*, the preview shows the connected device's own LEDs live,
-  on the device's map and pixel count, and a line under it names the device and the pattern it's playing; the
-  audio bar hides, since the device has its own sound input. On *Emulator*, the preview runs the pattern here, on
-  this app's map. The top-bar chip always shows which Pixelblaze is connected and what it's playing.
+- **Emulator and Pixelblaze side by side.** Patterns, Edit and Mapper each have an emulator column and a
+  Pixelblaze column (sequencer and playlist, editor, pixel mapper), labelled as such, and on the right a
+  **Pixelblaze preview** (the connected device's own LEDs live, on its map and pixel count, with a line naming the
+  pattern it plays) above an **Emulator preview** (the pattern running here, on this app's map). *Send to
+  Pixelblaze* and *Send to emulator* move playlists, code and maps between the two. The top-bar chip always shows
+  which Pixelblaze is connected and what it's playing.
 - **Moving patterns back and forth:** the Patterns tab shows your **Library** (on this computer) next to the
   patterns **On the Pixelblaze**. From the device: *Copy to library* (or *Update library copy* when they differ).
   From the library: *Play on Pixelblaze* tries a pattern there without saving it, and *Save to Pixelblaze* adds it
@@ -90,9 +91,12 @@ The Quick start covers the steps; the details:
   LED is seen from at least three of them, with as many LEDs in frame as you can. Hand-held is fine: the app steadies
   the clips. One clip on its own gives a flat 2D map. On iPhone, *Most Compatible* (Settings > Camera > Formats)
   avoids HEVC clips.
-- **After the build.** *Show coverage* colors each LED by how it was placed (green measured, yellow filled in, red
-  never seen). *Weak spots* shows a picture for each place the map is least sure of: the clip that sees it best,
-  with those LEDs circled and numbered, so you know where to film again. Maps use the Pixelblaze's 3D axes: x right,
+- **After the build.** The report says how many LEDs were found and how sure each is, in four colours that the
+  *Built map preview* (*Show coverage*) and the weak-spot pictures use too: **green** found by two or more clips
+  (solid), **blue** found by one clip only (placed on its sight line using the wire), **yellow** filled in between
+  found neighbours, **red** never seen (it says where: the start, the end or a long gap in the middle, and how it
+  was placed). Blue, yellow and red are "weak". *Weak spots* shows a picture for each place weak LEDs cluster: the
+  clip that sees them best, with them circled in their colour and numbered, so you know where to film again. Maps use the Pixelblaze's 3D axes: x right,
   y up, z toward the front.
 
 ![A 3D map in the Mapper, with the playing pattern drawn on it](docs/images/mapper.jpg)
@@ -127,9 +131,12 @@ you ask (plus a quick check of what's playing every 15 seconds), and reconnects 
   ([patterns.electromage.com](https://patterns.electromage.com/)), with the top 30 ticked, and copies the ones you pick into your library. The app ships
   none of them: their authors licensed them for use with Pixelblaze, so they are downloaded only when you ask.
 - **Files.** Import `.js` or `.epe` (Pixelblaze exports, from its web page or other tools); export either.
-- **Maps.** In the Mapper: open or save a map file, *Get map from Pixelblaze*, *Send map to Pixelblaze* (which also
-  sets the device's Fill / Contain to match, and offers to fix the pixel count if the two differ). A line shows what
-  map the device has.
+- **Maps.** In the Mapper, the *Emulator pixel mapper* (open or save a map file, examples, *Send to Pixelblaze*, which
+  also sets the device's Fill / Contain to match and offers to fix the pixel count if the two differ) sits next to the
+  *Pixelblaze pixel mapper*: the device's own map in its own editor, *Save to Pixelblaze*, *Send to emulator*.
+- **Editing on the Pixelblaze.** The Edit tab's *Pixelblaze editor* opens the pattern the Pixelblaze plays (or one
+  picked with *Edit* on the Patterns tab), plays your edits on it as you type, like its own web editor, and *Save*
+  keeps them there.
 - **What you're looking at.** The bar under the tabs is the emulator (labelled *Emulator*); the chip at the top right
   is the device. Settings > *Download backup* saves the whole library.
 - **Device settings.** The Settings tab shows this app's settings next to the connected Pixelblaze's own, each on

@@ -356,6 +356,17 @@ class Pixelblaze:
             clean[name] = v
         self._upload(f"/p/{program_id}.c", json.dumps(clean, separators=(",", ":")).encode())
 
+    def set_brightness_now(self, brightness: float) -> None:
+        """Change the brightness (0 to 1) without saving it: no flash write, so it's safe while the live view streams
+        (a saved change during the stream once left a Pixelblaze frozen); after a power cut the saved one returns."""
+        with self._ws("set_brightness_now") as ws:
+            ws.send(json.dumps({"brightness": max(0.0, min(1.0, float(brightness)))}))
+
+    def set_active_controls(self, values: dict[str, Any], save: bool = False) -> None:
+        """Set controls of the playing pattern (as the device's own sliders do); ``save`` keeps them."""
+        with self._ws("set_active_controls") as ws:
+            ws.send(json.dumps({"setControls": values, "save": save}))
+
     # -- the sequencer's playlist -------------------------------------------------------------
     # Each call is one connection: the device refuses connections opened in quick succession.
     def _playlist_state(self, ws: ClientConnection) -> dict[str, Any]:

@@ -2,6 +2,8 @@
 // by the device's own compiler) and later switch back, and send the finished map. Uses the
 // connection made in the top bar (deviceBar.ts).
 
+import { reloadLiveMap } from './liveView.ts'
+import { reloadDeviceMap } from './deviceMaps.ts'
 import { type DeviceInfo, api, message } from './bridge.ts'
 import { connection } from './connection.ts'
 import { openDeviceMenu } from './deviceBar.ts'
@@ -130,6 +132,8 @@ export function setupDevicePanel(hooks: DeviceHooks): DevicePanel {
     try {
       const n = await api().device_send_map(dev.address, map.points, hooks.mapMode(), map.text)
       out.textContent = `The Pixelblaze now has this ${n}-pixel map (${hooks.mapMode() === 'contain' ? 'Contain' : 'Fill'}).`
+      reloadLiveMap() // its preview and its mapper column use the new map
+      reloadDeviceMap()
     } catch (e) {
       out.textContent = message(e)
     }

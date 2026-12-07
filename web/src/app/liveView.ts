@@ -1,21 +1,18 @@
-// Desktop app: each preview pane can show the emulator or what the connected Pixelblaze's LEDs are
-// showing right now. In Pixelblaze mode, Python streams the device's live preview frames at full
-// speed and throttles when the WiFi link can't carry them (the line above the preview then turns
-// yellow and says how many frames a second get through; if even a few a second is too much it pauses,
-// and the Resume button next to the switch starts it again). The preview draws them as the device's
-// own page would: on the device's map with its pixel count and Fill / Contain, or as a strip when the
-// device has no map. Emulator mode keeps using this app's map.
+// Desktop app: what the connected Pixelblaze's LEDs are showing right now, for the "Pixelblaze preview" on the
+// Patterns, Edit and Mapper tabs (devicePreviews.ts; the "Emulator preview" below it shows the emulator). Python
+// streams the device's live preview frames, starting slowly and stepping down when the WiFi link can't carry them
+// (the line above the preview then turns yellow and says how many frames a second get through; if even one a second
+// is too much it pauses, tries again every few minutes, and Resume tries at once). The preview draws them as the
+// device's own page would: on the device's map with its pixel count and Fill / Contain, or as a strip when the
+// device has no map.
 
 import { api, message, type LiveStatus } from './bridge.ts'
 import { connection } from './connection.ts'
 import { decodeFrame, expandLive } from './liveColors.ts'
 import { el } from './dom.ts'
-import { rt } from './runtime.ts'
 import { parseMap } from './layouts.ts'
 import { PixelblazeEmulator } from '../engine/index.ts'
 import { startupNote, startupPhase, startupReached, startupUntil } from './deviceStartup.ts'
-import { renderPreviewPanel } from './patternsTab.ts'
-import { patternById, state } from './state.ts'
 
 /** The device's geometry, as its own page draws it. normMap is null for a strip (no map). */
 export interface LiveGeometry {
@@ -43,7 +40,7 @@ let liveMode: LiveStatus['mode'] = 'poll' // how frames are asked for
 let out = new Float32Array(0)
 let geom: LiveGeometry | null = null
 let geomFor = '' // "address|pixelCount" the geometry was read for
-const switches: { emu: HTMLButtonElement; dev: HTMLButtonElement; resume: HTMLButtonElement; note: HTMLElement }[] = []
+const switches: { resume: HTMLButtonElement; note: HTMLElement }[] = []
 
 try {
   if (localStorage.getItem(KEY) === 'pixelblaze') source = 'pixelblaze'
@@ -51,11 +48,11 @@ try {
   /* storage blocked */
 }
 
-/** Should the previews show the device right now? */
+/** Should the live view run right now? Always while a Pixelblaze is connected: the top bar's Pixelblaze strip shows
+ * on every tab. */
 function wanted(): string {
   const dev = connection.device()
-  if (source !== 'pixelblaze' || !dev || !connection.usable()) return ''
-  return rt.currentTab === 'patterns' || rt.currentTab === 'edit' ? dev.address : ''
+  return dev && connection.usable() ? dev.address : ''
 }
 
 /** Smallest over largest span of the map's axes (how the preview box is shaped). */
@@ -180,7 +177,10 @@ export function resumeLive(): void {
     .catch((e: unknown) => (problem = message(e)))
 }
 
-/** Which the previews show: the emulator or the connected Pixelblaze. */
+/** Who wants the playing pattern's variables when the Pixelblaze reports them (pbControls.ts). */
+export const varsListeners: ((values: Record<string, unknown>) => void)[] = []
+
+/** Which preview the AI connector looks at (capture_preview, get_pixel_colors): both always show. */
 export const previewSource = (): Source => source
 
 export function setSource(next: Source): void {
@@ -190,25 +190,11 @@ export function setSource(next: Source): void {
   } catch {
     /* storage blocked */
   }
-  refresh()
-  sync()
 }
 
-function refresh(): void {
-  const dev = connection.device()
-  const usable = connection.usable()
-  document.body.classList.toggle('live-preview', source === 'pixelblaze' && usable)
-  for (const s of switches) {
-    s.emu.classList.toggle('primary', source === 'emulator' || !usable)
-    s.dev.classList.toggle('primary', source === 'pixelblaze' && usable)
-    s.dev.disabled = !usable
-    s.dev.title = usable ? `Show what ${dev!.name}'s LEDs are showing` : 'Connect a Pixelblaze (top right) first'
-  }
-}
-
-/** The name line above a preview in Pixelblaze mode, or null in emulator mode. */
+/** The line above the Pixelblaze preview: what it plays, or why it isn't shown; null without a Pixelblaze. */
 export function liveCaption(): string | null {
-  if (!document.body.classList.contains('live-preview')) return null
+  if (!wanted()) return null
   const dev = connection.device()!
   if (paused) return pausedText()
   if (problem) return problem
@@ -256,37 +242,13 @@ export function updateLiveNotes(): void {
     s.note.textContent = text
     s.note.className = cls
   }
-  nameThePreview()
 }
 
-/**
- * The Patterns tab's preview heading: in Pixelblaze mode, what the Pixelblaze is playing (the buttons
- * under the preview still act on the library pattern, so that one is named too); back in emulator
- * mode, the library pattern as before.
- */
-function nameThePreview(): void {
-  const heading = document.getElementById('patPrevName')
-  if (!heading) return
-  const dev = connection.device()
-  if (document.body.classList.contains('live-preview') && dev) {
-    const lib = patternById(state.activeId)
-    const text =
-      `${dev.activeProgramName ?? 'its pattern'} on ${dev.name}` + (lib ? ` · buttons below: ${lib.name}` : '')
-    if (heading.textContent !== text) heading.textContent = text
-    heading.dataset.live = '1'
-  } else if (heading.dataset.live) {
-    delete heading.dataset.live
-    renderPreviewPanel() // the library pattern's name again
-  }
-}
-
-/**
- * In Pixelblaze mode: the device's LED colours this frame (one RGB triple per device pixel) and
- * its geometry. Null in emulator mode (draw the emulator on the app's map).
- */
+/** The Pixelblaze's LED colours this frame (one RGB triple per device pixel) and its geometry; null when there is
+ * no Pixelblaze preview on the open tab. */
 export function liveFrame(): { colors: Float32Array; geom: LiveGeometry } | null {
   sync()
-  if (!wanted()) return null // emulator mode (dark below while start-up comes first)
+  if (!wanted()) return null
   const pixels = connection.device()?.pixelCount ?? (frame ? frame.length / 3 : 0)
   const g = geom && geom.pixels === pixels ? geom : { pixels, normMap: null, dims: 1, ratio: 1 }
   if (out.length !== pixels * 3) out = new Float32Array(pixels * 3)
@@ -304,25 +266,18 @@ export function setupLiveView(): void {
     status(st: LiveStatus) {
       if (st.address === streaming) showStatus(st)
     },
+    vars(values: Record<string, unknown>) {
+      for (const fn of varsListeners) fn(values)
+    },
   }
   for (const host of document.querySelectorAll<HTMLElement>('[data-preview-src]')) {
-    const emuBtn = el('button', { cls: 'btn xs', type: 'button', textContent: 'Emulator' })
-    const devBtn = el('button', { cls: 'btn xs', type: 'button', textContent: 'Pixelblaze' })
-    emuBtn.title = 'Show this app’s emulator'
-    emuBtn.addEventListener('click', () => setSource('emulator'))
-    devBtn.addEventListener('click', () => setSource('pixelblaze'))
     const resume = el('button', { cls: 'btn xs', type: 'button', textContent: 'Resume' })
-    resume.title = 'Start the live view again (it starts slow and speeds up if the connection keeps up)'
+    resume.title = 'Try the live view again now (it starts slow and speeds up if the connection keeps up)'
     resume.hidden = true
     resume.addEventListener('click', resumeLive)
     const note = el('span', { cls: 'small muted' })
-    host.append(el('span', { cls: 'btn-group' }, emuBtn, devBtn), resume, note)
-    host.hidden = false
-    switches.push({ emu: emuBtn, dev: devBtn, resume, note })
+    host.append(resume, note)
+    switches.push({ resume, note })
   }
-  connection.onChange(() => {
-    refresh()
-    sync()
-  })
-  refresh()
+  connection.onChange(() => sync())
 }

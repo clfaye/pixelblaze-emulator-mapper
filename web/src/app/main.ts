@@ -12,6 +12,10 @@ import { setupDeviceStartup } from './deviceStartup.ts'
 import { setupDevicePatterns } from './devicePatterns.ts'
 import { setupDevicePlaylist } from './devicePlaylist.ts'
 import { setupPlaylistSync } from './playlistSync.ts'
+import { setupDevicePreviews } from './devicePreviews.ts'
+import { setupPbEditor } from './pbEditor.ts'
+import { setupPbControls } from './pbControls.ts'
+import { setupPbStrip } from './pbStrip.ts'
 import { setupDeviceSettings } from './deviceSettings.ts'
 import { setupOnlineLibrary } from './onlineLibrary.ts'
 import { seedStockPatterns } from './seedPatterns.ts'
@@ -64,12 +68,16 @@ requestAnimationFrame(frame)
 whenDesktop(setupLibraryFile) // first: the other parts work on the library it loads
 whenDesktop(setupDiagnostics)
 whenDesktop(setupPcAudio)
+whenDesktop(setupDevicePreviews) // before the live view: it fills in their status lines
 whenDesktop(setupLiveView)
 whenDesktop(() => {
   setupDeviceStartup() // before the device modules: start-up order (deviceStartup.ts)
   setupDevicePatterns()
   setupDevicePlaylist()
   setupPlaylistSync()
+  setupPbEditor()
+  setupPbControls()
+  setupPbStrip()
   setupDeviceMaps()
   setupDeviceSettings()
   setupOnlineLibrary()
@@ -96,6 +104,7 @@ whenDesktop(() =>
     showPatternInPreview() {
       rt.mapShow = 'pattern'
       renderMapShow()
+      showTab('mapper') // its emulator preview shows the pattern on the map
     },
     mapMode: () => state.mapMode,
     setPixelCount(n) {

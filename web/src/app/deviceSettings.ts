@@ -274,9 +274,9 @@ function buildAligned(): HTMLElement {
   )
 
   const box = el('div', { id: 'alignedSettings', cls: 'aligned' })
-  const devHead = el('div', { cls: 'acell' }, el('h3', {}, 'Pixelblaze ', $('devSetWho')))
+  const devHead = el('div', { cls: 'acell' }, el('h3', {}, 'Pixelblaze settings ', $('devSetWho')))
   devHead.append($('devSetStatus'), $('devSettingsOff'))
-  const appHead = el('div', { cls: 'acell' }, el('h3', { textContent: 'This app (emulator)' }))
+  const appHead = el('div', { cls: 'acell' }, el('h3', { textContent: 'Emulator settings' }))
   // Frozen at the top while the settings scroll: the tab's title and the two column headings
   // (with the firmware / saving line). Each section's own heading sticks below it (index.html).
   const head = el('div', { cls: 'sethead' }, $('tab-settings').querySelector('h2')!)
@@ -308,6 +308,16 @@ function buildAligned(): HTMLElement {
     box.append(wrap)
   }
   return box
+}
+
+/** A setting of the connected Pixelblaze as last read (undefined before its settings were read). */
+export const deviceSettingValue = (key: string): unknown => values[key]
+
+/** Note a setting changed elsewhere (the top bar's brightness), so the Settings tab shows it too. */
+export function setDeviceSettingValue(key: string, value: unknown): void {
+  if (!(key in values) || values[key] === value) return
+  values[key] = value
+  renderForm()
 }
 
 async function load(dev: DeviceInfo): Promise<void> {

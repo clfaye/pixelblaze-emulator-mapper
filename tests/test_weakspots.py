@@ -50,7 +50,8 @@ def test_clumps_get_their_best_clip() -> None:
     assert first.clip == "a.mov" and first.one_view == 10 and first.visible == 10
     assert second.clip == "b.mov" and second.filled_in == 6 and second.guessed == 2
     assert "c.mov" not in {s.clip for s in spots}  # not among the clips the map used
-    assert first.summary == "LEDs 10-19: 10 weak (10 seen by one clip only)"
+    assert first.summary == "Between LEDs 10 and 19: 10 weak (10 found by one clip only (blue))"
+    assert second.summary == "Between LEDs 40 and 47: 8 weak (6 filled in (yellow), 2 never seen (red))"
     assert first.file_name == "LEDs_010-019_a.jpg"
 
 

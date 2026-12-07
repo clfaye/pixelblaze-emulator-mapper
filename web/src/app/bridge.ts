@@ -91,6 +91,9 @@ export interface BuildResult {
 
 export interface WeakSpotInfo {
   summary: string
+  one_view: number // found by one clip only (blue)
+  filled_in: number // filled in (yellow)
+  guessed: number // never seen (red)
   first: number
   last: number
   count: number
@@ -160,6 +163,11 @@ export interface PyApi {
   device_live_start(address: string): Promise<LiveStatus>
   device_live_stop(): Promise<LiveStatus>
   device_live_resume(): Promise<LiveStatus>
+  /** Send {getVars: true} or {setControls, save} on the live view's connection; false when it has none open. */
+  device_live_send(message: Record<string, unknown>): Promise<boolean>
+  device_set_active_controls(address: string, values: DeviceControls, save: boolean): Promise<void>
+  /** Change the Pixelblaze's brightness without saving it. */
+  device_brightness_now(address: string, brightness: number): Promise<void>
   audio_stop(): Promise<AudioStatus>
   audio_set_gain(gain: number): Promise<void>
   audio_status(): Promise<AudioStatus>
@@ -210,7 +218,11 @@ declare global {
     pbScan?: { progress(id: string, frac: number, msg: string): void; building?(frac: number, msg: string): void }
     pbDevice?: { progress(frac: number, msg: string): void }
     pbAudio?: { feed(frame: SoundSensors): void }
-    pbLive?: { feed(rgbBase64: string): void; status(st: LiveStatus): void }
+    pbLive?: {
+      feed(rgbBase64: string): void
+      status(st: LiveStatus): void
+      vars?(values: Record<string, unknown>): void
+    }
   }
 }
 

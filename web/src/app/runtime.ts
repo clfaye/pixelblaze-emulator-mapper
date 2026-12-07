@@ -37,8 +37,6 @@ export const rt = {
   /** Mapper tab: the map editor has changes that aren't saved. */
   mapDirty: false,
   varsEnabled: true,
-  /** Pixelblaze mode: the dimensions of the device's map in the visible preview (null: emulator). */
-  liveDims: null as number | null,
 }
 
 export const views = {
@@ -52,13 +50,11 @@ export const mapPreview = new MapPreview($<HTMLCanvasElement>('mapView'))
 export const editMapPreview = new MapPreview($<HTMLCanvasElement>('editMapView'))
 // And the Patterns tab's preview, for trying patterns quickly.
 export const patMapPreview = new MapPreview($<HTMLCanvasElement>('patMapView'))
-export const previews: [string, MapPreview][] = [
-  ['viewBtns', mapPreview],
-  ['editViewBtns', editMapPreview],
-  ['patViewBtns', patMapPreview],
-]
-// Front / Back / Top / Bottom / Left / Right / Spin buttons down the right side of each preview.
-for (const [box, preview] of previews) {
+/** Each map preview with its view buttons' box and the dimensions of the map it shows. */
+export const previews: [string, MapPreview, () => number][] = []
+/** Register a map preview: wire its Front / Back / Top / Bottom / Left / Right / Spin buttons (down the right side). */
+export function addPreview(box: string, preview: MapPreview, dims: () => number): void {
+  previews.push([box, preview, dims])
   for (const b of document.querySelectorAll<HTMLButtonElement>(`#${box} button`)) {
     b.addEventListener('click', () => {
       if (b.dataset.view === 'spin') preview.spin()
@@ -67,10 +63,17 @@ for (const [box, preview] of previews) {
     })
   }
 }
+// The emulator's previews show the app's map.
+for (const [box, preview] of [
+  ['viewBtns', mapPreview],
+  ['editViewBtns', editMapPreview],
+  ['patViewBtns', patMapPreview],
+] as [string, MapPreview][])
+  addPreview(box, preview, () => emu.mapDims)
+
 export function updateViewButtons(): void {
-  for (const [box, preview] of previews) {
-    const dims = box !== 'viewBtns' && rt.liveDims !== null ? rt.liveDims : emu.mapDims
-    $(box).hidden = dims !== 3
+  for (const [box, preview, dims] of previews) {
+    $(box).hidden = dims() !== 3
     for (const b of document.querySelectorAll<HTMLButtonElement>(`#${box} button`)) {
       const on = b.dataset.view === 'spin' ? preview.autoSpin : preview.view === b.dataset.view
       b.classList.toggle('active', on)

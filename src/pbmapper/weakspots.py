@@ -1,7 +1,7 @@
 """Weak-spot pictures: where the map is least sure, shown on the clip that sees it best.
 
-After a map is built, LEDs that only one clip measured, that were filled in between neighbours, or
-that were guessed are "weak". Nearby weak LEDs are grouped into clumps; for each clump the clip that
+After a map is built, LEDs found by one clip only (blue in the Coverage view), filled in between found
+neighbours (yellow) or never seen (red) are "weak"; LEDs found by two or more clips (green) are not. Nearby weak LEDs are grouped into clumps; for each clump the clip that
 sees most of them is picked, and its all-LEDs-on picture is drawn with the clump's area bright, the
 weak LEDs circled and numbered, and a short caption. The user takes these outside to see where to
 film next.
@@ -18,6 +18,10 @@ from numpy.typing import NDArray
 from pbmapper.decode import ClipResult
 from pbmapper.solver.result import MapResult, Placement
 
+# The Coverage view's colours (BGR), so a circle on a picture matches the LED's colour in the app.
+BLUE = (255, 140, 40)  # found by one clip only
+YELLOW = (0, 230, 255)  # filled in
+RED = (40, 40, 255)  # never seen
 MERGE_GAP = 12  # weak runs this close (in LED numbers) and best seen by the same clip become one clump
 MIN_CLUMP = 5  # fewer weak LEDs than this aren't worth a picture
 HINT = "Film these from another spot, 45-90 degrees around, with them well in frame and not blocked by leaves."
@@ -34,17 +38,23 @@ class WeakSpot:
     filled_in: int
     guessed: int
     image: NDArray[np.uint8] | None = None  # BGR picture
+    kind_of: dict[int, int] | None = None  # LED -> 1 one clip, 2 filled in, 3 never seen (circle colours)
 
     @property
     def summary(self) -> str:
+        """In the build report's words: not every LED between first and last is weak, only the ones counted."""
+        return f"Between LEDs {self.first} and {self.last}: {len(self.leds)} weak ({', '.join(self.kinds)})"
+
+    @property
+    def kinds(self) -> list[str]:
         kinds = []
         if self.one_view:
-            kinds.append(f"{self.one_view} seen by one clip only")
+            kinds.append(f"{self.one_view} found by one clip only (blue)")
         if self.filled_in:
-            kinds.append(f"{self.filled_in} filled in")
+            kinds.append(f"{self.filled_in} filled in (yellow)")
         if self.guessed:
-            kinds.append(f"{self.guessed} guessed")
-        return f"LEDs {self.first}-{self.last}: {len(self.leds)} weak ({', '.join(kinds)})"
+            kinds.append(f"{self.guessed} never seen (red)")
+        return kinds
 
     @property
     def file_name(self) -> str:
@@ -105,6 +115,10 @@ def find_weak_spots(clips: list[ClipResult], m: MapResult) -> list[WeakSpot]:
                 one_view=int(((st == Placement.MEASURED) & (m.views[ids] == 1)).sum()),
                 filled_in=int((st == Placement.INTERPOLATED).sum()),
                 guessed=int((st == Placement.GUESSED).sum()),
+                kind_of={
+                    i: 1 if m.status[i] == Placement.MEASURED else 2 if m.status[i] == Placement.INTERPOLATED else 3
+                    for i in ids
+                },
             )
         )
     return spots
@@ -145,20 +159,29 @@ def draw(spot: WeakSpot, c: ClipResult) -> NDArray[np.uint8]:
         dim[y0:y1, x0:x1] = img[y0:y1, x0:x1]
         img = dim
         cv2.rectangle(img, (x0, y0), (x1, y1), (0, 200, 255), max(1, round(2 * k)), cv2.LINE_AA)
+    colors = {1: BLUE, 2: YELLOW, 3: RED}
     for n, i in enumerate(shown):
         p = (round(c.leds[i][0].x), round(c.leds[i][0].y))
-        cv2.circle(img, p, max(4, round(14 * k)), (0, 255, 255), max(1, round(2 * k)), cv2.LINE_AA)
+        color = colors[(spot.kind_of or {}).get(i, 1)]
+        cv2.circle(img, p, max(4, round(14 * k)), color, max(1, round(2 * k)), cv2.LINE_AA)
         if i in (shown[0], shown[-1]) or n % 3 == 0:  # the ends and every third: numbers stay readable
-            _text(img, str(i), (p[0] + round(14 * k), p[1] - round(10 * k)), 0.7 * k, (0, 255, 255))
-    _text(img, spot.summary, (round(30 * k), round(50 * k)), 1.0 * k, (255, 255, 255))
+            _text(img, str(i), (p[0] + round(14 * k), p[1] - round(10 * k)), 0.7 * k, color)
+    _text(
+        img,
+        f"Between LEDs {spot.first} and {spot.last}: {len(spot.leds)} weak",
+        (round(30 * k), round(50 * k)),
+        1.0 * k,
+        (255, 255, 255),
+    )
+    _text(img, ", ".join(spot.kinds), (round(30 * k), round(90 * k)), 0.8 * k, (255, 255, 255))
     _text(
         img,
         f"Best view: {spot.clip} ({len(shown)} of them visible here).",
-        (round(30 * k), round(95 * k)),
-        0.85 * k,
+        (round(30 * k), round(130 * k)),
+        0.8 * k,
         (255, 255, 255),
     )
-    _text(img, HINT, (round(30 * k), round(135 * k)), 0.75 * k, (180, 255, 255))
+    _text(img, HINT, (round(30 * k), round(170 * k)), 0.75 * k, (180, 255, 255))
     return np.asarray(img, dtype=np.uint8)
 
 
