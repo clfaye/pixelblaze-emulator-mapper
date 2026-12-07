@@ -330,6 +330,32 @@ class Pixelblaze:
             ws.send(json.dumps({"deleteProgram": program_id}))
             self._wait_json(ws, "ack", 1.0)
 
+    # -- a pattern's controls (slider and colour picker positions) ----------------------------
+    def controls(self, program_id: str) -> dict[str, Any]:
+        """A saved pattern's control values as the device keeps them: {"sliderSpeed": 0.5, "hsvPickerColor":
+        [h, s, v]}; empty when they were never changed (the pattern's own defaults)."""
+        with self._ws("controls") as ws:
+            ws.send(json.dumps({"getControls": program_id}))
+            got = self._wait_json(ws, "controls", 3.0)
+        if got is None:
+            raise DeviceError("The Pixelblaze didn't send the pattern's controls.")
+        values = (got.get("controls") or {}).get(program_id)
+        return dict(values) if isinstance(values, dict) else {}
+
+    def set_controls(self, program_id: str, values: dict[str, Any]) -> None:
+        """Store a saved pattern's control values (its controls file, /p/<id>.c, as the device keeps it; checked
+        on firmware 3.70: the device uses it from then on). A playing pattern picks them up when it next starts."""
+        clean: dict[str, Any] = {}
+        for name, v in values.items():
+            if not isinstance(name, str) or not name.isidentifier():
+                raise DeviceError(f"{name!r} isn't a control name.")
+            if isinstance(v, bool) or not (
+                isinstance(v, (int, float)) or (isinstance(v, list) and all(isinstance(x, (int, float)) for x in v))
+            ):
+                raise DeviceError(f"Control {name} has a value the Pixelblaze can't keep.")
+            clean[name] = v
+        self._upload(f"/p/{program_id}.c", json.dumps(clean, separators=(",", ":")).encode())
+
     # -- the sequencer's playlist -------------------------------------------------------------
     # Each call is one connection: the device refuses connections opened in quick succession.
     def _playlist_state(self, ws: ClientConnection) -> dict[str, Any]:
@@ -356,6 +382,7 @@ class Pixelblaze:
             **_playlist_view(playlist),
             "mode": int(settings.get("sequencerMode") or 0),
             "running": bool(settings.get("runSequencer")),
+            "shuffleSeconds": float(settings.get("sequenceTimer") or 15),  # each pattern's time in Shuffle all
             "activeProgramId": active.get("activeProgramId") or None,
         }
 

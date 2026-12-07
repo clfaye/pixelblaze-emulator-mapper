@@ -47,8 +47,31 @@ function libSay(text: string, kind: '' | 'ok' | 'err' = ''): void {
   }
 }
 
+/** A device pattern's code as kept on this computer (downloaded earlier), without asking the device; undefined
+ * when there is no copy here yet. */
+export async function keptSource(id: string): Promise<string | undefined> {
+  if (details.has(id)) return details.get(id)!.source
+  const dev = connection.device()
+  if (!dev) return undefined
+  const kept = (await api().device_patterns_cached(dev.address, [id]))[id]
+  if (kept) details.set(id, kept)
+  return kept?.source
+}
+
+/** A device pattern in full (downloaded if there's no copy on this computer yet). */
+export async function devicePattern(id: string): Promise<DevicePattern | undefined> {
+  if (!details.has(id)) await keptSource(id)
+  return fetchOne(id)
+}
+
+/** Read the device's pattern list again (after saving patterns there). */
+export const reloadDevicePatterns = (): Promise<void> => loadList()
+
+/** Forget the copy of a device pattern kept here (it was just replaced on the device). */
+export const forgetDevicePattern = (id: string): void => void details.delete(id)
+
 /** The library pattern linked to a program id on the connected device. */
-function linked(programId: string): SavedPattern | undefined {
+export function linked(programId: string): SavedPattern | undefined {
   const dev = connection.device()
   if (!dev) return undefined
   const key = deviceKey(dev)

@@ -426,20 +426,19 @@
       /* The Pixelblaze's rows have more buttons: let them wrap under the name in a narrow column instead of
          spilling into the preview. */
       #devPatternList .item,
-      #devPlaylist .item {
+      #devPlaylist .item,
+      #playlist .item {
         flex-wrap: wrap;
       }
       #devPatternList .item .acts,
-      #devPlaylist .item .acts {
+      #devPlaylist .item .acts,
+      #playlist .item .acts {
         margin-left: auto;
       }
-      #devPlaylist .thumb {
+      #devPlaylist .thumb,
+      #playlist .thumb {
         width: 100px;
         background-size: 100px 4500px;
-      }
-      #devPlRunLabel {
-        font-weight: normal;
-        margin-left: 6px;
       }
       .playlist .item .pname:hover {
         text-decoration: none;
@@ -1113,8 +1112,8 @@
         color: var(--muted);
       }
       /* Frozen headings: only the lists (Patterns) and the settings rows (Settings) scroll under them.
-         --pin-h is the pinned top bar; --seq-h the Patterns sequencer block; --set-h the Settings head. */
-      .stickhead,
+         --pin-h is the pinned top bar; --set-h the Settings head. Each Patterns column's first heading holds
+         its sequencer. */
       .colhead,
       .sethead {
         position: sticky;
@@ -1122,12 +1121,11 @@
         background: var(--bg);
         display: flow-root; /* keep the headings' margins inside the opaque box */
       }
-      .stickhead,
       .sethead {
         top: var(--pin-h, 0px);
       }
       .colhead {
-        top: calc(var(--pin-h, 0px) + var(--seq-h, 0px));
+        top: var(--pin-h, 0px);
         z-index: 14;
       }
       .aligned .asec > h3 {
@@ -1240,34 +1238,39 @@
     <section id="tab-patterns" class="page wide">
       <div class="patgrid">
         <div class="patmain">
-          <!-- Frozen while the pattern lists scroll: the sequencer, then each column's heading. -->
-          <div class="stickhead" id="seqHead">
-            <h2>Sequencer <span class="muted small">(the emulator)</span></h2>
-            <div class="toolbar">
-              <div class="btn-group" id="seqMode">
-                <button class="btn primary" data-mode="off" type="button">Off</button>
-                <button class="btn primary" data-mode="shuffle" type="button">Shuffle All</button>
-                <button class="btn primary" data-mode="playlist" type="button">Playlist</button>
-              </div>
-            </div>
-            <div class="toolbar">
-              <div class="btn-group">
-                <button class="btn" id="seqRestart" type="button">⏮ Restart</button>
-                <button class="btn" id="seqPrev" type="button">⏪ Previous</button>
-                <button class="btn" id="seqPlay" type="button">⏸ Pause</button>
-                <button class="btn" id="seqNext" type="button">Next ⏩</button>
-              </div>
-              <label class="muted small"
-                >Shuffle every <input id="shuffleSecs" type="number" min="1" value="15" style="width: 64px" /> s</label
-              >
-              <span id="seqInfo" class="muted small"></span>
-            </div>
-          </div>
           <div class="cols">
             <div>
+              <!-- Frozen while the lists scroll: each column's sequencer and playlist heading, then the next heading. -->
               <div class="colhead">
-                <h2>Playlist <span class="muted small">(the emulator)</span></h2>
+                <h2>Sequencer <span class="muted small">on the emulator</span></h2>
+                <div class="toolbar">
+                  <div class="btn-group" id="seqMode">
+                    <button class="btn primary" data-mode="off" type="button">Off</button>
+                    <button class="btn primary" data-mode="shuffle" type="button">Shuffle All</button>
+                    <button class="btn primary" data-mode="playlist" type="button">Playlist</button>
+                  </div>
+                </div>
+                <div class="toolbar">
+                  <div class="btn-group">
+                    <button class="btn" id="seqRestart" type="button">⏮ Restart</button>
+                    <button class="btn" id="seqPrev" type="button">⏪ Previous</button>
+                    <button class="btn" id="seqPlay" type="button">⏸ Pause</button>
+                    <button class="btn" id="seqNext" type="button">Next ⏩</button>
+                  </div>
+                  <label class="muted small"
+                    >Shuffle every
+                    <input id="shuffleSecs" type="number" min="1" value="15" style="width: 64px" /> s</label
+                  >
+                </div>
+                <div id="seqInfo" class="muted small"></div>
+                <h2>Playlist on the emulator</h2>
+                <div class="toolbar">
+                  <button class="btn xs" id="plSend" type="button" hidden>Send to Pixelblaze</button>
+                  <button class="btn xs danger" id="plClear" type="button" hidden>Clear</button>
+                </div>
+                <div id="plSyncMsg" class="small muted"></div>
               </div>
+              <div class="card small" id="plSyncBox" hidden></div>
               <div class="list playlist" id="playlist"></div>
               <div class="colhead">
                 <h2>
@@ -1302,13 +1305,38 @@
               <div id="devPatternsBox" hidden>
                 <div class="colhead">
                   <h2>
-                    Playlist on <span id="devPlName">the Pixelblaze</span>
-                    <label class="small" id="devPlRunLabel"> <input type="checkbox" id="devPlRun" /> Play it </label>
-                    <button class="btn xs" id="devPlRefresh" type="button">Refresh</button>
-                    <button class="btn xs danger" id="devPlClear" type="button">Clear</button>
+                    Sequencer <span class="muted small">on <span id="devSeqName">the Pixelblaze</span></span>
                   </h2>
+                  <div class="toolbar">
+                    <div class="btn-group" id="devSeqMode">
+                      <button class="btn primary" data-mode="0" type="button">Off</button>
+                      <button class="btn primary" data-mode="1" type="button">Shuffle All</button>
+                      <button class="btn primary" data-mode="2" type="button">Playlist</button>
+                    </div>
+                  </div>
+                  <div class="toolbar">
+                    <div class="btn-group">
+                      <button class="btn" id="devSeqRestart" type="button">⏮ Restart</button>
+                      <button class="btn" id="devSeqPrev" type="button">⏪ Previous</button>
+                      <button class="btn" id="devSeqPlay" type="button">⏸ Pause</button>
+                      <button class="btn" id="devSeqNext" type="button">Next ⏩</button>
+                    </div>
+                    <label class="muted small"
+                      >Shuffle every
+                      <input id="devShuffleSecs" type="number" min="1" max="86400" value="15" style="width: 64px" />
+                      s</label
+                    >
+                  </div>
+                  <div id="devSeqInfo" class="muted small"></div>
+                  <h2>Playlist on <span id="devPlName">the Pixelblaze</span></h2>
+                  <div class="toolbar">
+                    <button class="btn xs" id="devPlCopy" type="button">Send to emulator</button>
+                    <button class="btn xs danger" id="devPlClear" type="button">Clear</button>
+                    <button class="btn xs" id="devPlRefresh" type="button">Refresh</button>
+                  </div>
                   <div id="devPlMsg" class="small muted"></div>
                 </div>
+                <div class="card small" id="devPlSyncBox" hidden></div>
                 <div class="list playlist" id="devPlaylist"></div>
                 <div class="colhead">
                   <h2>

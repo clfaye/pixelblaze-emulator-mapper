@@ -5,7 +5,26 @@ lists what was **Added**, **Changed** and **Fixed**.
 
 ## Unreleased
 
+### Added
+
+- **Send to Pixelblaze** on the emulator's playlist makes the Pixelblaze's playlist the same: the same patterns in
+  the same order with the same times, each with the same code and control settings. It sends patterns that are
+  missing or whose code differs, sets controls that differ, then the list, and reads it back to check. It shows
+  what it will do first and changes nothing until you click Send. Code is compared with the copy of each
+  Pixelblaze pattern kept on this computer (quick; click Refresh first if a pattern was edited on the
+  Pixelblaze's own page).
+- **Send to emulator** on the Pixelblaze's playlist does the reverse: it brings its patterns, code and controls into
+  your library and makes the emulator's playlist the same, also after showing what it will change.
+- **The Pixelblaze's sequencer next to its playlist,** the same as the emulator's: Off / Shuffle All / Playlist,
+  Restart / Previous / Pause / Next, and the shuffle time. It replaces the *Play it* tick box.
+
 ### Changed
+
+- **Each column of the Patterns tab has its own sequencer.** The emulator's sequencer used to run across the top of
+  both columns though it only drives the emulator; it now sits above the emulator's playlist.
+- **The emulator's playlist looks and works like the Pixelblaze's:** a moving preview and "1. name" on each entry
+  (click either to play it), its seconds, ↑ ↓ ✕, *Clear*, and the total time. Library patterns have a *+ Playlist*
+  button, as the Pixelblaze's patterns do, and a new entry plays for 60 seconds on both.
 
 - **The live view streams like the Pixelblaze's own page once the link is healthy.** It still starts gently (1, 2, 4,
   then 8 frames a second, one at a time) and then leaves the Pixelblaze's updates on instead of asking for frames

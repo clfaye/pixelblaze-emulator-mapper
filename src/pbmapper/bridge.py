@@ -467,6 +467,17 @@ class Api:
         self._forget_pattern(address, program_id)
         log.info("deleted %s on %s", program_id, address)
 
+    def device_controls(self, address: str, program_id: str) -> dict[str, Any]:
+        """A saved pattern's control values on the device ({} when never changed)."""
+        return Pixelblaze(address).controls(program_id)
+
+    def device_set_controls(self, address: str, program_id: str, values: dict[str, Any]) -> dict[str, Any]:
+        """Store a saved pattern's control values on the device; returns them as read back."""
+        pb = Pixelblaze(address)
+        pb.set_controls(program_id, values)
+        log.info("set %d control(s) of %s on %s", len(values), program_id, address)
+        return pb.controls(program_id)
+
     def device_playlist(self, address: str) -> dict[str, Any]:
         """The device's playlist with its sequencer state (see ``Pixelblaze.playlist``)."""
         return Pixelblaze(address).playlist()

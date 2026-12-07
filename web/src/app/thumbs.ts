@@ -96,13 +96,13 @@ export function setThumb(div: HTMLElement, url: string): void {
   div.classList.remove('pending')
   div.style.backgroundImage = `url("${url}")`
 }
-export function thumbFor(p: SavedPattern): HTMLElement {
-  const div = el('div', { cls: 'thumb pending', title: `Play ${p.name}` })
+export function thumbFor(p: SavedPattern, onClick?: () => void, title = `Play ${p.name}`): HTMLElement {
+  const div = el('div', { cls: 'thumb pending', title })
   div.dataset.thumb = p.id
   div.setAttribute('role', 'button')
   // Show the stored preview right away (even if stale) and rebuild it in the background if needed.
   if (p.preview) setThumb(div, p.preview)
   if (!p.preview || p.previewKey !== thumbKey(p)) queuePreview(p.id)
-  div.addEventListener('click', () => activate(p.id))
+  div.addEventListener('click', onClick ?? (() => activate(p.id)))
   return div
 }

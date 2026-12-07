@@ -32,14 +32,19 @@ export interface DeviceMap {
   points: number[][]
 }
 
-/** The Pixelblaze's playlist and its sequencer (mode 2 is Playlist). */
+/** The Pixelblaze's playlist and its sequencer (mode 0 Off, 1 Shuffle all, 2 Playlist). */
 export interface DevicePlaylist {
   items: { id: string; ms: number }[]
   position: number
   remainingMs: number
   mode: number
   running: boolean
+  shuffleSeconds: number // each pattern's time in Shuffle all
+  activeProgramId: string | null
 }
+
+/** A pattern's control values as a Pixelblaze keeps them: a slider's number, a picker's [a, b, c]. */
+export type DeviceControls = Record<string, number | number[]>
 
 export interface AudioStatus {
   running: boolean
@@ -140,6 +145,8 @@ export interface PyApi {
     programId: string | null
   ): Promise<string>
   device_delete_pattern(address: string, programId: string): Promise<void>
+  device_controls(address: string, programId: string): Promise<DeviceControls>
+  device_set_controls(address: string, programId: string, values: DeviceControls): Promise<DeviceControls>
   device_playlist(address: string): Promise<DevicePlaylist>
   device_set_playlist(
     address: string,

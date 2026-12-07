@@ -179,6 +179,10 @@ class FakePixelblaze:
                 conn.send(json.dumps({"ack": 1}))
             elif "getPlaylist" in data:
                 conn.send(json.dumps({"playlist": self.playlist}))
+            elif "getControls" in data:  # from its controls file, /p/<id>.c (none: never changed)
+                pid = data["getControls"]
+                kept = self.files.get(f"/p/{pid}.c")
+                conn.send(json.dumps({"controls": {pid: json.loads(kept)} if kept else {}}))
             elif "playlist" in data:  # like firmware 3.70: no ack; switches to the entry at the position
                 self.playlist |= data["playlist"]
                 if data.get("save"):  # kept across a power cycle
@@ -355,6 +359,7 @@ def test_playlist_read_write_and_jump(fake):
         "remainingMs": 0,
         "mode": 0,
         "running": False,
+        "shuffleSeconds": 15.0,
         "activeProgramId": "prevPatternId1234",
     }
     items = [{"id": "prevPatternId1234", "ms": 15000}, {"id": "other0000000000ab", "ms": 20000}]
@@ -853,6 +858,22 @@ def test_paused_live_view_tries_again_on_its_own(monkeypatch):
     finally:
         lv.stop()
         server.shutdown()
+
+
+def test_pattern_controls_are_read_and_written_as_the_device_keeps_them(fake):
+    pb = fake.client()
+    assert pb.controls("prevPatternId1234") == {}  # never changed: the pattern's own defaults
+    pb.set_controls("prevPatternId1234", {"sliderSpeed": 0.25, "hsvPickerColor": [0.1, 1, 0.5]})
+    assert fake.files["/p/prevPatternId1234.c"] == b'{"sliderSpeed":0.25,"hsvPickerColor":[0.1,1,0.5]}'
+    assert pb.controls("prevPatternId1234") == {"sliderSpeed": 0.25, "hsvPickerColor": [0.1, 1, 0.5]}
+    for bad in ({"not a name": 1}, {"sliderSpeed": "fast"}, {"sliderSpeed": True}):
+        with pytest.raises(DeviceError):
+            pb.set_controls("prevPatternId1234", bad)
+
+
+def test_playlist_state_includes_the_shuffle_time(fake):
+    fake.config["sequenceTimer"] = 42
+    assert fake.client().playlist()["shuffleSeconds"] == 42
 
 
 def test_every_device_connection_is_logged(caplog):

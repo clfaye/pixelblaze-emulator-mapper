@@ -132,6 +132,12 @@ two-view overlaps, with scale from the LED spacing, would remove this limit (see
   device's Settings page. Only an allow-list of keys can be written, each checked first. `ledType` always goes with a
   `dataSpeed`; setting `sequencerMode` starts the sequencer on firmware 3.70, so `runSequencer` is sent again
   afterwards to keep it as it was.
+- **Pattern controls**: `{"getControls": id}` answers `{"controls": {id: {name: value}}}` (a slider's number, a
+  picker's `[a, b, c]`, rounded to 4 decimals; empty when never changed). The device keeps them in `/p/<id>.c`;
+  writing that file via `/edit` sets them (checked on firmware 3.70: `getControls` returns the new values).
+- **Playlist sync** (`playlistSync.ts`, comparisons in `playlistSyncPlan.ts`): *Send to Pixelblaze* and *Send to
+  emulator* first list what differs (code against the device patterns' copies kept on disk, controls read from the
+  device), wait for OK, then change patterns one at a time, write the playlist and read it back.
 - **Backups** (`device/backup.py`): one JSON file with the writable settings, the map (text, stored data, Fill or
   Contain) and each saved pattern's PBP file, so restoring needs no compiling. Restoring verifies every pattern
   arrived and never deletes.

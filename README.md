@@ -66,6 +66,10 @@ hardware, to try a pattern on your map before it goes to the device, or to brows
   From the library: *Play on Pixelblaze* tries a pattern there without saving it, and *Save to Pixelblaze* adds it
   to the device's patterns (saving again updates that copy). Patterns also come in and go out as `.js` or `.epe`
   files, and from the [online pattern library](https://patterns.electromage.com/).
+- **Playlists on both sides:** each column has its own sequencer (Off / Shuffle All / Playlist) and playlist, the
+  emulator's on the left and the Pixelblaze's in the middle. *Send to Pixelblaze* makes the Pixelblaze's playlist
+  the same as the emulator's (patterns, code, control settings and times), and *Send to emulator* does the
+  reverse; both show what they will change and wait for OK.
 
 ![The emulator's Patterns tab](docs/images/patterns.jpg)
 

@@ -11,6 +11,7 @@ import { setupDeviceMaps } from './deviceMaps.ts'
 import { setupDeviceStartup } from './deviceStartup.ts'
 import { setupDevicePatterns } from './devicePatterns.ts'
 import { setupDevicePlaylist } from './devicePlaylist.ts'
+import { setupPlaylistSync } from './playlistSync.ts'
 import { setupDeviceSettings } from './deviceSettings.ts'
 import { setupOnlineLibrary } from './onlineLibrary.ts'
 import { seedStockPatterns } from './seedPatterns.ts'
@@ -19,8 +20,7 @@ import { setupPcAudio } from './pcAudio.ts'
 import { setupLiveView } from './liveView.ts'
 import { setupMcpTools } from './mcpTools.ts'
 
-// Keep --pin-h equal to the pinned header's height, so sticky panels sit just below it, and
-// --seq-h to the Patterns tab's frozen sequencer block, so the column headings sit below that.
+// Keep --pin-h equal to the pinned header's height, so sticky panels sit just below it.
 {
   const track = (id: string, prop: string) => {
     const e = $(id)
@@ -31,7 +31,6 @@ import { setupMcpTools } from './mcpTools.ts'
     setH()
   }
   track('pinnedTop', '--pin-h')
-  track('seqHead', '--seq-h')
 }
 import { setupMapFiles } from './mapFiles.ts'
 import { frame } from './frame.ts'
@@ -70,6 +69,7 @@ whenDesktop(() => {
   setupDeviceStartup() // before the device modules: start-up order (deviceStartup.ts)
   setupDevicePatterns()
   setupDevicePlaylist()
+  setupPlaylistSync()
   setupDeviceMaps()
   setupDeviceSettings()
   setupOnlineLibrary()

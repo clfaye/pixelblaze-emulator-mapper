@@ -5,7 +5,7 @@ import { $, download, el, menu, safeFile } from './dom.ts'
 import { loadIntoEditor, newEditorBuffer, runEditor } from './editTab.ts'
 import { renderAll } from './render.ts'
 import { activate, rt } from './runtime.ts'
-import { type SavedPattern, type State, patternById, save, state, uid } from './state.ts'
+import { type PlaylistItem, type SavedPattern, type State, patternById, save, state, uid } from './state.ts'
 import { showTab } from './tabs.ts'
 import { thumbFor } from './thumbs.ts'
 import { KINDS, type Kind, matchesKind, patternKinds } from './patternKinds.ts'
@@ -125,6 +125,7 @@ export function renderPatternList(): void {
       b.addEventListener('click', fn)
       acts.append(b)
     }
+    btn('+ Playlist', '', () => addToEmulatorPlaylist(p), 'Add it to the end of the emulator’s playlist')
     btn('Edit', 'primary', () => {
       activate(p.id, { keepEditor: true })
       loadIntoEditor(p)
@@ -160,14 +161,6 @@ export function renderPatternList(): void {
       acts.append(
         menu('More ▾', [
           [
-            'Add to playlist',
-            () => {
-              state.playlist.push({ id: p.id, seconds: 15 })
-              save()
-              renderPlaylist()
-            },
-          ],
-          [
             'Clone',
             () => {
               const copy: SavedPattern = { id: uid(), name: `${p.name} copy`, source: p.source, preview: p.preview }
@@ -193,61 +186,149 @@ export function renderPatternList(): void {
   }
 }
 
+/** Seconds a newly added playlist entry plays (the same on the emulator and the Pixelblaze). */
+export const PLAYLIST_SECONDS = 60
+
+let confirmClear = false
+
+function plSay(text: string, kind: '' | 'ok' | 'err' = ''): void {
+  const m = $('plSyncMsg')
+  m.textContent = text
+  m.className = 'small ' + (kind || 'muted')
+}
+
+/** Add a library pattern at the end of the emulator's playlist. */
+export function addToEmulatorPlaylist(p: SavedPattern): void {
+  state.playlist.push({ id: p.id, seconds: PLAYLIST_SECONDS })
+  save()
+  renderPlaylist()
+  plSay(`Added "${p.name}" to the playlist.`, 'ok')
+}
+
+/** Play entry ``k`` of the emulator's playlist now. */
+function jumpTo(k: number): void {
+  const item = state.playlist[k]
+  if (!item) return
+  rt.playlistPos = k
+  rt.seqStartedAt = performance.now()
+  activate(item.id)
+  renderPlaylist()
+}
+
+/** "1 h 5 min", "2 min 30 s", "45 s". */
+function span(seconds: number): string {
+  const s = Math.round(seconds)
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const r = s % 60
+  if (h) return m ? `${h} h ${m} min` : `${h} h`
+  if (m) return r ? `${m} min ${r} s` : `${m} min`
+  return `${r} s`
+}
+
+/** The emulator's playlist, laid out like the Pixelblaze's (devicePlaylist.ts) so the two read the same. */
 export function renderPlaylist(): void {
   const box = $('playlist')
   box.innerHTML = ''
-  box.append(
-    el('div', {
-      cls: 'empty',
-      textContent:
-        'Empty. Use More ▾ > Add to playlist on a library pattern below, then set the Sequencer to Playlist.',
-    })
-  )
-  state.playlist.forEach((item, idx) => {
-    const p = patternById(item.id)
-    if (!p) return
-    const row = el('div', { cls: 'item' + (state.seqMode === 'playlist' && idx === rt.playlistPos ? ' active' : '') })
-    const up = el('button', { cls: 'btn xs', type: 'button', textContent: '▲', title: 'Move up', disabled: idx === 0 })
-    up.addEventListener('click', () => {
-      ;[state.playlist[idx - 1], state.playlist[idx]] = [state.playlist[idx], state.playlist[idx - 1]]
-      save()
-      renderPlaylist()
-    })
-    const down = el('button', {
-      cls: 'btn xs',
-      type: 'button',
-      textContent: '▼',
-      title: 'Move down',
-      disabled: idx === state.playlist.length - 1,
-    })
-    down.addEventListener('click', () => {
-      ;[state.playlist[idx + 1], state.playlist[idx]] = [state.playlist[idx], state.playlist[idx + 1]]
-      save()
-      renderPlaylist()
-    })
-    const secs = el('input', { type: 'number', min: '1', value: String(item.seconds), title: 'Seconds' })
-    secs.addEventListener('change', () => {
-      item.seconds = Math.max(1, Number(secs.value) || 15)
-      save()
-    })
-    const name = el('span', { cls: 'pname', textContent: p.name })
-    const rm = el('button', { cls: 'btn xs danger', type: 'button', textContent: 'Remove' })
-    rm.addEventListener('click', () => {
-      state.playlist.splice(idx, 1)
-      if (rt.playlistPos >= state.playlist.length) rt.playlistPos = 0
-      save()
-      renderPlaylist()
-    })
-    row.append(
-      el('span', { cls: 'btn-group' }, up, down),
-      secs,
-      el('span', { cls: 'muted small', textContent: 's' }),
-      name,
-      rm
+  const items = state.playlist.filter((x) => patternById(x.id))
+  if (items.length !== state.playlist.length) state.playlist = items // a pattern deleted from the library
+  const clear = $<HTMLButtonElement>('plClear')
+  clear.hidden = !items.length
+  clear.textContent = confirmClear ? 'Really clear?' : 'Clear'
+  if (!items.length) {
+    box.append(
+      el('div', { cls: 'empty small muted', textContent: 'Empty. Use “+ Playlist” on a pattern below to add it.' })
     )
+    return
+  }
+  // The entry playing now: the sequencer's place in Playlist mode, else where the playing pattern is in the list.
+  const activeIndex =
+    state.seqMode === 'playlist' ? rt.playlistPos : rt.editorLive ? -1 : items.findIndex((x) => x.id === state.activeId)
+  const set = (next: PlaylistItem[], done: string) => {
+    state.playlist = next
+    if (rt.playlistPos >= next.length) rt.playlistPos = 0
+    save()
+    renderPlaylist()
+    plSay(done, 'ok')
+  }
+  items.forEach((item, k) => {
+    const p = patternById(item.id)!
+    const current = k === activeIndex
+    const row = el('div', { cls: 'item' + (current ? ' active' : '') })
+    const thumb = thumbFor(p, () => jumpTo(k), 'Play this entry now')
+    const label = el('span', { cls: 'pname', textContent: `${k + 1}. ${p.name}`, title: 'Play this entry now' })
+    label.style.cursor = 'pointer'
+    label.addEventListener('click', () => jumpTo(k))
+    if (current) label.append(el('span', { cls: 'tag', textContent: 'playing' }))
+    const secs = el('input', {
+      type: 'number',
+      min: '1',
+      max: '86400',
+      step: '1',
+      value: String(Math.round(item.seconds)),
+      title: 'Seconds it plays',
+    })
+    secs.addEventListener('change', () => {
+      const v = Math.round(Number(secs.value))
+      if (!(v >= 1 && v <= 86400)) {
+        plSay('Use 1 to 86400 seconds (24 hours).', 'err')
+        secs.value = String(Math.round(item.seconds))
+        return
+      }
+      set(
+        items.map((x, j) => (j === k ? { ...x, seconds: v } : x)),
+        `"${p.name}" plays for ${span(v)}.`
+      )
+    })
+    const acts = el('span', { cls: 'acts' })
+    const btn = (text: string, title: string, fn: () => void, disabled = false) => {
+      const b = el('button', { cls: 'btn xs', type: 'button', textContent: text, title, disabled })
+      b.addEventListener('click', fn)
+      acts.append(b)
+    }
+    const move = (to: number) => {
+      const next = items.slice()
+      const [it] = next.splice(k, 1)
+      next.splice(to, 0, it!)
+      set(next, 'Moved.')
+    }
+    btn('↑', 'Move up', () => move(k - 1), k === 0)
+    btn('↓', 'Move down', () => move(k + 1), k === items.length - 1)
+    btn('✕', 'Remove from the playlist', () =>
+      set(
+        items.filter((_, j) => j !== k),
+        `Removed "${p.name}".`
+      )
+    )
+    row.append(thumb, label, secs, el('span', { cls: 'small muted', textContent: 's' }), acts)
     box.append(row)
   })
+  const total = items.reduce((t, x) => t + x.seconds, 0)
+  box.append(
+    el('div', {
+      cls: 'empty small muted',
+      textContent: `${items.length} pattern${items.length === 1 ? '' : 's'}, ${span(total)} round.`,
+    })
+  )
 }
+
+$('plClear').addEventListener('click', () => {
+  if (!confirmClear) {
+    confirmClear = true
+    renderPlaylist()
+    setTimeout(() => {
+      confirmClear = false
+      renderPlaylist()
+    }, 4000)
+    return
+  }
+  confirmClear = false
+  state.playlist = []
+  rt.playlistPos = 0
+  save()
+  renderPlaylist()
+  plSay('The playlist is empty.', 'ok')
+})
 
 // Sequencer
 export function renderSeq(): void {
