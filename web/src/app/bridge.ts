@@ -107,6 +107,8 @@ export interface LiveStatus {
   shownFps: number | null // arriving, last 3 seconds
   deviceFps: number | null // what the Pixelblaze draws
   slow: boolean // showing clearly fewer frames than the Pixelblaze draws
+  retryAt: number | null // paused: when it tries again on its own (ms since 1970)
+  retryEvery: number // paused: seconds between its own tries
 }
 
 export interface PyApi {

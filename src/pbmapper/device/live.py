@@ -19,7 +19,8 @@ The live view climbs to that stream gently, the way its own web page uses it onc
 A single stumble (a pattern switch stalls the Pixelblaze for a second or two) steps down only briefly.
 A level that fails twice within a minute is held off for a minute, twice as long after each further
 failure, so it doesn't keep climbing back into what the link can't carry. If even 1 frame a second
-struggles, or the connection keeps dropping, it pauses until ``resume``. While any other request talks to
+struggles, or the connection keeps dropping, it pauses: it tries again on its own every few minutes
+(PAUSED_RETRY), from the bottom, or at once on ``resume``. While any other request talks to
 the device it asks for nothing (one conversation at a time). Reconnects wait longer each time, and a new
 connection is only opened once the old one is closed.
 """
@@ -112,6 +113,7 @@ STREAM_SETTLED = 10.0  # ...until the stream has run cleanly this long again
 PAUSE_AFTER = 15.0  # at the lowest level and still struggling this long: pause (outlasts the ~10 s stalls seen)
 DROPS_TO_PAUSE = 3  # connections lost or refused within DROP_SPAN seconds before pausing
 DROP_SPAN = 60.0
+PAUSED_RETRY = 180.0  # paused: try again on its own this many seconds later (from the bottom of the ladder)
 
 # -- how frames are asked for ------------------------------------------------------------------------
 FRAME_WAIT = 1.0  # polling: seconds to wait for a frame after asking
@@ -429,6 +431,7 @@ class LiveView:
         self.address = ""
         self.error = ""
         self.rate = RateControl()
+        self.retry_at: float | None = None  # paused: when it tries again on its own (time.time())
         self._status_at = 0.0
         self._summary_at = 0.0
         self._summary_frames = 0
@@ -457,6 +460,8 @@ class LiveView:
             "shownFps": r.shown(now, 3.0) if r.arrivals else None,  # arriving, last 3 seconds
             "deviceFps": r.device_fps,  # what the Pixelblaze draws
             "slow": r.slow_at(now),  # the WiFi link is known to be slow
+            "retryAt": self.retry_at * 1000 if r.paused and self.retry_at else None,  # ms since 1970
+            "retryEvery": PAUSED_RETRY,
         }
 
     def start(self, address: str) -> None:
@@ -476,6 +481,7 @@ class LiveView:
         self.stop()
         self.rate.resume()
         self.error = ""
+        self.retry_at = None
         self._launch(old)
         log.info("live view of %s resumed at %s", self.address, self.rate.current)
 
@@ -500,6 +506,25 @@ class LiveView:
     def _run(self, previous: threading.Thread | None, stop: threading.Event) -> None:
         if previous is not None and previous.is_alive():
             previous.join()  # never two live connections: wait for the old one to close
+        while not stop.is_set():
+            self._connect_until_paused(stop)
+            if stop.is_set() or not self.rate.paused:
+                break
+            # Paused: rest the link, then try again from the bottom (Resume tries at once).
+            self.retry_at = time.time() + PAUSED_RETRY
+            log.info("live view of %s: trying again in %g s", self.address, PAUSED_RETRY)
+            self._push()
+            if stop.wait(PAUSED_RETRY):
+                break
+            self.retry_at = None
+            self.rate.resume()
+            self.error = ""
+            log.info("live view of %s: trying again at %s", self.address, self.rate.current)
+        self.retry_at = None
+        self._push()
+        log.info("live view of %s stopped%s", self.address, f" ({self.rate.paused})" if self.rate.paused else "")
+
+    def _connect_until_paused(self, stop: threading.Event) -> None:
         failures = 0
         while not stop.is_set() and not self.rate.paused:
             while device_client.busy() and not stop.is_set():
@@ -534,8 +559,6 @@ class LiveView:
             log.info("live view of %s: reconnecting in %g s", self.address, wait)
             self._push()
             stop.wait(wait)
-        self._push()
-        log.info("live view of %s stopped%s", self.address, f" ({self.rate.paused})" if self.rate.paused else "")
 
     def _rate_text(self) -> str:
         return str(self.rate.current)

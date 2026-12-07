@@ -17,6 +17,9 @@ lists what was **Added**, **Changed** and **Fixed**.
   and the live view stays put. A level that fails twice in a minute is held off for a minute. The "WiFi is slow" warning appears only after
   stepping down for a while; otherwise the line says "Healthy WiFi: showing 23 fps here (full-speed preview), the
   Pixelblaze is playing at 47 fps".
+- **A paused live view tries again on its own every 3 minutes.** Before, it stayed paused until someone clicked
+  Resume, so a drop-out at night left the preview dark all day. The message now says why it paused, when it will
+  try next, and that Resume tries now.
 
 ### Fixed
 

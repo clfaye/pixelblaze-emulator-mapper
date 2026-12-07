@@ -805,12 +805,51 @@ def test_live_view_against_a_refusing_device_backs_off_then_pauses(monkeypatch):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     lv = live_mod.LiveView(lambda rgb: None, ws_port=server.socket.getsockname()[1], on_status=statuses.append)
     try:
+        before = _time.time()
         lv.start("127.0.0.1")
         deadline = _time.monotonic() + 5
-        while lv.running and _time.monotonic() < deadline:
+        while not lv.paused and _time.monotonic() < deadline:
             _time.sleep(0.02)
-        assert not lv.running and lv.paused
-        assert statuses[-1]["paused"] and "dropped" in statuses[-1]["error"]
+        _time.sleep(0.1)
+        assert lv.paused and lv.running  # paused, waiting to try again on its own
+        st = statuses[-1]
+        assert st["paused"] and "dropped" in st["error"]
+        assert st["retryAt"] / 1000 >= before + live_mod.PAUSED_RETRY - 1
+        assert st["retryEvery"] == live_mod.PAUSED_RETRY
+        lv.stop()
+        assert not lv.running and lv.status()["retryAt"] is None
+    finally:
+        lv.stop()
+        server.shutdown()
+
+
+def test_paused_live_view_tries_again_on_its_own(monkeypatch):
+    import time as _time
+
+    from pbmapper.device import live as live_mod
+
+    monkeypatch.setattr(live_mod, "RETRY_WAITS", (0.01, 0.01))
+    monkeypatch.setattr(live_mod, "PAUSED_RETRY", 0.3)
+    tries = []
+
+    def refuse(conn):
+        tries.append(_time.monotonic())
+        conn.close()
+
+    server = serve(refuse, "127.0.0.1", 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    lv = live_mod.LiveView(lambda rgb: None, ws_port=server.socket.getsockname()[1])
+    try:
+        lv.start("127.0.0.1")
+        deadline = _time.monotonic() + 5
+        while not lv.paused and _time.monotonic() < deadline:
+            _time.sleep(0.01)
+        paused_at, first = _time.monotonic(), len(tries)
+        assert lv.paused and first == live_mod.DROPS_TO_PAUSE
+        while len(tries) == first and _time.monotonic() < deadline:
+            _time.sleep(0.01)
+        assert len(tries) > first  # it tried again by itself...
+        assert tries[first] - paused_at >= 0.25  # ...after resting the link
     finally:
         lv.stop()
         server.shutdown()

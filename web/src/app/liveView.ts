@@ -34,6 +34,8 @@ let frame: Uint8Array | null = null
 let frameAt = 0
 let problem = ''
 let paused = false
+let retryAt: number | null = null // paused: when it tries again on its own (ms since 1970)
+let retryEvery = 0 // paused: seconds between its own tries
 let slow = false
 let shownFps: number | null = null // frames arriving each second
 let deviceFps: number | null = null // frames the Pixelblaze draws each second
@@ -143,6 +145,8 @@ function sync(): void {
 function showStatus(st: LiveStatus): void {
   problem = st.error
   paused = st.paused
+  retryAt = st.retryAt
+  retryEvery = st.retryEvery
   slow = st.slow
   shownFps = st.shownFps
   deviceFps = st.deviceFps
@@ -150,15 +154,25 @@ function showStatus(st: LiveStatus): void {
   for (const s of switches) s.resume.hidden = !paused
   // Every tab's status line: a slow link, said once in plain words.
   if (!streaming) startupNote('live', '')
-  else if (paused) startupNote('live', problem || 'The live view paused.', true)
+  else if (paused) startupNote('live', pausedText(), true)
   else if (slow) startupNote('live', `Your WiFi connection is slow: ${frameRates()}.`, true)
   else startupNote('live', '')
+}
+
+/** Why the live view paused, when it tries again on its own, and that Resume tries now. */
+function pausedText(): string {
+  const why = problem || 'Live view paused.'
+  if (retryAt === null) return `${why} Click Resume to try again.`
+  const at = new Date(retryAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  const every = Math.round(retryEvery / 60)
+  return `${why} It will try again at ${at} (every ${every} minute${every === 1 ? '' : 's'}), or click Resume to try now.`
 }
 
 /** Start the live view again after it paused itself. */
 export function resumeLive(): void {
   paused = false
   problem = ''
+  retryAt = null
   for (const s of switches) s.resume.hidden = true
   api()
     .device_live_resume()
@@ -196,8 +210,8 @@ function refresh(): void {
 export function liveCaption(): string | null {
   if (!document.body.classList.contains('live-preview')) return null
   const dev = connection.device()!
+  if (paused) return pausedText()
   if (problem) return problem
-  if (paused) return 'Live view paused.'
   const step = startupPhase(dev.address)
   if (step === 'previews') return `The live view starts after ${dev.name}'s pattern previews have loaded…`
   if (step === 'map') return `The live view starts after ${dev.name}'s map has loaded…`

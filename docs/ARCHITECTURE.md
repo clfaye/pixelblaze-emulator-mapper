@@ -149,8 +149,8 @@ two-view overlaps, with scale from the LED spacing, would remove this limit (see
   down: bursts of 1 s on and 1 s off, 1 s on and 3 s off, then one at a time at 4 and 1 fps. A lone stall (a
   pattern switch) steps down only briefly; a level that fails twice in 60 s is held off for 60 s, doubling to 5
   minutes. The page warns that the WiFi is slow 5 s after the first real step down, until the stream has run cleanly
-  for 10 s. At 1 fps and still struggling for 15 s, or after 3 dropped connections in a minute, it pauses (with a
-  Resume button). While any other request runs (`client.busy()`) it asks for nothing. One websocket stays open only while a preview
+  for 10 s. At 1 fps and still struggling for 15 s, or after 3 dropped connections in a minute, it pauses: it tries
+  again on its own every 3 minutes (`PAUSED_RETRY`), from the bottom, and the Resume button tries at once. While any other request runs (`client.busy()`) it asks for nothing. One websocket stays open only while a preview
   shows the device. The preview draws those
   colours on the device's own map (its Mapper source, or the stored map if there is none; normalized with its Fill /
   Contain exactly as the emulator does the app's map), re-read after a map is sent, or as a strip with no map.

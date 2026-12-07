@@ -638,7 +638,7 @@ class Api:
         return self.device_live_status()
 
     def device_live_resume(self) -> dict[str, Any]:
-        """Start the live view again after it paused itself (the connection was struggling)."""
+        """Try the live view again now after it paused itself (it also tries on its own every few minutes)."""
         if self._live is not None:
             self._live.resume()
         return self.device_live_status()
@@ -662,6 +662,8 @@ class Api:
                 "shownFps": None,
                 "deviceFps": None,
                 "slow": False,
+                "retryAt": None,
+                "retryEvery": 0,
             }
         return self._live.status()
 
