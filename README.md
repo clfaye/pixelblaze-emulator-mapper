@@ -5,8 +5,9 @@ page, for three things we always wanted from it:
 
 - **An emulator.** Write and run patterns on your PC, with or without a Pixelblaze on the desk. Same language, same
   fixed-point math, same sliders, and your PC's sound standing in for a sensor board.
-- **Previews on your real layout.** See any pattern on your own map, in 3D, from the emulator or live from the
-  Pixelblaze.
+- **The emulator and your Pixelblaze side by side.** Every tab shows both: the emulator's sequencer, playlist,
+  editor and map next to the Pixelblaze's, and on the right a live preview of each on your own map, in 3D. *Send to
+  Pixelblaze* and *Send to emulator* move playlists, patterns and maps between them.
 - **A 3D map from a few phone videos.** Play a scan pattern, walk around any jumble of LEDs (a tree, bushes, a
   sculpture) filming short clips, and get a 3D map you can send straight to the Pixelblaze. No measuring, no
   lighting one LED at a time.
@@ -19,8 +20,9 @@ The mapping method builds on [led-mapping](https://github.com/Dot-Fun/led-mappin
 code at once, decoded with an error-correcting code, then solved in 3D from several views. This app brings that idea
 to the Pixelblaze and to video clips from one phone; see *How it works*.
 
-It's laid out like the Pixelblaze's own web page (the same Patterns, Edit, Mapper and Settings tabs), so it should
-feel familiar if you already use that. If you want a more advanced IDE, with **shows** that combine and remix
+It's laid out like the Pixelblaze's own web page (the same Patterns, Edit, Mapper and Settings tabs, plus *Map from
+videos*), so it should feel familiar if you already use that; each tab has an emulator column and a Pixelblaze column,
+labelled as such. If you want a more advanced IDE, with **shows** that combine and remix
 patterns on a timeline, plus extras like brightness, knobs and power limits added to any pattern, have a look at
 [PXLBLZ-IDE](https://pxlblz-ide.whiteroomsoftware.com/) by White Room Software. It does that beautifully, and we
 didn't try to copy it; this app's library borrows some of its stock patterns and example shapes.
@@ -33,8 +35,9 @@ didn't try to copy it; this app's library borrows some of its stock patterns and
 3. **Scan:** in the *Map from videos* tab, set the pixel count and click *Play scan pattern on the
    Pixelblaze*.
 4. **Film:** about 10 seconds from each of 5 to 10 spots around the lights, 45 to 60 degrees apart. Hand-held is fine.
-5. **Build:** *Import videos…*, then *Build map*. Check *Weak spots* for places to film again, then *Send map to the
-   Pixelblaze*.
+5. **Build:** *Import videos…*, then *Build map*. Read the report and look the map over in the *Built map preview*
+   (*Show coverage* colours it by how sure each LED is), check *Weak spots* for places to film again, then *Send map
+   to the Pixelblaze* (and/or *to the emulator*).
 
 **AI connector:** switch on *Settings > AI connector* and an AI assistant on your computer (Claude Code, Cursor,
 VS Code…) can work the app for you over MCP: write and check patterns, try them in the emulator, look at the
@@ -54,16 +57,18 @@ fixed-point numbers (so overflow and rounding behave as on the device), the same
 functions, sliders, color pickers and other controls, and the same map. Use it to write and debug patterns without
 hardware, to try a pattern on your map before it goes to the device, or to browse a big library quickly.
 
-- **Where it shows:** the strip under the top bar, and the previews on the Patterns, Edit and Mapper tabs (1D, 2D or
-  3D, following the map). Sound-reactive patterns hear what the PC is playing.
+- **Where it shows:** two strips under the top bar, the Pixelblaze's above the emulator's, each with the pattern it
+  plays, its 1D / 2D / 3D / Sound tags and its own brightness; and the previews on the Patterns, Edit and Mapper tabs
+  (1D, 2D or 3D, following the map). Sound-reactive patterns hear what the PC is playing.
 - **Emulator and Pixelblaze side by side.** Patterns, Edit and Mapper each have an emulator column and a
   Pixelblaze column (sequencer and playlist, editor, pixel mapper), labelled as such, and on the right a
   **Pixelblaze preview** (the connected device's own LEDs live, on its map and pixel count, with a line naming the
   pattern it plays) above an **Emulator preview** (the pattern running here, on this app's map). *Send to
   Pixelblaze* and *Send to emulator* move playlists, code and maps between the two. The top-bar chip always shows
   which Pixelblaze is connected and what it's playing.
-- **Moving patterns back and forth:** the Patterns tab shows your **Library** (on this computer) next to the
-  patterns **On the Pixelblaze**. From the device: *Copy to library* (or *Update library copy* when they differ).
+- **Moving patterns back and forth:** the Patterns tab shows **Emulator patterns** (your library on this computer)
+  next to **Pixelblaze patterns**. From the device: *Edit* (opens it in the Pixelblaze editor and plays it),
+  *Copy to library* (or *Update library copy* when they differ).
   From the library: *Play on Pixelblaze* tries a pattern there without saving it, and *Save to Pixelblaze* adds it
   to the device's patterns (saving again updates that copy). Patterns also come in and go out as `.js` or `.epe`
   files, and from the [online pattern library](https://patterns.electromage.com/).
@@ -72,7 +77,9 @@ hardware, to try a pattern on your map before it goes to the device, or to brows
   the same as the emulator's (patterns, code, control settings and times), and *Send to emulator* does the
   reverse; both show what they will change and wait for OK.
 
-![The emulator's Patterns tab](docs/images/patterns.jpg)
+![The Patterns tab: the emulator's sequencer and playlist next to the Pixelblaze's, and both previews](docs/images/patterns.jpg)
+
+![The Edit tab: the Emulator editor next to the Pixelblaze editor, with the Pixelblaze's Vars Watch under its preview](docs/images/edit.jpg)
 
 ## Mapping from videos
 
@@ -99,7 +106,7 @@ The Quick start covers the steps; the details:
   clip that sees them best, with them circled in their colour and numbered, so you know where to film again. Maps use the Pixelblaze's 3D axes: x right,
   y up, z toward the front.
 
-![A 3D map in the Mapper, with the playing pattern drawn on it](docs/images/mapper.jpg)
+![The Mapper: the emulator's and the Pixelblaze's pixel maps side by side, each previewed in 3D](docs/images/mapper.jpg)
 
 ## Your Pixelblaze and your library
 

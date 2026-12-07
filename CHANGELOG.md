@@ -3,7 +3,12 @@
 What changes in each version. Versions follow [semantic versioning](https://semver.org/). Newest first; each version
 lists what was **Added**, **Changed** and **Fixed**.
 
-## Unreleased
+## 0.4.0 (2026-12-07)
+
+The emulator and your Pixelblaze side by side on every tab: each has its own sequencer and playlist, editor, pixel
+mapper and live preview, and *Send to Pixelblaze* / *Send to emulator* move playlists, code and maps between them.
+Map from videos gets its own tab, with a preview and a clearer, colour-coded report. The live view is steadier on weak
+WiFi and recovers from drop-outs by itself.
 
 ### Added
 

@@ -60,8 +60,8 @@ export async function openOnDevice(id: string, force = false): Promise<void> {
     if (!full) throw new Error(`Couldn’t read "${nameOf(id)}" from ${dev.name}.`)
     pid = id
     preview = full.preview
-    loaded = full.source
     editor.setValue(full.source)
+    loaded = editor.getValue() // as the editor holds it (it may tidy line endings): only real typing differs
     dirty = false
     $<HTMLInputElement>('pbEditName').value = full.name
     $('pbEditTitle').textContent = full.name
