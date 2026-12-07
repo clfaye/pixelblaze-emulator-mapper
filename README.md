@@ -81,6 +81,8 @@ hardware, to try a pattern on your map before it goes to the device, or to brows
 
 ![The Edit tab: the Emulator editor next to the Pixelblaze editor, with the Pixelblaze's Vars Watch under its preview](docs/images/edit.jpg)
 
+![The Mapper: the emulator's and the Pixelblaze's pixel maps side by side, each previewed in 3D](docs/images/mapper.jpg)
+
 ## Mapping from videos
 
 The Quick start covers the steps; the details:
@@ -103,10 +105,8 @@ The Quick start covers the steps; the details:
   (solid), **blue** found by one clip only (placed on its sight line using the wire), **yellow** filled in between
   found neighbours, **red** never seen (it says where: the start, the end or a long gap in the middle, and how it
   was placed). Blue, yellow and red are "weak". *Weak spots* shows a picture for each place weak LEDs cluster: the
-  clip that sees them best, with them circled in their colour and numbered, so you know where to film again. Maps use the Pixelblaze's 3D axes: x right,
-  y up, z toward the front.
-
-![The Mapper: the emulator's and the Pixelblaze's pixel maps side by side, each previewed in 3D](docs/images/mapper.jpg)
+  clip that sees them best, with them circled in their colour and numbered, so you know where to film again. Maps
+  use the Pixelblaze's 3D axes: x right, y up, z toward the front.
 
 ## Your Pixelblaze and your library
 
