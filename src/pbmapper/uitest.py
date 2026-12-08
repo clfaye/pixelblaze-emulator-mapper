@@ -189,11 +189,27 @@ def run_ui_test(
         summary = js("document.getElementById('scanSummary').innerText") or ""
         info["summary"] = summary
         check("map built", "map built" in summary, summary.splitlines()[:2])
-        check("map applied", "pixel map is live" in (js("document.getElementById('mapStatus').textContent") or ""))
+        check("report counts the LEDs", "found by two or more clips" in summary, summary.splitlines()[:3])
+        check("built map preview shows it", js("!document.getElementById('scanPrevBox').hidden"))
+        map_before = js("ace.edit(document.getElementById('mapText')).getValue()")
 
+        trimmed = False
         if js("!!document.getElementById('scanTrim')"):
             js("document.getElementById('scanTrim').click()")
             time.sleep(1.0)
+            trimmed = True
+        # A built map goes to the emulator only when asked (Send map to the emulator), not by itself.
+        check(
+            "map not sent to the emulator by itself",
+            js("ace.edit(document.getElementById('mapText')).getValue()") == map_before,
+        )
+        js("document.getElementById('scanSendEmu').click()")
+        time.sleep(1.0)
+        check(
+            "map sent to the emulator",
+            "pixel map is live" in (js("document.getElementById('mapStatus').textContent") or ""),
+        )
+        if trimmed:
             count = int(js("document.getElementById('setPixels').value"))
             entries = js("JSON.parse(ace.edit(document.getElementById('mapText')).getValue()).length")
             info["trimmed_to"] = count
@@ -224,11 +240,18 @@ def run_ui_test(
         if pb:
             _library_and_map_round_trip(js, pb, check, info)
 
+        playing = js("document.getElementById('nowName').textContent")
         js("document.getElementById('scanCoverage').click()")
         check(
-            "coverage pattern plays",
-            _wait(lambda: "Map coverage" in (js("document.getElementById('nowName').textContent") or ""), 5),
+            "coverage shows in the built map preview",
+            _wait(
+                lambda: js(
+                    "document.querySelector('#scanPrevModes button[data-show=\"coverage\"]').classList.contains('primary')"
+                ),
+                5,
+            ),
         )
+        check("coverage leaves the emulator alone", js("document.getElementById('nowName').textContent") == playing)
     except Exception as e:  # report it as a failed check
         log.exception("ui-test crashed")
         check("no errors", False, repr(e))
