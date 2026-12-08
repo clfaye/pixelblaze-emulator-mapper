@@ -82,7 +82,7 @@ function render(): void {
 export function setupDeviceStartup(): void {
   $('devStatusLine').hidden = true
   connection.onChange((dev) => {
-    const address = dev?.supported ? dev.address : ''
+    const address = dev && connection.usable() ? dev.address : ''
     if (address !== forAddress) startupBegin(address)
     // Not connected but still trying (start-up reconnect on a weak link): say so on every tab.
     const err = connection.error()

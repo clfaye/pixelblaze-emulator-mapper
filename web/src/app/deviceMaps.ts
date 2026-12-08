@@ -65,7 +65,7 @@ function pbPoints(): number[][] | null {
 async function loadDeviceMap(force = false): Promise<void> {
   const dev = connection.device()
   const line = $('mapDevState')
-  if (!dev || !dev.supported) {
+  if (!dev || !connection.usable()) {
     line.textContent = ''
     return
   }
@@ -195,10 +195,15 @@ export function setupDeviceMaps(): void {
     pbPoints()
   })
   connection.onChange((dev) => {
-    const usable = connection.usable()
+    const usable = connection.usable() // firmware 2.x too (its older map format, always Fill)
     $('mapDevBox').hidden = !usable
     $('pbMapBox').hidden = !usable
     $('pbMapOff').hidden = usable
+    // Firmware 2.x has no Contain: its maps always fill each axis.
+    const fitSel = $<HTMLSelectElement>('pbMapMode')
+    fitSel.disabled = usable && !connection.full()
+    fitSel.title = fitSel.disabled ? `Firmware ${dev?.firmware ?? ''} always stretches each axis (Fill)` : ''
+    if (fitSel.disabled) fitSel.value = 'fill'
     $('pbMapName').textContent = dev?.name ?? ''
     const key = dev && usable ? dev.address : ''
     if (key !== pbLoadedFor && key) {

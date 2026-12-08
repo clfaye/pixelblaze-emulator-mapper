@@ -1,9 +1,10 @@
 """A Pixelblaze's settings: which ones the app may change, and whole-device backups.
 
 Settings are read with ``getConfig`` and written as small JSON messages, the way the device's own
-Settings page does (checked against firmware 3.70). Only the settings in ``WRITABLE`` can be written;
-WiFi has its own guarded calls in the client, and the rest (sync groups, sensor inputs, the output
-expander, remote server) are left alone because a wrong value is hard to undo from here.
+Settings page does (checked against firmware 3.70). Everything that page can change can be changed here; only
+the settings in ``WRITABLE`` can be written. WiFi and the Output Expander's table have their own calls in the
+client. Following a leader (``leaderId``) and a remote server take control away from this app, so the page asks
+before changing those, and backups include them so a bad change can be undone.
 
 A device backup is one JSON file: the writable settings, the map (source text, stored data, Fill or
 Contain) and every saved pattern as the exact file the device keeps (name, preview, bytecode and
@@ -93,6 +94,21 @@ WRITABLE: dict[str, Any] = {
     "simpleUiMode": bool,
     "learningUiMode": bool,
     "mapperFit": _int_in({0, 1}),
+    # boards with two outputs (pb32e): pixels on each; pixelCount is their sum
+    "pixelCountO1": lambda v: int(_num(0, 5000)(v)),
+    "pixelCountO2": lambda v: int(_num(0, 5000)(v)),
+    # group sync: this controller's number in a group, the chip id of the one it follows (0: none), and how
+    # long it waits before playing its own patterns again when that one is gone
+    "nodeId": lambda v: int(_num(0, 65535)(v)),
+    "leaderId": lambda v: int(_num(0, 2**32 - 1)(v)),
+    "leaderGoneTimeout": _num(60, 86400),
+    # sensor board readings when following: 0 prefer the leader's, 1 prefer this controller's own
+    "soundSrc": _int_in({0, 1}),
+    "accelSrc": _int_in({0, 1}),
+    "lightSrc": _int_in({0, 1}),
+    "analogSrc": _int_in({0, 1}),
+    "remoteServer": _text(256),  # a websocket server that may control it ("" for none)
+    "sequencerEnable": bool,  # firmware 2.x: its sequencer (shuffle) on or off
 }
 
 # Settings that take effect only after the Pixelblaze restarts.

@@ -10,7 +10,11 @@ export interface DeviceInfo {
   firmware: string
   activeProgramId: string | null
   activeProgramName: string | null
-  supported: boolean
+  supported: boolean // firmware 3.5+: everything
+  /** full (3.5+), basic (2.x to 3.4: all but a playlist, changing WiFi and whole-device backups), none (older). */
+  level?: 'full' | 'basic' | 'none'
+  /** Found on the network but couldn't be read (device_find only). */
+  error?: string
   chipId: string
   mapFit: 'fill' | 'contain'
 }
@@ -40,6 +44,8 @@ export interface DevicePlaylist {
   mode: number
   running: boolean
   shuffleSeconds: number // each pattern's time in Shuffle all
+  fadeSeconds?: number | null // crossfade between patterns; null when the firmware has none
+  noPlaylist?: boolean // firmware 2.x: no playlist, only shuffling all patterns (on or off)
   activeProgramId: string | null
 }
 
@@ -117,6 +123,47 @@ export interface LiveStatus {
   slow: boolean // showing clearly fewer frames than the Pixelblaze draws
   retryAt: number | null // paused: when it tries again on its own (ms since 1970)
   retryEvery: number // paused: seconds between its own tries
+  /** What the Pixelblaze says about itself (its status messages): fps, mem, exp, renderType, uptime, storage. */
+  device?: DeviceStats
+}
+
+export interface DeviceStats {
+  fps?: number
+  mem?: number // pattern memory used
+  exp?: number // expansion boards: bit 1 sensor board, bit 2 six-axis
+  renderType?: number // 0 no render function, 1-3 1D-3D
+  uptime?: number // ms
+  storageSize?: number // bytes
+  storageUsed?: number
+  vmerr?: number
+}
+
+/** One output of an Output Expander (channel = board address * 8 + output). */
+export interface ExpanderChannel {
+  channel: number
+  type: number // 1 WS2812, 3 APA102 data, 4 APA102 clock
+  colorOrder: string
+  pixels: number
+  start: number
+}
+
+/** Another Pixelblaze on the network, as group sync sees it. */
+export interface DevicePeer {
+  id: number // chip id
+  name: string
+  address: string
+  isFollowing: boolean
+  followerCount: number
+  leaderId: number
+  nodeId: number
+}
+
+/** The Pixelblaze's own firmware updater: code 1 checking, 2/7 updating, 3 failed, 4 up to date, 5 update
+ * available, 6 done (restarting). */
+export interface UpgradeState {
+  code: number
+  progress?: string
+  version?: string
 }
 
 export interface PyApi {
@@ -181,7 +228,25 @@ export interface PyApi {
   /** Saves the changes; returns the keys that were sent. */
   device_set_settings(address: string, values: Record<string, unknown>): Promise<string[]>
   device_wifi_status(address: string): Promise<{ status?: number; ip?: string; ssid?: string; mac?: string }>
-  device_wifi(address: string, mode: 'AP' | 'CLIENT' | 'SETUP', ssid: string, passphrase: string): Promise<void>
+  /** remember: keep the password in Windows Credential Manager; useSaved: send the one kept there. */
+  device_wifi(
+    address: string,
+    mode: 'AP' | 'CLIENT' | 'SETUP',
+    ssid: string,
+    passphrase: string,
+    remember?: boolean,
+    useSaved?: boolean
+  ): Promise<void>
+  /** Whether a WiFi password is remembered on this PC for ssid (never the password). */
+  wifi_saved(ssid: string): Promise<{ available: boolean; saved: boolean }>
+  wifi_forget(ssid: string): Promise<void>
+  device_wifi_scan(address: string): Promise<{ ssid: string; rssi: number; secure: boolean }[]>
+  device_expander(address: string): Promise<ExpanderChannel[]>
+  device_set_expander(address: string, channels: ExpanderChannel[]): Promise<ExpanderChannel[]>
+  device_peers(address: string): Promise<DevicePeer[]>
+  device_set_leader(followerAddress: string, leaderId: number): Promise<void>
+  device_upgrade(address: string, action: 'state' | 'check' | 'update'): Promise<UpgradeState>
+  device_backup_file_system_image(address: string): Promise<void>
   /** Returns the saved path, or null if the user cancelled. Progress arrives via window.pbDevice. */
   device_backup(address: string): Promise<string | null>
   device_backup_open(): Promise<BackupSummary | null>
@@ -222,6 +287,7 @@ declare global {
       feed(rgbBase64: string): void
       status(st: LiveStatus): void
       vars?(values: Record<string, unknown>): void
+      readouts?(values: Record<string, number>): void
     }
   }
 }

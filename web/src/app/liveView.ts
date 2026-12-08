@@ -6,7 +6,7 @@
 // device's own page would: on the device's map with its pixel count and Fill / Contain, or as a strip when the
 // device has no map.
 
-import { api, message, type LiveStatus } from './bridge.ts'
+import { api, message, type DeviceStats, type LiveStatus } from './bridge.ts'
 import { connection } from './connection.ts'
 import { decodeFrame, expandLive } from './liveColors.ts'
 import { el } from './dom.ts'
@@ -179,6 +179,11 @@ export function resumeLive(): void {
 
 /** Who wants the playing pattern's variables when the Pixelblaze reports them (pbControls.ts). */
 export const varsListeners: ((values: Record<string, unknown>) => void)[] = []
+/** The playing pattern's readouts (showNumber / gauge values), from {getControls: "*"} on the live connection. */
+export const readoutListeners: ((values: Record<string, number>) => void)[] = []
+let deviceStats: DeviceStats = {}
+/** What the Pixelblaze last said about itself (fps, pattern memory, expansion boards, storage); {} when unknown. */
+export const liveDeviceStats = (): DeviceStats => (streaming ? deviceStats : {})
 
 /** Which preview the AI connector looks at (capture_preview, get_pixel_colors): both always show. */
 export const previewSource = (): Source => source
@@ -264,10 +269,15 @@ export function setupLiveView(): void {
       if (!paused) problem = ''
     },
     status(st: LiveStatus) {
-      if (st.address === streaming) showStatus(st)
+      if (st.address !== streaming) return
+      deviceStats = st.device ?? {}
+      showStatus(st)
     },
     vars(values: Record<string, unknown>) {
       for (const fn of varsListeners) fn(values)
+    },
+    readouts(values: Record<string, number>) {
+      for (const fn of readoutListeners) fn(values)
     },
   }
   for (const host of document.querySelectorAll<HTMLElement>('[data-preview-src]')) {

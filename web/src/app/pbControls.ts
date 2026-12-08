@@ -10,7 +10,7 @@ import { el } from './dom.ts'
 import { allPanes, paneParts } from './devicePreviews.ts'
 import { keptSource } from './devicePatterns.ts'
 import { devicePlaylistNow, reloadDevicePlaylist } from './devicePlaylist.ts'
-import { varsListeners } from './liveView.ts'
+import { readoutListeners, varsListeners } from './liveView.ts'
 import { editorOpen, editorSource, playEditorPattern } from './pbEditor.ts'
 import { type Control, patternControls } from './pbControlList.ts'
 import { rt } from './runtime.ts'
@@ -96,6 +96,30 @@ function render(box: HTMLElement): void {
       input.dataset.pbctl = c.name
       input.addEventListener('change', () => moved(c.name, input.checked ? 1 : 0, true))
       row.append(input, el('span'))
+    } else if (c.kind === 'trigger') {
+      // A button: the pattern's trigger function runs once each press (not kept, as on the Pixelblaze's page).
+      const b = el('button', { cls: 'btn xs', type: 'button', textContent: 'Trigger' })
+      b.addEventListener('click', (ev) => {
+        ev.preventDefault()
+        const dev = connection.device()
+        if (!dev) return
+        void api()
+          .device_live_send({ setControls: { [c.name]: 1 } })
+          .then((live) => (live ? undefined : api().device_set_active_controls(dev.address, { [c.name]: 1 }, false)))
+          .catch((e) => (b.title = message(e)))
+      })
+      row.append(b, el('span'))
+    } else if (c.kind === 'inputNumber') {
+      const input = el('input', { type: 'number', step: 'any', value: String(v[0] ?? 0) })
+      input.dataset.pbctl = c.name
+      input.addEventListener('change', () => moved(c.name, Number(input.value) || 0, true))
+      row.append(input, el('span'))
+    } else if (c.kind === 'showNumber' || c.kind === 'gauge') {
+      // Readouts: the pattern's own values, asked for a few times a second while they show (askReadouts).
+      const out =
+        c.kind === 'gauge' ? el('div', { cls: 'gauge' }, el('div')) : el('span', { cls: 'val', textContent: '…' })
+      out.dataset.pbreadout = c.name
+      row.append(out, c.kind === 'gauge' ? el('span', { cls: 'val', textContent: '' }) : el('span'))
     } else {
       const start =
         v.length >= 3
@@ -239,14 +263,43 @@ function askVars(now: number): void {
     .catch(() => undefined)
 }
 
+// -- Readouts (showNumber / gauge) ---------------------------------------------------------------
+
+let readoutsAsked = 0
+
+function showReadouts(got: Record<string, number>): void {
+  for (const p of allPanes())
+    for (const out of p.controls.querySelectorAll<HTMLElement>('[data-pbreadout]')) {
+      const v = got[out.dataset.pbreadout!]
+      if (typeof v !== 'number') continue
+      const text = Math.abs(v) >= 1000 ? v.toFixed(1) : v.toFixed(4)
+      if (out.classList.contains('gauge')) {
+        ;(out.firstElementChild as HTMLElement).style.width = `${Math.max(0, Math.min(1, v)) * 100}%`
+        const label = out.nextElementSibling
+        if (label) label.textContent = `${Math.round(Math.max(0, Math.min(1, v)) * 100)}%`
+      } else out.textContent = text
+    }
+}
+
+function askReadouts(now: number): void {
+  if (!connection.usable() || !list.some((c) => c.kind === 'showNumber' || c.kind === 'gauge')) return
+  if (now - readoutsAsked < VARS_EVERY_MS) return
+  readoutsAsked = now
+  void api()
+    .device_live_send({ getControls: '*' })
+    .catch(() => undefined)
+}
+
 /** About four times a second (frame.ts): follow the playing pattern, the notice, and ask for its variables. */
 export function updateDeviceExtras(now: number): void {
   void follow()
   updateNotice()
   askVars(now)
+  askReadouts(now)
 }
 
 export function setupPbControls(): void {
   setupVars()
+  readoutListeners.push(showReadouts)
   connection.onChange(() => void follow())
 }

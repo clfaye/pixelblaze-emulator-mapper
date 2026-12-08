@@ -4,6 +4,7 @@
 
 import { type DeviceInfo, api, message } from './bridge.ts'
 import { compileWithDevice } from './deviceCompiler.ts'
+import { compileProblem } from './firmwareText.ts'
 
 const ADDRESS_KEY = 'pbmapper:device'
 const AUTO_KEY = 'pbmapper:deviceAuto'
@@ -32,16 +33,28 @@ function load(key: string): string | null {
   }
 }
 
+/** A pattern's name from the device's pattern list (devicePatterns.ts sets it). */
+let nameOf: ((id: string) => string | undefined) | null = null
+
 function emit(): void {
+  // Firmware 2.x doesn't say what the playing pattern is called: take its name from the pattern list.
+  if (current && !current.activeProgramName && current.activeProgramId)
+    current.activeProgramName = nameOf?.(current.activeProgramId) ?? null
   for (const fn of listeners) fn(current)
 }
 
 export const connection = {
   device: (): DeviceInfo | null => current,
-  /** Connected to a device this app can control (firmware 3.5+). */
-  usable: (): boolean => !!current?.supported,
+  /** Connected to a device this app can work with (firmware 3.5+, or the basics on 2.x; see full()). */
+  usable: (): boolean => !!current && (current.supported || current.level === 'basic'),
+  /** Connected to one this app can do everything with (firmware 3.5+). */
+  full: (): boolean => !!current?.supported,
   error: (): string => lastError,
   rememberedAddress: (): string => load(ADDRESS_KEY) ?? '',
+  /** Where to look up a pattern's name when the device doesn't give it (its pattern list). */
+  setNameLookup(fn: (id: string) => string | undefined): void {
+    nameOf = fn
+  },
 
   onChange(fn: Listener): () => void {
     listeners.add(fn)
@@ -110,9 +123,16 @@ export const connection = {
     if (!dev) throw new Error('Connect to a Pixelblaze first.')
     const env = await api().device_compiler(dev.address)
     const out = await compileWithDevice(env, source)
-    if (!out.ok || !out.bytecode) throw new Error(`The Pixelblaze's compiler said: ${out.error}`)
+    if (!out.ok || !out.bytecode) throw new Error(compileProblem(String(out.error), dev))
     return out.bytecode
   },
+}
+
+/** Why a feature is off for an older Pixelblaze ("basic" level, firmware 2.x): one plain sentence. */
+export function needsNewerFirmware(what: string): string {
+  const dev = current
+  if (!dev) return ''
+  return `${dev.name} runs firmware ${dev.firmware}: ${what} needs firmware 3.5 or later (a Pixelblaze 3). Everything else works here.`
 }
 
 /** The key a saved pattern uses to remember its copy on this device. */

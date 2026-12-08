@@ -4,7 +4,7 @@
 
 import { addSplitter } from './splitters.ts'
 import { type BackupSummary, type DeviceInfo, api, message } from './bridge.ts'
-import { connection } from './connection.ts'
+import { connection, needsNewerFirmware } from './connection.ts'
 import { $, el } from './dom.ts'
 import { state } from './state.ts'
 import {
@@ -16,6 +16,8 @@ import {
   defaultSpeed,
   wifiProblem,
 } from './deviceOptions.ts'
+import { type ExtrasContext, expanderRow, firmwareRow, followersRow, leaderRow } from './deviceExtras.ts'
+import { confirmInline } from './confirmInline.ts'
 
 interface Field {
   key: string
@@ -26,7 +28,19 @@ interface Field {
   max?: number
   step?: number
   hint?: string
+  /** A row built by deviceExtras.ts instead of one control. */
+  custom?: (ctx: ExtrasContext) => HTMLElement
+  /** Shown only when this says so (default: when the Pixelblaze reports the setting). */
+  show?: (v: Record<string, unknown>) => boolean
+  /** Ask before saving a change (it takes control away from this app). */
+  confirm?: (value: unknown) => string
 }
+
+const SOURCE: Opt[] = [
+  [0, 'Prefer the leader’s'],
+  [1, 'Prefer its own'],
+]
+const following = (v: Record<string, unknown>) => Number(v.leaderId ?? 0) !== 0
 
 const GROUPS: [string, Field[]][] = [
   [
@@ -36,17 +50,37 @@ const GROUPS: [string, Field[]][] = [
       { key: 'brandName', label: 'Brand name', kind: 'text', hint: 'Replaces "Pixelblaze" on its web page.' },
       { key: 'discoveryEnable', label: 'Discovery and clock sync', kind: 'check' },
       { key: 'timezone', label: 'Time zone', kind: 'timezone', hint: 'Used by the auto-off timer and clock patterns.' },
+      {
+        key: 'remoteServer',
+        label: 'Remote server',
+        kind: 'text',
+        hint: 'A websocket server (URL) that may control it. Leave empty for none.',
+        confirm: (v) =>
+          v
+            ? 'A remote server can then change what this Pixelblaze plays and its settings, from outside this app.'
+            : '',
+      },
     ],
   ],
   [
     'LEDs',
     [
       { key: 'pixelCount', label: 'Pixels', kind: 'number', min: 1, max: 5000, step: 1 },
+      { key: 'pixelCountO1', label: 'Pixels on output 1', kind: 'number', min: 0, max: 5000, step: 1 },
+      { key: 'pixelCountO2', label: 'Pixels on output 2', kind: 'number', min: 0, max: 5000, step: 1 },
       { key: 'ledType', label: 'LED type', kind: 'select', options: LED_TYPES },
       { key: 'dataSpeed', label: 'Data speed', kind: 'select' },
       { key: 'colorOrder', label: 'Color order', kind: 'select', options: COLOR_ORDERS.map((c) => [c, c]) },
       { key: 'maxBrightness', label: 'Brightness limit %', kind: 'number', min: 0, max: 100, step: 1 },
       { key: 'brightness', label: 'Brightness', kind: 'range', min: 0, max: 1, step: 0.01 },
+      {
+        key: '_expander',
+        label: 'Output Expander',
+        kind: 'text',
+        custom: expanderRow,
+        show: (v) => Number(v.ledType) === 5,
+        hint: 'Each board’s eight outputs: LED type, first pixel and how many. The pixel count is their total.',
+      },
     ],
   ],
   [
@@ -64,7 +98,84 @@ const GROUPS: [string, Field[]][] = [
         hint: "Changing the mode doesn't start or stop it.",
       },
       { key: 'runSequencer', label: 'Running', kind: 'check' },
+      { key: 'sequencerEnable', label: 'Shuffle patterns', kind: 'check' },
       { key: 'sequenceTimer', label: 'Shuffle time (s)', kind: 'number', min: 1, max: 86400, step: 1 },
+      {
+        key: 'transitionDuration',
+        label: 'Crossfade (s)',
+        kind: 'number',
+        min: 0,
+        max: 3600,
+        step: 0.1,
+        hint: 'How long one pattern fades into the next. 0 switches straight away.',
+      },
+    ],
+  ],
+  [
+    'Group sync',
+    [
+      {
+        key: 'nodeId',
+        label: 'Node ID',
+        kind: 'number',
+        min: 0,
+        max: 65535,
+        step: 1,
+        hint: 'Its number in a group; patterns read it with nodeId().',
+      },
+      {
+        key: 'leaderId',
+        label: 'Follow',
+        kind: 'select',
+        custom: leaderRow,
+        hint: 'A follower plays what its leader plays, in time, and shares its sensor board.',
+      },
+      {
+        key: 'leaderGoneTimeout',
+        label: 'Leader gone after (s)',
+        kind: 'number',
+        min: 60,
+        max: 86400,
+        step: 1,
+        show: (v) => 'leaderGoneTimeout' in v && following(v),
+        hint: 'How long it waits before playing its own patterns again when the leader is gone (at least 60).',
+      },
+      {
+        key: 'soundSrc',
+        label: 'Sound from',
+        kind: 'select',
+        options: SOURCE,
+        show: (v) => 'soundSrc' in v && following(v),
+      },
+      {
+        key: 'lightSrc',
+        label: 'Light from',
+        kind: 'select',
+        options: SOURCE,
+        show: (v) => 'lightSrc' in v && following(v),
+      },
+      {
+        key: 'accelSrc',
+        label: 'Motion from',
+        kind: 'select',
+        options: SOURCE,
+        show: (v) => 'accelSrc' in v && following(v),
+      },
+      {
+        key: 'analogSrc',
+        label: 'Analog inputs from',
+        kind: 'select',
+        options: SOURCE,
+        show: (v) => 'analogSrc' in v && following(v),
+        hint: 'Sensor board readings: the leader’s, or this Pixelblaze’s own board.',
+      },
+      {
+        key: '_followers',
+        label: 'Followers',
+        kind: 'text',
+        custom: followersRow,
+        show: (v) => 'leaderId' in v,
+      },
     ],
   ],
   [
@@ -119,6 +230,7 @@ const GROUPS: [string, Field[]][] = [
       },
     ],
   ],
+  ['Firmware', [{ key: '_firmware', label: 'Firmware', kind: 'text', custom: firmwareRow, show: (v) => 'ver' in v }]],
 ]
 
 let values: Record<string, unknown> = {}
@@ -155,7 +267,14 @@ async function write(changes: Record<string, unknown>): Promise<void> {
   }
 }
 
-function control(f: Field): HTMLElement {
+/** Save one setting, asking first when the field says so. */
+function save(f: Field, value: unknown, ask: HTMLElement): void {
+  const question = f.confirm?.(value)
+  if (!question) return void write({ [f.key]: value })
+  void confirmInline(ask, question, 'Change it').then((ok) => (ok ? write({ [f.key]: value }) : renderForm()))
+}
+
+function control(f: Field, ask: HTMLElement): HTMLElement {
   const v = values[f.key]
   const id = `devset_${f.key}`
   if (f.kind === 'check') {
@@ -198,7 +317,7 @@ function control(f: Field): HTMLElement {
   input.value = String(v ?? '')
   input.addEventListener('change', () => {
     const val = f.kind === 'number' || f.kind === 'range' ? Number(input.value) : input.value
-    void write({ [f.key]: val })
+    save(f, val, ask)
   })
   return input
 }
@@ -209,8 +328,11 @@ function devRow(f: Field): HTMLElement {
   const label = el('label', { htmlFor: `devset_${f.key}`, textContent: f.label })
   if (needsRestart.has(f.key)) label.title = 'Takes effect after the Pixelblaze restarts'
   row.append(label)
-  if (f.key === 'pixelCount') {
-    const line = el('div', { cls: 'row2' }, control(f))
+  const ask = el('div')
+  if (f.custom && connection.device()) {
+    row.append(f.custom(extrasContext(connection.device()!)))
+  } else if (f.key === 'pixelCount') {
+    const line = el('div', { cls: 'row2' }, control(f, ask))
     const app = state.settings.pixelCount
     if (Number(values.pixelCount) !== app) {
       const b = el('button', { cls: 'btn xs', type: 'button', textContent: `Use ${app} (this app)` })
@@ -218,17 +340,45 @@ function devRow(f: Field): HTMLElement {
       line.append(b)
     } else line.append(el('span', { cls: 'muted small', textContent: 'same as this app' }))
     row.append(line)
-  } else row.append(control(f))
+    if (Number(values.ledType) === 5 || 'pixelCountO1' in values) {
+      const c = line.querySelector('input')
+      if (c) {
+        c.readOnly = true
+        c.title = 'The outputs below add up to this'
+      }
+    }
+  } else row.append(control(f, ask))
+  row.append(ask)
   const hint = [f.hint, needsRestart.has(f.key) ? 'Takes effect after a restart.' : ''].filter(Boolean).join(' ')
   if (hint) row.append(el('div', { cls: 'hint muted small', textContent: hint }))
   return row
 }
 
+function extrasContext(dev: DeviceInfo): ExtrasContext {
+  return {
+    dev,
+    values,
+    write,
+    rerender: renderForm,
+    status,
+    reload: () => {
+      loadedFor = ''
+      void load(dev)
+    },
+  }
+}
+
+const shown = (f: Field): boolean => (f.show ? f.show(values) : f.key in values)
+
 function renderForm(): void {
   for (const [, fields] of GROUPS)
     for (const f of fields) {
       const cell = document.querySelector<HTMLElement>(`[data-dev="${f.key}"]`)
-      if (cell) cell.replaceChildren(...(f.key in values ? [devRow(f)] : []))
+      if (!cell) continue
+      cell.replaceChildren(...(shown(f) ? [devRow(f)] : []))
+      // A row with nothing on either side (a setting this Pixelblaze doesn't have, no app counterpart) is hidden.
+      const row = cell.closest<HTMLElement>('.arow')
+      if (row) row.hidden = !cell.childElementCount && !row.firstElementChild?.childElementCount
     }
 }
 
@@ -339,7 +489,7 @@ async function load(dev: DeviceInfo): Promise<void> {
 // ── WiFi ────────────────────────────────────────────────────────────────────────────────────
 
 const HOME_KEY = 'pbmapper:homeWifi'
-const remember = (ssid: string) => {
+const remember_ = (ssid: string) => {
   try {
     localStorage.setItem(HOME_KEY, ssid)
   } catch {
@@ -360,20 +510,54 @@ const WIFI_TEXT: Record<WifiMode, { button: string; intro: string; confirm: stri
     intro:
       'The Pixelblaze makes its own WiFi network, for using it away from home. Join that network from your phone or computer to reach it, usually at 192.168.4.1.',
     confirm:
-      'I understand it leaves this network now and this app loses contact until I join its network. To come back, join its network and use "Join a network", or hold its button for a few seconds to put it back in setup mode.',
+      'It leaves this network now, and this app loses it until you join its network. To come back, use "Join a network" from there, or hold its button a few seconds for setup mode.',
   },
   CLIENT: {
     button: 'Join a network…',
-    intro:
-      'The Pixelblaze joins this WiFi network instead. The password goes to the device only; this app never saves it.',
+    intro: 'The Pixelblaze joins this WiFi network instead. It only uses 2.4 GHz networks.',
     confirm:
-      'I understand it restarts and gets a new address on that network; if the name or password is wrong it ends up in setup mode.',
+      'It restarts and gets a new address on that network; with a wrong name or password it ends up in setup mode.',
   },
   SETUP: {
     button: 'Restart in setup mode…',
     intro: 'The Pixelblaze forgets its WiFi and opens its setup network ("Pixelblaze_…"), as when it was new.',
-    confirm: 'I understand it leaves this network now and has to be set up again from its setup network.',
+    confirm: 'It leaves this network now and has to be set up again from its setup network.',
   },
+}
+
+/** Networks the Pixelblaze can see, as buttons that fill in the name. */
+function scanList(dev: DeviceInfo, ssid: HTMLInputElement, onPick: () => void): HTMLElement {
+  const box = el('div', { cls: 'wifiscan' })
+  const go = el('button', { cls: 'btn xs', type: 'button', textContent: 'Look for networks' })
+  go.title = 'The Pixelblaze lists the networks it can see (2.4 GHz only), strongest first'
+  const list = el('div', { cls: 'small' })
+  go.addEventListener('click', () => {
+    go.disabled = true
+    list.textContent = 'The Pixelblaze is looking…'
+    void api()
+      .device_wifi_scan(dev.address)
+      .then((nets) => {
+        list.textContent = nets.length ? '' : 'It sees no networks.'
+        for (const n of nets) {
+          const bars = n.rssi >= -60 ? '▂▄▆█' : n.rssi >= -70 ? '▂▄▆' : n.rssi >= -80 ? '▂▄' : '▂'
+          const b = el('button', {
+            cls: 'btn xs',
+            type: 'button',
+            textContent: `${bars} ${n.ssid}${n.secure ? ' 🔒' : ''}`,
+            title: `${n.rssi} dBm`,
+          })
+          b.addEventListener('click', () => {
+            ssid.value = n.ssid
+            onPick()
+          })
+          list.append(b, ' ')
+        }
+      })
+      .catch((e) => (list.textContent = message(e)))
+      .finally(() => (go.disabled = false))
+  })
+  box.append(go, list)
+  return box
 }
 
 function wifiForm(dev: DeviceInfo, mode: WifiMode, ssidNow: string): HTMLElement {
@@ -382,6 +566,25 @@ function wifiForm(dev: DeviceInfo, mode: WifiMode, ssidNow: string): HTMLElement
   const grid = el('div', { cls: 'form devset' })
   const ssid = el('input', { type: 'text', maxLength: 32 })
   const pass = el('input', { type: 'password', autocomplete: 'new-password' })
+  const remember = el('input', { type: 'checkbox' })
+  const saved = el('span', { cls: 'small muted' })
+  let useSaved = false
+  /** Whether a password is remembered on this PC for the typed name (the password itself stays in Python). */
+  const checkSaved = () => {
+    if (mode !== 'CLIENT') return
+    const name = ssid.value
+    void api()
+      .wifi_saved(name)
+      .then((r) => {
+        if (name !== ssid.value) return
+        remember.disabled = !r.available
+        useSaved = r.saved
+        pass.placeholder = r.saved ? 'Saved on this PC (or type a new one)' : ''
+        saved.textContent = r.saved ? 'A password for this network is saved on this PC.' : ''
+        check()
+      })
+      .catch(() => undefined)
+  }
   if (mode === 'AP') {
     ssid.value = String(values.name ?? dev.name).slice(0, 32)
     grid.append(el('label', { textContent: 'Network name' }), ssid)
@@ -392,30 +595,47 @@ function wifiForm(dev: DeviceInfo, mode: WifiMode, ssidNow: string): HTMLElement
   } else if (mode === 'CLIENT') {
     ssid.value = homeNetwork() || ssidNow
     grid.append(el('label', { textContent: 'Network name' }), ssid)
+    grid.append(el('div', { cls: 'hint' }, scanList(dev, ssid, checkSaved)))
     grid.append(el('label', { textContent: 'Password' }), pass)
+    grid.append(
+      el(
+        'div',
+        { cls: 'hint small' },
+        el('label', {}, remember, ' Remember it on this PC (Windows Credential Manager)'),
+        ' ',
+        saved
+      )
+    )
   }
   if (grid.childElementCount) form.append(grid)
-  const tick = el('input', { type: 'checkbox' })
-  form.append(el('label', { cls: 'confirm small' }, tick, el('span', { textContent: t.confirm })))
-  const go = el('button', { cls: 'btn danger', type: 'button', textContent: 'Switch now', disabled: true })
+  const go = el('button', { cls: 'btn danger', type: 'button', textContent: 'Switch…' })
   const cancel = el('button', { cls: 'btn', type: 'button', textContent: 'Cancel' })
   const msg = el('span', { cls: 'small muted' })
-  form.append(el('div', { cls: 'toolbar' }, go, cancel, msg))
+  const ask = el('div')
+  form.append(el('div', { cls: 'toolbar' }, go, cancel, msg), ask)
   const check = () => {
-    const problem = wifiProblem(mode, ssid.value, pass.value)
+    const problem = wifiProblem(mode, ssid.value, pass.value || (useSaved ? 'x'.repeat(8) : ''))
     msg.textContent = problem
     msg.className = 'small ' + (problem ? 'err' : 'muted')
-    go.disabled = !tick.checked || !!problem
+    go.disabled = !!problem
   }
   for (const e of [ssid, pass]) e.addEventListener('input', check)
-  tick.addEventListener('change', check)
+  ssid.addEventListener('change', checkSaved)
   cancel.addEventListener('click', () => void renderWifi(dev))
   go.addEventListener('click', async () => {
+    if (!(await confirmInline(ask, `${dev.name}: ${t.confirm}`, 'Switch now'))) return
     go.disabled = true
-    if (ssidNow) remember(ssidNow) // so "Join a network" can offer it later
+    if (ssidNow) remember_(ssidNow) // so "Join a network" can offer it later
     msg.textContent = 'Sending…'
     try {
-      await api().device_wifi(dev.address, mode, mode === 'SETUP' ? '' : ssid.value, mode === 'SETUP' ? '' : pass.value)
+      await api().device_wifi(
+        dev.address,
+        mode,
+        mode === 'SETUP' ? '' : ssid.value,
+        mode === 'SETUP' ? '' : pass.value,
+        remember.checked,
+        mode === 'CLIENT' && !pass.value && useSaved
+      )
       pass.value = ''
       const where =
         mode === 'AP'
@@ -431,11 +651,18 @@ function wifiForm(dev: DeviceInfo, mode: WifiMode, ssidNow: string): HTMLElement
       go.disabled = false
     }
   })
+  check()
+  checkSaved()
   return form
 }
 
 async function renderWifi(dev: DeviceInfo): Promise<void> {
   const card = $('devWifiCard')
+  if (!connection.full()) {
+    card.textContent =
+      needsNewerFirmware('changing its WiFi here') + ` Use its own page at http://${dev.address} for that.`
+    return
+  }
   card.textContent = 'Reading WiFi…'
   let ssidNow = ''
   let line: string
@@ -445,7 +672,7 @@ async function renderWifi(dev: DeviceInfo): Promise<void> {
     line = ssidNow
       ? `On the network "${ssidNow}" at ${String(w.ip ?? dev.address)}.`
       : `Running its own network at ${String(w.ip ?? dev.address)}.`
-    if (ssidNow) remember(ssidNow)
+    if (ssidNow) remember_(ssidNow)
   } catch (e) {
     line = `Couldn't read its WiFi: ${message(e)}`
   }
@@ -539,6 +766,10 @@ function showRestore(dev: DeviceInfo, sum: BackupSummary): void {
 function renderBackup(dev: DeviceInfo): void {
   const card = $('devBackupCard')
   card.textContent = ''
+  if (!connection.full()) {
+    card.textContent = needsNewerFirmware('a whole-device backup (its map is in an older format)')
+    return
+  }
   card.append(
     el('p', {
       cls: 'muted small',
@@ -618,7 +849,7 @@ export function setupDeviceSettings(): void {
   }
 
   connection.onChange((dev) => {
-    const on = !!dev?.supported
+    const on = connection.usable() // settings work on firmware 2.x too: only the ones it reports show
     $('devSettingsOff').hidden = on
     showDevice(on)
     $('devSetWho').textContent = dev ? `${dev.name} (${dev.address})` : ''
@@ -629,8 +860,8 @@ export function setupDeviceSettings(): void {
       return
     }
     goneNote = ''
-    if (!dev.supported) {
-      $('devSettingsOff').textContent = `${dev.name} has firmware ${dev.firmware}; this app needs 3.5 or newer.`
+    if (!on) {
+      $('devSettingsOff').textContent = `${dev.name} has firmware ${dev.firmware}; this app needs 2.0 or newer.`
       return
     }
     if (loadedFor !== dev.address) {

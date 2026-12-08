@@ -127,6 +127,9 @@ SUMMARY_EVERY = 30.0  # seconds between the log's live-view summaries
 Feed = Callable[[bytes], None]
 StatusFeed = Callable[[dict[str, Any]], None]
 VarsFeed = Callable[[dict[str, Any]], None]
+# Status message fields kept for the page (as the Pixelblaze's own status menu shows them): frames a second, pattern
+# memory, expansion boards (bit 1 sensor board, bit 2 six-axis), pattern kind (0 none, 1-3 1D-3D), uptime (ms), storage.
+STAT_KEYS = ("fps", "mem", "exp", "renderType", "uptime", "storageSize", "storageUsed", "vmerr")
 OUTBOX_MAX = 20  # messages waiting to go out on the live connection (older ones are dropped first)
 
 
@@ -425,11 +428,21 @@ class RateControl:
 
 class LiveView:
     def __init__(
-        self, feed: Feed, ws_port: int = 81, on_status: StatusFeed | None = None, on_vars: VarsFeed | None = None
+        self,
+        feed: Feed,
+        ws_port: int = 81,
+        on_status: StatusFeed | None = None,
+        on_vars: VarsFeed | None = None,
+        on_readouts: VarsFeed | None = None,
     ) -> None:
         self._feed = feed
         self._on_status = on_status
         self._on_vars = on_vars
+        self._on_readouts = on_readouts  # the playing pattern's showNumber / gauge values ({"getControls": "*"})
+        # What the Pixelblaze says about itself in its status messages (fps, pattern memory, expansion boards,
+        # uptime, storage), for the page's status line.
+        self.device_stats: dict[str, Any] = {}
+        self._yielded = False  # closed the connection for a request (an older device), not because it failed
         # Small messages for the device sent on the live connection itself (controls while dragging, asking for
         # the pattern's variables): a separate request would pause the live view each time.
         self._outbox: deque[str] = deque(maxlen=OUTBOX_MAX)
@@ -471,6 +484,7 @@ class LiveView:
             "slow": r.slow_at(now),  # the WiFi link is known to be slow
             "retryAt": self.retry_at * 1000 if r.paused and self.retry_at else None,  # ms since 1970
             "retryEvery": PAUSED_RETRY,
+            "device": dict(self.device_stats),
         }
 
     def start(self, address: str) -> None:
@@ -480,6 +494,8 @@ class LiveView:
         self.stop()
         self.address, self.error = address, ""
         self.rate = RateControl()
+        self.device_stats = {}
+        device_client.live_connected[address] = lambda: self._open
         self._launch(old)
 
     def resume(self) -> None:
@@ -538,6 +554,7 @@ class LiveView:
         while not stop.is_set() and not self.rate.paused:
             while device_client.busy() and not stop.is_set():
                 stop.wait(TICK)  # open the live view between requests, not on top of one
+            self._yielded = False
             c = connlog.begin(self.address, "ws", "live view", long_lived=True)
             outcome = "ok"
             self._summary_frames = 0
@@ -567,6 +584,8 @@ class LiveView:
                 connlog.end(c, outcome, f"{self._summary_frames} frames since the last summary, {self._rate_text()}")
             if stop.is_set() or self.rate.paused:
                 break
+            if self._yielded:
+                continue  # let go for a request (an older device): back as soon as it's done
             wait = RETRY_WAITS[min(max(failures, 1), len(RETRY_WAITS)) - 1]
             log.info("live view of %s: reconnecting in %g s", self.address, wait)
             self._push()
@@ -586,6 +605,10 @@ class LiveView:
         self._ping_busy = False
         self._rtt_result: list[float | None] = []
         while not stop.is_set() and not r.paused:
+            if device_client.busy() and self.address in device_client.SINGLE_SLOT:
+                # An older device can't take the request's connection while this one is open: close it.
+                self._yielded = True
+                return
             if device_client.busy():
                 # Another request is talking to the device: one conversation at a time, so ask for nothing
                 # (and judge nothing) until it's done, then start judging afresh.
@@ -699,6 +722,13 @@ class LiveView:
                 self._on_vars(data["vars"])
             if isinstance(data, dict) and isinstance(data.get("fps"), int | float) and data["fps"] > 0:
                 self.rate.device(float(data["fps"]), time.monotonic())
+            if isinstance(data, dict):
+                for k in STAT_KEYS:
+                    if k in data:
+                        self.device_stats[k] = data[k]
+                readouts = (data.get("controls") or {}).get("*") if isinstance(data.get("controls"), dict) else None
+                if isinstance(readouts, dict) and self._on_readouts is not None:
+                    self._on_readouts(readouts)
 
     def _judge(self, now: float) -> None:
         r = self.rate

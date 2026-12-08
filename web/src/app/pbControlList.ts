@@ -1,7 +1,8 @@
-// The controls a Pixelblaze pattern's code exports (sliders, colour pickers, toggles), for the Pixelblaze controls
+// The controls a Pixelblaze pattern's code exports (sliders, colour pickers, toggles, trigger buttons, number inputs,
+// and the readouts: shown numbers and gauges), for the Pixelblaze controls
 // under its preview (pbControls.ts). No page here, so it can be tested on its own.
 
-export type Kind = 'slider' | 'hsvPicker' | 'rgbPicker' | 'toggle'
+export type Kind = 'slider' | 'hsvPicker' | 'rgbPicker' | 'toggle' | 'trigger' | 'inputNumber' | 'showNumber' | 'gauge'
 export interface Control {
   name: string
   kind: Kind
@@ -12,7 +13,9 @@ export interface Control {
  * "Max Level"). */
 export function patternControls(source: string): Control[] {
   const out: Control[] = []
-  for (const m of source.matchAll(/export\s+function\s+(slider|hsvPicker|rgbPicker|toggle)(\w*)\s*\(/g)) {
+  for (const m of source.matchAll(
+    /export\s+function\s+(slider|hsvPicker|rgbPicker|toggle|trigger|inputNumber|showNumber|gauge)(\w*)\s*\(/g
+  )) {
     const kind = m[1] as Kind
     const rest = m[2] ?? ''
     const label =

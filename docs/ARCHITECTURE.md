@@ -169,8 +169,23 @@ two-view overlaps, with scale from the LED spacing, would remove this limit (see
   when it ends: what it was for, time to connect, how long it lasted, how it ended, and how many other
   connections to the same device were open. A Pixelblaze has only a few websocket slots; this shows who used them.
 - **WiFi**: `GET /wifistatus` and `POST /wifisave` (form: `mode` CLIENT, AP or SETUP, `ssid`, `passphrase`,
-  `discover`), as the device's WiFi page sends them. The password is never logged or stored. Only tested against
-  the fake device so far.
+  `discover`), as the device's WiFi page sends them; `GET /wifiscan` lists the networks it sees (`{"scanning": true}`
+  until done). The password is never logged; a remembered one lives in Windows Credential Manager
+  (`credentials.py`), read only by Python. Switching is only tested against the fake device so far.
+- **The rest of its Settings page** (checked against firmware 3.70): sync and sensor-source settings are plain
+  settings (`settings.py`); the Output Expander's table is a binary frame of type 9, sent with `getConfig` and
+  written back the same way (`device/expander.py`); `{"getPeers": 1}` lists other Pixelblazes; the firmware updater
+  is `{"upgradeVersion": "check" | "update", "getUpgradeState": true}` (`upgradeState.code`: 1 checking, 2/7
+  updating, 3 failed, 4 up to date, 5 update available, 6 done); status messages carry `fps`, `mem`, `exp`
+  (expansion boards), `uptime` and storage, which the live view passes on.
+- **Firmware levels** (`DeviceInfo.level`): *full* for 3.5+; *basic* for 2.x (checked on 2.23). On 2.x the page
+  holds its compiler too, laid out differently (constants written plainly, no `hardwareVariant`: it is always an
+  ESP8266; `protocol.compiler_env` handles both); saved patterns are the same PBP format, live code the same
+  `setCode` + bytecode frames; maps are format 1 (`encode_map_v1`: one byte per coordinate, each axis stretched,
+  no Contain), sent as a type-8 frame and kept with `savePixelMap` (the device writes `/pixelmap.dat` itself). It
+  has no playlist (only `sequencerEnable`, shuffling all) and no `/wifistatus`, so those parts say they need 3.5.
+  Older units have very few websocket slots: the live view and one request at a time fit, a third connection
+  doesn't.
 
 The protocol was learned from [pixelblaze-client](https://github.com/zranger1/pixelblaze-client) and
 [PXLBLZ-IDE](https://github.com/jon-whiteroomsoftware/PXLBLZ-IDE), and checked on a Pixelblaze 3 (firmware 3.70).

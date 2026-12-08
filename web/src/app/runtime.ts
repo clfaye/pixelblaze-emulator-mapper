@@ -31,6 +31,9 @@ export const rt = {
   /** Sequencer: when the current pattern started, and the position in the playlist. */
   seqStartedAt: performance.now(),
   playlistPos: 0,
+  /** Crossfade: the outgoing pattern's last frame and when the fade began (null: no fade running). */
+  fadeFrom: null as Float32Array | null,
+  fadeStart: 0,
   /** Edit tab: which saved pattern is in the editor, and whether it has unsaved changes. */
   editingId: null as string | null,
   editDirty: false,
@@ -144,6 +147,11 @@ export function runSource(source: string, controlsFor: string | null): { msg: st
 export function activate(id: string, opts: { keepEditor?: boolean } = {}): void {
   const p = patternById(id)
   if (!p) return
+  // Crossfade (like the Pixelblaze's): keep the outgoing pattern's last frame and fade from it (frame.ts).
+  if ((state.fadeSeconds ?? 0) > 0 && emu.colors.length) {
+    rt.fadeFrom = Float32Array.from(emu.colors)
+    rt.fadeStart = performance.now()
+  }
   state.activeId = id
   rt.editorLive = false
   const err = runSource(p.source, p.id)

@@ -153,15 +153,20 @@ you ask (plus a quick check of what's playing every 15 seconds), and reconnects 
   is the device. Settings > *Download backup* saves the whole library.
 - **Device settings.** The Settings tab shows this app's settings next to the connected Pixelblaze's own, each on
   the same row as its counterpart: name, LED
-  type and data speed, color order, brightness, sequencer, auto-off timer, CPU speed and the web-page modes. Changes
-  save to the device straight away; the ones that need a restart say so.
+  type and data speed, color order, brightness, sequencer and crossfade, auto-off timer, CPU speed, the web-page
+  modes, the Output Expander's table, group sync (following a leader, followers, sensor board sources), the remote
+  server and firmware updates: everything its own Settings page has. Changes save to the device straight away; the
+  ones that need a restart say so, and the ones that take control away from this app ask first.
 - **Device backup.** *Back up this Pixelblaze* saves one file with its settings, map and every saved pattern (never
   WiFi details). *Restore from a backup* shows what's in it and lets you pick settings, map and/or patterns; it adds
   or replaces patterns but never deletes any, and keeps the target's own name when restoring onto another controller.
 - **WiFi and standalone use.** *Switch to its own network (access point)* makes the Pixelblaze run its own WiFi
-  network, for using it away from home; *Join a network* and *Restart in setup mode* bring it back. Each asks you to
-  confirm first, because the device leaves the network at once. The password goes to the device only. (Not yet
-  tried on hardware.)
+  network, for using it away from home; *Join a network* (with a list of the networks it can see) and *Restart in
+  setup mode* bring it back. Each asks you to confirm first, because the device leaves the network at once. The
+  password goes to the device only, or, if you tick it, into Windows Credential Manager for next time.
+- **Older Pixelblazes.** Firmware 2.x works too: preview, editing and saving its patterns (with its own compiler;
+  a pattern using something newer says so), its map (its older format, always Fill), controls, settings, its
+  shuffle sequencer and firmware updates. A playlist, changing its WiFi and whole-device backups need 3.5.
 
 ## AI connector (MCP)
 
@@ -174,7 +179,9 @@ the Pixelblaze.
   (`http://127.0.0.1:48651/mcp`) and needs the token shown there. *New token* locks out earlier setups.
 - **You stay in charge of the Pixelblaze:** playing or saving a pattern on it, or replacing its map, asks you in the
   window first (*Allow* / *Don't allow*, optionally for the rest of the session; you can turn the question off in
-  *Settings > AI connector*). There is no access to its WiFi or settings. Deleting a library pattern the AI didn't add asks too.
+  *Settings > AI connector*). Changing its settings, switching its WiFi or updating its firmware asks every time,
+  and for WiFi you type the password in the window: the AI never sees it. Deleting a library pattern the AI didn't
+  add asks too.
 - **A map it sets can be undone** from the Mapper.
 - **Setting up a tool:** *Copy Claude Code command* gives a `claude mcp add …` line to run once in a terminal.
   *Copy JSON settings* gives an `mcpServers` entry (URL plus `Authorization` header) for tools configured with JSON,

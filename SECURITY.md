@@ -8,6 +8,9 @@ connections:
 - **Nothing else** accepts connections. The app connects out to Pixelblazes you choose and, for the online library,
   to patterns.electromage.com.
 
+WiFi passwords go only to the Pixelblaze. If you tick *Remember it on this PC*, the password is kept in Windows
+Credential Manager, never in the app's files, logs or backups, and never shown to the page or the AI connector.
+
 ## Reporting a problem
 
 If you find a security problem, please don't open a public issue. Use GitHub's private

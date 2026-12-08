@@ -18,8 +18,9 @@ capture_preview (look at it) -> save_pattern.
 
 Tools that change the Pixelblaze itself (play_on_device, save_to_device, set_device_playlist,
 send_map_to_device) ask the user to allow them in the app window first, unless the user turned that off; if the
-user declines, the tool says so: don't retry it unasked. There is no tool for the Pixelblaze's WiFi or system
-settings, on purpose."""
+user declines, the tool says so: don't retry it unasked. Its settings, WiFi and firmware (set_device_settings,
+set_device_wifi, device_firmware update) always ask, every time. For WiFi the user types the password in the
+app's window: never ask them for it in the chat."""
 
 GUIDE = """\
 # Writing Pixelblaze patterns (for this app and a real Pixelblaze 3)
@@ -339,9 +340,59 @@ TOOLS: list[dict[str, Any]] = [
         destructive=True,
         device=True,
     ),
+    _tool(
+        "get_device_settings",
+        "Read the Pixelblaze's settings",
+        "All settings the connected Pixelblaze reports (name, LEDs, sequencer, sync, auto-off…), which of them can be"
+        " changed, and which need a restart.",
+        read_only=True,
+        device=True,
+    ),
+    _tool(
+        "set_device_settings",
+        "Change the Pixelblaze's settings",
+        "Change settings on the connected Pixelblaze, saved on it (keys as get_device_settings lists them). Always"
+        " asks the user in the window first.",
+        {"values": {"type": "object", "description": 'Settings to change, e.g. {"brightness": 0.5}.'}},
+        ["values"],
+        destructive=True,
+        device=True,
+    ),
+    _tool(
+        "set_device_wifi",
+        "Switch the Pixelblaze's WiFi",
+        "Make the Pixelblaze join a network (CLIENT), run its own (AP), or forget its WiFi (SETUP). It leaves this"
+        " network at once. Always asks the user, who types the password in the window (never pass one).",
+        {
+            "mode": {"type": "string", "enum": ["CLIENT", "AP", "SETUP"]},
+            "ssid": {"type": "string", "description": "The network to join or create (not for SETUP)."},
+        },
+        ["mode"],
+        destructive=True,
+        device=True,
+    ),
+    _tool(
+        "device_firmware",
+        "Check or update the Pixelblaze's firmware",
+        "check: ask the Pixelblaze's own updater whether new firmware exists. update: install it (it downloads it"
+        " itself and restarts; always asks the user first).",
+        {"action": {"type": "string", "enum": ["check", "update"]}},
+        ["action"],
+        destructive=True,
+        device=True,
+    ),
 ]
 
-_DEVICE_WRITES = {"play_on_device", "save_to_device", "send_map_to_device", "set_device_playlist", "delete_pattern"}
+_DEVICE_WRITES = {
+    "play_on_device",
+    "save_to_device",
+    "send_map_to_device",
+    "set_device_playlist",
+    "delete_pattern",
+    "set_device_settings",
+    "set_device_wifi",
+    "device_firmware",
+}
 
 
 def timeout_for(name: str) -> float:

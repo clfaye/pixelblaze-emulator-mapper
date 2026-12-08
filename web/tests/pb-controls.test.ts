@@ -19,3 +19,21 @@ function sliderHidden(v) {}
     { name: 'toggleMirror', kind: 'toggle', label: 'Mirror' },
   ])
 })
+
+test('buttons, number inputs and readouts are controls too', () => {
+  const src = `
+export function triggerFireLasers() {}
+export function inputNumberScale(v) {}
+export function showNumberEnergyAverage() { return 1 }
+export function gaugeLightLevel() { return 0.5 }
+`
+  assert.deepEqual(
+    patternControls(src).map((c) => [c.kind, c.label]),
+    [
+      ['trigger', 'Fire Lasers'],
+      ['inputNumber', 'Scale'],
+      ['showNumber', 'Energy Average'],
+      ['gauge', 'Light Level'],
+    ]
+  )
+})

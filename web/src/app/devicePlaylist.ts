@@ -15,6 +15,9 @@ import {
   libraryMenuExtras,
   saveThere,
 } from './devicePatterns.ts'
+import { duration, sequencerLine } from './sequencerText.ts'
+
+export { duration }
 
 export const DEFAULT_SECONDS = 60
 
@@ -32,17 +35,6 @@ function say(text: string, kind: '' | 'ok' | 'err' = ''): void {
 
 const nameOf = (id: string): string | undefined => deviceList().find((p) => p.id === id)?.name
 
-/** "1 h 5 min", "2 min 30 s", "45 s". */
-export function duration(ms: number): string {
-  const s = Math.round(ms / 1000)
-  const h = Math.floor(s / 3600)
-  const m = Math.floor((s % 3600) / 60)
-  const r = s % 60
-  if (h) return m ? `${h} h ${m} min` : `${h} h`
-  if (m) return r ? `${m} min ${r} s` : `${m} min`
-  return `${r} s`
-}
-
 /** The device's playlist and sequencer as last read (null before it was read). */
 export const devicePlaylistNow = (): DevicePlaylist | null => pl
 
@@ -51,7 +43,7 @@ export const reloadDevicePlaylist = (): Promise<void> => load()
 
 async function load(): Promise<void> {
   const dev = connection.device()
-  if (!dev?.supported || loading) return
+  if (!dev || !connection.usable() || loading) return
   loading = true
   loadedFor = dev.address // also after a failure: Refresh tries again, the pattern list's updates don't
   try {
@@ -96,7 +88,7 @@ async function jump(index: number): Promise<void> {
   if (!dev || !pl) return
   try {
     pl = await api().device_playlist_position(dev.address, index)
-    say(`Playing entry ${index + 1}.`, 'ok')
+    say('') // the line under the buttons says what plays now
     await connection.refresh()
   } catch (e) {
     say(message(e), 'err')
@@ -118,10 +110,16 @@ async function setSequencer(values: Record<string, unknown>, done: string): Prom
   await connection.refresh()
 }
 
-const MODES = ['Off', 'Shuffle All', 'Playlist']
-
 function setMode(mode: number): void {
   if (!pl) return
+  if (pl.noPlaylist) {
+    // Firmware 2.x: its sequencer only shuffles, on or off.
+    void setSequencer(
+      { sequencerEnable: mode === 1 },
+      mode === 1 ? 'The Pixelblaze shuffles all its patterns.' : 'Sequencer off: it keeps playing the pattern it is on.'
+    )
+    return
+  }
   if (mode === 2 && !pl.items.length) {
     say('Add some patterns to its playlist first.', 'err')
     return
@@ -157,15 +155,15 @@ async function step(dir: 1 | -1): Promise<void> {
     j = i
     while (j === i) j = Math.floor(Math.random() * pats.length)
   }
-  await playOne(pats[j]!.id, pats[j]!.name)
+  await playOne(pats[j]!.id)
 }
 
-async function playOne(id: string, name: string): Promise<void> {
+async function playOne(id: string): Promise<void> {
   const dev = connection.device()
   if (!dev) return
   try {
     await api().device_play(dev.address, id)
-    say(`Playing "${name}" on ${dev.name}.`, 'ok')
+    say('')
     await connection.refresh()
   } catch (e) {
     say(message(e), 'err')
@@ -185,6 +183,7 @@ function renderSequencer(): void {
   for (const b of document.querySelectorAll<HTMLButtonElement>('#devSeqMode button')) {
     b.classList.toggle('active', !!pl && Number(b.dataset.mode) === pl.mode)
     b.disabled = !pl
+    b.hidden = b.dataset.mode === '2' && !!pl?.noPlaylist
   }
   const play = $<HTMLButtonElement>('devSeqPlay')
   play.textContent = pl && pl.mode !== 0 && !pl.running ? '▶ Play' : '⏸ Pause'
@@ -197,29 +196,42 @@ function renderSequencer(): void {
   const secs = $<HTMLInputElement>('devShuffleSecs')
   if (document.activeElement !== secs) secs.value = String(Math.round(pl?.shuffleSeconds ?? 15))
   secs.disabled = !pl
+  const fade = $<HTMLInputElement>('devFadeSecs')
+  $('devFadeBox').hidden = typeof pl?.fadeSeconds !== 'number'
+  if (document.activeElement !== fade) fade.value = String(pl?.fadeSeconds ?? 0)
   const info = $('devSeqInfo')
   if (!pl || !dev) {
     info.textContent = ''
     return
   }
-  const playing = dev.activeProgramName ? `"${dev.activeProgramName}"` : 'its pattern'
-  info.textContent =
-    pl.mode === 0
-      ? `Sequencer off: it stays on ${playing}.`
-      : !pl.running
-        ? `${MODES[pl.mode]}, paused on ${playing}.`
-        : pl.mode === 1
-          ? `Shuffling all its patterns, ${duration(pl.shuffleSeconds * 1000)} each: now ${playing}.`
-          : `Playing its playlist: entry ${currentIndex(pl, dev.activeProgramId) + 1} of ${pl.items.length}, ${playing}.`
+  info.textContent = sequencerLine({
+    mode: pl.mode as 0 | 1 | 2,
+    running: pl.running,
+    playing: dev.activeProgramName ?? '',
+    entry: currentIndex(pl, dev.activeProgramId),
+    entries: pl.items.length,
+    shuffleSeconds: pl.shuffleSeconds,
+  })
 }
 
 function render(): void {
   const dev = connection.device()
-  if (!dev?.supported) return
+  if (!dev || !connection.usable()) return
   $('devPlName').textContent = dev.name
   const box = $('devPlaylist')
   box.textContent = ''
   renderSequencer()
+  if (pl?.noPlaylist) {
+    $<HTMLButtonElement>('devPlCopy').hidden = true
+    $<HTMLButtonElement>('devPlClear').hidden = true
+    box.append(
+      el('div', {
+        cls: 'empty small muted',
+        textContent: `Firmware ${dev.firmware} has no playlist: its sequencer shuffles all its patterns (Shuffle All).`,
+      })
+    )
+    return
+  }
   $<HTMLButtonElement>('devPlCopy').hidden = !pl?.items.length
   const clear = $<HTMLButtonElement>('devPlClear')
   clear.hidden = !pl?.items.length
@@ -309,7 +321,9 @@ function render(): void {
 
 export function setupDevicePlaylist(): void {
   deviceRowExtras.push((id, name, add) =>
-    add('+ Playlist', () => void addToPlaylist(id, name), 'Add it to the end of the Pixelblaze’s playlist')
+    pl?.noPlaylist
+      ? undefined
+      : add('+ Playlist', () => void addToPlaylist(id, name), 'Add it to the end of the Pixelblaze’s playlist')
   )
   libraryMenuExtras.push((p) => [
     'Save there and add to its playlist',
@@ -332,7 +346,7 @@ export function setupDevicePlaylist(): void {
   // several requests at once, and the playlist needs the names anyway).
   deviceListHooks.push(() => {
     const dev = connection.device()
-    if (dev?.supported && dev.address !== loadedFor) void load()
+    if (dev && connection.usable() && dev.address !== loadedFor) void load()
     else render()
   })
   for (const b of document.querySelectorAll<HTMLButtonElement>('#devSeqMode button'))
@@ -340,7 +354,7 @@ export function setupDevicePlaylist(): void {
   $('devSeqPlay').addEventListener('click', () => {
     if (pl && pl.mode !== 0)
       void setSequencer(
-        { runSequencer: !pl.running },
+        pl.noPlaylist ? { sequencerEnable: !pl.running } : { runSequencer: !pl.running },
         pl.running ? 'Paused: it stays on the pattern it is playing.' : 'Carrying on.'
       )
   })
@@ -348,7 +362,7 @@ export function setupDevicePlaylist(): void {
   $('devSeqPrev').addEventListener('click', () => void step(-1))
   $('devSeqRestart').addEventListener('click', () => {
     const dev = connection.device()
-    if (dev?.activeProgramId) void playOne(dev.activeProgramId, dev.activeProgramName ?? 'its pattern')
+    if (dev?.activeProgramId) void playOne(dev.activeProgramId)
   })
   $<HTMLInputElement>('devShuffleSecs').addEventListener('change', (e) => {
     const input = e.target as HTMLInputElement
@@ -359,6 +373,18 @@ export function setupDevicePlaylist(): void {
       return
     }
     void setSequencer({ sequenceTimer: v }, `Shuffling plays each pattern for ${duration(v * 1000)}.`)
+  })
+  $<HTMLInputElement>('devFadeSecs').addEventListener('change', (e) => {
+    const v = Number((e.target as HTMLInputElement).value)
+    if (!(v >= 0 && v <= 3600)) {
+      say('Use 0 to 3600 seconds.', 'err')
+      renderSequencer()
+      return
+    }
+    void setSequencer(
+      { transitionDuration: v },
+      v ? `Patterns crossfade over ${v} s.` : 'Patterns switch straight away (no crossfade).'
+    )
   })
   $('devPlRefresh').addEventListener('click', () => void load())
   $('devPlClear').addEventListener('click', () => {

@@ -19,6 +19,8 @@ export const code = {
   },
 }
 let errorLine = 0
+/** The editor's code doesn't compile (the last version that did keeps playing), or null. */
+export let editorError: { msg: string; line: number } | null = null
 
 export function refreshGutter(): void {
   codeEditor.resize()
@@ -50,6 +52,7 @@ export function loadIntoEditor(p: SavedPattern | undefined): void {
   code.value = p?.source ?? ''
   $<HTMLInputElement>('patternName').value = p?.name ?? ''
   rt.editDirty = false
+  editorError = null
   setStatus(true, p ? 'Looks ok, pattern is live!' : 'Enter code above. Everything you type is compiled on the fly.')
   updateEditTitle()
 }
@@ -77,9 +80,11 @@ export function render(index) {
 export function runEditor(): void {
   const err = runSource(code.value, 'editor')
   if (err) {
+    editorError = { msg: err.msg, line: err.line }
     setStatus(false, err.msg, err.line)
     return
   }
+  editorError = null
   rt.editorLive = true
   rt.liveName = `Editor: ${$<HTMLInputElement>('patternName').value || 'new pattern'}`
   setStatus(true, 'Looks ok, pattern is live!')

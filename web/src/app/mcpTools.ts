@@ -73,15 +73,23 @@ const nextFrame = (): Promise<void> => new Promise((r) => requestAnimationFrame(
 const allowedForSession = new Set<string>()
 let asking: Promise<unknown> = Promise.resolve()
 
-/** Show a question over the window; resolves true when the user allows it. One at a time. */
-function askUser(kind: string, title: string, detail: string): Promise<boolean> {
+/** Show a question over the window; resolves true when the user allows it. One at a time. ``always``: WiFi and
+ * system settings, which ask every time (no "don't ask" switch, no "until the app closes"); ``extra`` goes in the
+ * box (the WiFi password field, which the user fills in: the AI never sees the password). */
+function askUser(
+  kind: string,
+  title: string,
+  detail: string,
+  opts: { always?: boolean; extra?: HTMLElement } = {}
+): Promise<boolean> {
   // The Settings switch covers changes on the Pixelblaze; deleting the user's own library patterns always asks.
   const device = !kind.startsWith('delete:')
-  if ((device && state.settings.aiAskFirst === false) || allowedForSession.has(kind)) return Promise.resolve(true)
+  if (!opts.always && ((device && state.settings.aiAskFirst === false) || allowedForSession.has(kind)))
+    return Promise.resolve(true)
   const run = asking.then(
     () =>
       new Promise<boolean>((resolve) => {
-        if (allowedForSession.has(kind)) return resolve(true)
+        if (!opts.always && allowedForSession.has(kind)) return resolve(true)
         const remember = el('input', { type: 'checkbox' })
         const allow = el('button', { cls: 'btn primary', type: 'button', textContent: 'Allow' })
         const deny = el('button', { cls: 'btn', type: 'button', textContent: 'Don’t allow' })
@@ -94,7 +102,10 @@ function askUser(kind: string, title: string, detail: string): Promise<boolean> 
             el('div', { cls: 'small muted', textContent: 'AI connector' }),
             el('h3', { textContent: title }),
             el('p', { textContent: detail }),
-            el('label', { cls: 'small' }, remember, ' Allow this kind of request until the app closes'),
+            ...(opts.extra ? [opts.extra] : []),
+            opts.always
+              ? el('div', { cls: 'small muted', textContent: 'The AI connector asks for this every time.' })
+              : el('label', { cls: 'small' }, remember, ' Allow this kind of request until the app closes'),
             el('div', { cls: 'toolbar' }, allow, deny)
           )
         )
@@ -113,14 +124,22 @@ function askUser(kind: string, title: string, detail: string): Promise<boolean> 
   return run
 }
 
-async function mustAllow(kind: string, title: string, detail: string): Promise<void> {
-  if (!(await askUser(kind, title, detail))) fail('The user did not allow this. Don’t retry it unless they ask.')
+async function mustAllow(
+  kind: string,
+  title: string,
+  detail: string,
+  opts: { always?: boolean; extra?: HTMLElement } = {}
+): Promise<void> {
+  if (!(await askUser(kind, title, detail, opts))) fail('The user did not allow this. Don’t retry it unless they ask.')
 }
 
-function device(): NonNullable<ReturnType<typeof connection.device>> {
+/** The connected Pixelblaze; ``basic``: firmware 2.x is enough (patterns, compiling, saving, maps); otherwise it
+ * needs 3.5+ (its playlist). */
+function device(basic = false): NonNullable<ReturnType<typeof connection.device>> {
   const dev = connection.device()
   if (!dev) fail('No Pixelblaze is connected. Use connect_device with its IP address.')
-  if (!dev!.supported) fail(`${dev!.name} runs firmware ${dev!.firmware}; this app needs 3.5 or newer.`)
+  if (!dev!.supported && !(basic && connection.usable()))
+    fail(`${dev!.name} runs firmware ${dev!.firmware}; this needs firmware 3.5 or newer.`)
   return dev!
 }
 
@@ -494,13 +513,13 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
   },
 
   async list_device_patterns() {
-    const dev = device()
+    const dev = device(true)
     return { data: await api().device_patterns(dev.address) }
   },
 
   async play_on_device(a) {
-    const dev = device()
     const devId = str(a, 'device_pattern_id')
+    const dev = device(true) // firmware 2.x too: its own compiler
     if (devId) {
       const list = await api().device_patterns(dev.address)
       const target = list.find((x) => x.id === devId) ?? fail(`${dev.name} has no pattern ${devId}.`)
@@ -526,7 +545,7 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
   },
 
   async save_to_device(a) {
-    const dev = device()
+    const dev = device(true)
     const p = findPattern(a)
     const key = deviceKey(dev)
     const list = await api().device_patterns(dev.address)
@@ -546,7 +565,7 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
   },
 
   async get_device_playlist() {
-    const dev = device()
+    const dev = device(true)
     const [pl, list] = await Promise.all([api().device_playlist(dev.address), api().device_patterns(dev.address)])
     const names = new Map(list.map((x) => [x.id, x.name]))
     return {
@@ -559,6 +578,9 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
         current: pl.items.length ? pl.position : null,
         sequencer: ['off', 'shuffle all', 'playlist'][pl.mode] ?? String(pl.mode),
         playing_playlist: pl.mode === 2 && pl.running,
+        ...(pl.noPlaylist
+          ? { note: `Firmware ${dev.firmware} has no playlist; its sequencer only shuffles all.` }
+          : {}),
       },
     }
   },
@@ -602,7 +624,7 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
   },
 
   async send_map_to_device(a) {
-    const dev = device()
+    const dev = device(true)
     const points = rt.map
     if (!points?.length) fail('The app has no map to send.')
     const fix = a.set_pixel_count === true
@@ -623,6 +645,97 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
     reloadLiveMap()
     return { text: `${dev.name} now has this ${n}-point map (${state.mapMode}).` }
   },
+
+  // -- the Pixelblaze's own settings, WiFi and firmware (always asked, every time) ------------------------
+  async get_device_settings() {
+    const dev = connectedAny()
+    const res = await api().device_settings(dev.address)
+    return { data: { settings: res.values, changeable: res.writable, needRestart: res.needsRestart } }
+  },
+
+  async set_device_settings(a) {
+    const dev = connectedAny()
+    const values = a.values
+    if (!values || typeof values !== 'object' || Array.isArray(values) || !Object.keys(values).length)
+      fail('values must be an object of settings to change, e.g. {"brightness": 0.5}.')
+    const list = Object.entries(values as Record<string, unknown>)
+      .map(([k, v]) => `${k}: ${JSON.stringify(v)}`)
+      .join(', ')
+    await mustAllow(
+      'system:settings',
+      `Change ${dev.name}'s settings?`,
+      `The AI connector wants to change these settings on your Pixelblaze: ${list}. They are saved on it.`,
+      { always: true }
+    )
+    const sent = await api().device_set_settings(dev.address, values as Record<string, unknown>)
+    await connection.refresh()
+    return { text: `Changed ${sent.join(', ')} on ${dev.name}.` }
+  },
+
+  async set_device_wifi(a) {
+    const dev = connectedAny()
+    const mode = str(a, 'mode', true).toUpperCase() as 'CLIENT' | 'AP' | 'SETUP'
+    if (mode !== 'CLIENT' && mode !== 'AP' && mode !== 'SETUP') fail('mode must be CLIENT, AP or SETUP.')
+    const ssid = mode === 'SETUP' ? '' : str(a, 'ssid', true)
+    const pass = el('input', { type: 'password', autocomplete: 'new-password' })
+    const saved = mode === 'CLIENT' ? await api().wifi_saved(ssid) : { available: false, saved: false }
+    pass.placeholder = saved.saved ? 'Saved on this PC (or type it)' : 'Password (8 or more characters)'
+    const what =
+      mode === 'CLIENT'
+        ? `join the WiFi network "${ssid}"`
+        : mode === 'AP'
+          ? `make its own WiFi network "${ssid}" (access point)`
+          : 'forget its WiFi and restart in setup mode'
+    const extra =
+      mode === 'SETUP'
+        ? undefined
+        : el('label', { cls: 'small' }, 'Password, typed by you (the AI never sees it): ', pass)
+    await mustAllow(
+      'system:wifi',
+      `Switch ${dev.name}'s WiFi?`,
+      `The AI connector wants ${dev.name} to ${what}. It leaves this network at once; if it can't join, hold its button a few seconds for setup mode.`,
+      { always: true, extra }
+    )
+    await api().device_wifi(dev.address, mode, ssid, pass.value, false, mode === 'CLIENT' && !pass.value && saved.saved)
+    pass.value = ''
+    connection.disconnect()
+    return { text: `${dev.name} is switching its WiFi (${what}) and has left this network.` }
+  },
+
+  async device_firmware(a) {
+    const dev = connectedAny()
+    const action = str(a, 'action', true) as 'check' | 'update'
+    if (action !== 'check' && action !== 'update') fail('action must be check or update.')
+    if (action === 'update')
+      await mustAllow(
+        'system:firmware',
+        `Update ${dev.name}'s firmware?`,
+        `The AI connector wants ${dev.name} to download and install its new firmware, then restart. Its LEDs stop for a minute or two.`,
+        { always: true }
+      )
+    let st = await api().device_upgrade(dev.address, action)
+    for (let i = 0; i < 20 && st.code === 1; i++) {
+      await new Promise((r) => setTimeout(r, 1000))
+      st = await api().device_upgrade(dev.address, 'state')
+    }
+    const words: Record<number, string> = {
+      1: 'still checking',
+      2: 'updating; it restarts by itself when done',
+      3: 'the update failed',
+      4: 'up to date',
+      5: 'an update is available',
+      6: 'updated, restarting',
+      7: 'updating; it restarts by itself when done',
+    }
+    return { text: `${dev.name} (firmware ${dev.firmware}): ${words[st.code] ?? 'no answer from its updater'}.` }
+  },
+}
+
+/** The connected Pixelblaze, any firmware (settings, WiFi and firmware work on older ones too). */
+function connectedAny(): NonNullable<ReturnType<typeof connection.device>> {
+  const dev = connection.device()
+  if (!dev) fail('No Pixelblaze is connected. Use connect_device with its IP address.')
+  return dev!
 }
 
 async function run(name: string, args: Args): Promise<Answer> {

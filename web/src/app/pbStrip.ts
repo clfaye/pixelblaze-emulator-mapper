@@ -8,7 +8,10 @@ import { connection } from './connection.ts'
 import { $ } from './dom.ts'
 import { deviceSettingValue, setDeviceSettingValue } from './deviceSettings.ts'
 import { keptSource } from './devicePatterns.ts'
-import { liveFrame } from './liveView.ts'
+import { liveDeviceStats, liveFrame } from './liveView.ts'
+import { nowStats, storageLine } from './deviceStatsText.ts'
+
+export { nowStats }
 import { kindsOf } from './patternsTab.ts'
 import { editorOpen, editorSource } from './pbEditor.ts'
 
@@ -40,6 +43,8 @@ async function showName(id: string, name: string): Promise<void> {
   }
 }
 
+let statsAt = 0
+
 /** Draw the Pixelblaze strip (each frame, while the strip shows). */
 export function drawPbStrip(): void {
   const bar = $('pbNowBar')
@@ -48,6 +53,15 @@ export function drawPbStrip(): void {
   if (!on) return
   const live = liveFrame()
   const dev = connection.device()!
+  if (performance.now() - statsAt > 1000) {
+    statsAt = performance.now()
+    const st = liveDeviceStats()
+    $('pbNowStats').textContent = nowStats(st)
+    $('pbNowStats').title = st.uptime
+      ? `Up ${Math.floor(st.uptime / 3_600_000)} h ${Math.floor(st.uptime / 60_000) % 60} min`
+      : ''
+    $('devStorage').textContent = storageLine(st)
+  }
   void showName(dev.activeProgramId ?? '', dev.activeProgramName ?? '')
   if (!live) return
   const n = Math.max(1, live.colors.length / 3)

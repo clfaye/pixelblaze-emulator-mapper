@@ -234,7 +234,7 @@ export function setupPbEditor(): void {
     )
   )
   const show = () => {
-    const usable = connection.usable()
+    const usable = connection.usable() // its own compiler, on firmware 2.x too
     $('pbEditBox').hidden = !usable
     $('pbEditOff').hidden = usable
     $<HTMLButtonElement>('editSendPb').hidden = !usable

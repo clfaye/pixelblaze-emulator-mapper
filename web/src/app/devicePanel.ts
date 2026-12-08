@@ -32,7 +32,7 @@ export function setupDevicePanel(hooks: DeviceHooks): DevicePanel {
   function render(): void {
     const dev = connection.device()
     const n = hooks.pixelCount()
-    const usable = connection.usable()
+    const usable = connection.usable() // the scan compiles with its own compiler and sends a map: 2.x too
     const status = $('devStatus')
     if (!dev) {
       status.textContent = 'Not connected. You can also do these steps by hand.'

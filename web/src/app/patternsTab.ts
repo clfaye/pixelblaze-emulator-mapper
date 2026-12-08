@@ -82,6 +82,10 @@ function renderFilterBar(): void {
 export function renderPatternList(): void {
   const box = $('patternList')
   box.innerHTML = ''
+  // The library's size, where the Pixelblaze column shows its free storage.
+  const bytes = state.patterns.reduce((t, p) => t + p.source.length + (p.preview?.length ?? 0), 0)
+  $('libSize').textContent =
+    `${state.patterns.length} patterns, ${Math.round(bytes / 1024).toLocaleString()} KB on this computer.`
   renderFilterBar()
   renderPreviewPanel()
   if (!state.patterns.length) {
@@ -320,6 +324,7 @@ export function renderSeq(): void {
     b.classList.toggle('active', b.dataset.mode === state.seqMode)
   $('seqPlay').textContent = rt.running ? '⏸ Pause' : '▶ Play'
   $<HTMLInputElement>('shuffleSecs').value = String(state.shuffleSeconds)
+  $<HTMLInputElement>('fadeSecs').value = String(state.fadeSeconds ?? 0)
 }
 for (const b of document.querySelectorAll<HTMLButtonElement>('#seqMode button')) {
   b.addEventListener('click', () => {
@@ -335,6 +340,10 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('#seqMode button'))
 }
 $('shuffleSecs').addEventListener('change', () => {
   state.shuffleSeconds = Math.max(1, Number($<HTMLInputElement>('shuffleSecs').value) || 15)
+  save()
+})
+$('fadeSecs').addEventListener('change', () => {
+  state.fadeSeconds = Math.max(0, Math.min(3600, Number($<HTMLInputElement>('fadeSecs').value) || 0))
   save()
 })
 export function step(dir: 1 | -1): void {

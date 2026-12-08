@@ -2,10 +2,11 @@
 
 import { audioTick } from './pcAudio.ts'
 import { updateLiveNotes } from './liveView.ts'
-import { drawPbStrip } from './pbStrip.ts'
+import { drawPbStrip, nowStats } from './pbStrip.ts'
 import { drawDevicePreview } from './devicePreviews.ts'
 import { drawScanPreview } from './scanPreview.ts'
 import { updateDeviceExtras } from './pbControls.ts'
+import { updateEditorNotice } from './emuEditNotice.ts'
 import { $ } from './dom.ts'
 import { updateReadouts } from './controls.ts'
 import { setStatus } from './editTab.ts'
@@ -59,7 +60,11 @@ export function frame(now: number): void {
   const src = emu.colors
   if (display.length !== src.length) display = new Float32Array(src.length)
   const k = state.brightness * state.settings.maxBrightness
-  for (let i = 0; i < src.length; i++) display[i] = src[i] * k
+  const from = rt.fadeFrom
+  const t = from ? (now - rt.fadeStart) / (1000 * (state.fadeSeconds ?? 0)) : 1
+  if (from && (t >= 1 || from.length !== src.length || !Number.isFinite(t))) rt.fadeFrom = null
+  if (rt.fadeFrom && from) for (let i = 0; i < src.length; i++) display[i] = (from[i]! * (1 - t) + src[i] * t) * k
+  else for (let i = 0; i < src.length; i++) display[i] = src[i] * k
   drawStrip(display)
   drawPbStrip() // the Pixelblaze's strip above it (hidden without a Pixelblaze)
   const s = state.settings
@@ -102,6 +107,7 @@ export function frame(now: number): void {
   if (now - statT > 500) {
     const fps = (frames * 1000) / (now - statT)
     $('navStats').textContent = `⏱ ${fps.toFixed(1)} fps`
+    $('emuNowStats').textContent = nowStats({ fps })
     frames = 0
     statT = now
   }
@@ -110,6 +116,7 @@ export function frame(now: number): void {
     if (rt.currentTab !== 'settings') updateViewButtons()
     updateLiveNotes()
     updateDeviceExtras(now)
+    updateEditorNotice()
     readoutT = now
   }
   requestAnimationFrame(frame)

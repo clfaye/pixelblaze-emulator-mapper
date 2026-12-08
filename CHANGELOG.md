@@ -3,6 +3,52 @@
 What changes in each version. Versions follow [semantic versioning](https://semver.org/). Newest first; each version
 lists what was **Added**, **Changed** and **Fixed**.
 
+## Unreleased
+
+Everything a Pixelblaze's own page can set can now be set here, older Pixelblazes (firmware 2.x) work too, and the
+Pixelblaze's own updater can be run from the app.
+
+### Added
+
+- **The rest of the Pixelblaze's settings:** the Output Expander's board and output table, two-output pixel counts,
+  crossfade between patterns, group sync (node ID, following a leader, adding and removing followers, whose sensor
+  board readings to use), the remote server, and on an XL the file system image backup. Following a leader and a
+  remote server ask first, since they take control away from this app.
+- **Firmware updates** with the Pixelblaze's own updater: *Check for an update*, then *Update now*; the app waits
+  for it to restart and reconnects.
+- **WiFi network list:** *Look for networks* shows what the Pixelblaze can see (2.4 GHz), strongest first.
+- **Remembered WiFi passwords**, optional, in Windows Credential Manager (never in the app's files, logs or backups;
+  the page never sees a saved one).
+- **Pixelblaze controls:** trigger buttons, number inputs, and live number and gauge readouts, as on its own page.
+- **Status:** the Pixelblaze's frames a second, pattern memory and plugged-in expansion boards at the right of its
+  row (the emulator's frames a second on its own), its free storage under its patterns, and the library's size
+  under the emulator's.
+- **Emulator crossfade** between patterns, next to the shuffle time, like the Pixelblaze's.
+- **AI connector:** read and change the Pixelblaze's settings, switch its WiFi, and check or install firmware. Each
+  change asks in the window every time (even with the questions turned off for other tools); for WiFi you type the
+  password there, and the AI never sees it.
+- **Older Pixelblazes (firmware 2.x):** connect, live preview, its patterns (play, edit and play as you type, save
+  from the library or the editor, copy, delete), its map (in its older format: 0-255 per axis, always Fill),
+  controls, variables, settings, its shuffle sequencer and firmware updates, using its own compiler from its own
+  page. A pattern using something 2.x doesn't have says so in plain words ("uses perlin, which firmware 2.23
+  doesn't have"). A playlist (2.x has none), changing its WiFi and whole-device backups say they need firmware 3.5.
+
+### Changed
+
+- **The sequencer line reads the same for both:** "Playing its playlist: entry 3 of 11, "Aurora bands"." (the
+  emulator's said only how many patterns its playlist has).
+- **Jumping to a Pixelblaze playlist entry** no longer leaves a green "Playing entry 2." behind: the line above
+  says what plays.
+- **The emulator editor works like the Pixelblaze editor:** a yellow notice above it says when the preview isn't
+  playing the editor's code (the sequencer moved on after a save, another pattern was picked, or the code has an
+  error and the last version that compiled plays), with a button to play the editor's code.
+- **WiFi changes** ask once, in plain words, instead of a tick box and a red button.
+- **Shuffle time and crossfade** sit on their own line under each sequencer's buttons.
+- **Messages to a Pixelblaze go in pieces of 1024 bytes** (were 1280), the size the older ones' own pages use.
+- **Find** says what works with each Pixelblaze it lists: everything, the basics (firmware 2.x, and what that
+  leaves out), or nothing; one that got no address from its router (169.254.x.x) says to restart it, and one that
+  can't be reached is listed with why.
+
 ## 0.4.0 (2026-12-07)
 
 The emulator and your Pixelblaze side by side on every tab: each has its own sequencer and playlist, editor, pixel

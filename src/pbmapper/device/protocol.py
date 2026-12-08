@@ -5,7 +5,8 @@ zranger1/pixelblaze-client (``pixelblaze.py``) and jon-whiteroomsoftware/PXLBLZ-
 helper and ``PixelblazeConnection.ts``). Behavior was checked against a Pixelblaze 3 (firmware 3.70).
 
 - Websocket on port 81. JSON text messages for settings and commands; binary messages
-  ``[type, flags, body...]`` for bulk data, split into bodies of at most 1280 bytes.
+  ``[type, flags, body...]`` for bulk data, split into bodies of at most 1024 bytes
+  (the size the older Pixelblazes' own pages use; newer ones take it too).
 - A pattern runs from *bytecode* made by the compiler embedded in the device's own web page; the
   app fetches that page, pulls the compiler out (``compiler_env``) and runs it in a sandbox.
 - A pixel map is stored as normalized 16-bit coordinates (``encode_map``), plus its source text
@@ -29,7 +30,7 @@ PUT_PIXEL_MAP = 8
 
 # Flags (byte 1): a payload is split into first, middle..., last frames; a single frame is first|last.
 FIRST, MIDDLE, LAST = 1, 2, 4
-FRAME_BODY_MAX = 1280
+FRAME_BODY_MAX = 1024
 
 BEACON_PORT = 1889
 BEACON, TIME_SYNC = 42, 43
@@ -115,12 +116,31 @@ def encode_map(points: Sequence[Sequence[float]], mode: str = "fill") -> bytes:
     return struct.pack("<III", 2, dims, len(body)) + body
 
 
+def encode_map_v1(points: Sequence[Sequence[float]]) -> bytes:
+    """The older map format (firmware 2.x), as its own Mapper makes it: header (format 1, dimensions, body size)
+    then one byte (0..255) per coordinate. Each axis is stretched over its own extent (Fill: 2.x has no Contain);
+    a flat axis is 0."""
+    if not points:
+        raise ValueError("empty map")
+    dims = len(points[0])
+    if dims not in (1, 2, 3) or any(len(p) != dims for p in points):
+        raise ValueError("every point needs the same number (1 to 3) of coordinates")
+    lo = [min(p[d] for p in points) for d in range(dims)]
+    span = [(max(p[d] for p in points) - lo[d]) or 1 for d in range(dims)]
+    body = bytes(min(255, max(0, round(255 * (p[d] - lo[d]) / span[d]))) for p in points for d in range(dims))
+    return struct.pack("<III", 1, dims, len(body)) + body
+
+
 def decode_map(blob: bytes) -> list[list[int]]:
-    """Inverse of :func:`encode_map` (for checking what the device holds)."""
+    """Inverse of :func:`encode_map` (for checking what the device holds), as 0..65535 per axis; the older format
+    (0..255, firmware 2.x) is scaled up to the same range."""
     version, dims, size = struct.unpack_from("<III", blob)
-    if version != 2 or dims not in (1, 2, 3):
+    if version not in (1, 2) or dims not in (1, 2, 3):
         raise ValueError(f"unsupported map format {version}/{dims}")
-    vals = struct.unpack_from(f"<{size // 2}H", blob, 12)
+    if version == 1:
+        vals: tuple[int, ...] = tuple(v * 257 for v in blob[12 : 12 + size])  # 255 * 257 = 65535
+    else:
+        vals = struct.unpack_from(f"<{size // 2}H", blob, 12)
     return [list(vals[i : i + dims]) for i in range(0, len(vals), dims)]
 
 
@@ -154,8 +174,9 @@ def _compiler_script(page: str) -> str:
 def compiler_env(page_gz_or_text: bytes | str) -> str:
     """JavaScript that defines ``compilePattern(src)`` using the compiler from the device's web page.
 
-    Works for firmware 3.5 and later (the page layout the substrings below expect). The returned
-    code must only be run in a sandbox: it is the device's code, run as-is.
+    Works for firmware 3.5 and later, and for 2.x, whose page writes its constants plainly and has no hardware
+    variable (it only runs on the ESP8266). The returned code must only be run in a sandbox: it is the device's
+    code, run as-is.
     """
     if isinstance(page_gz_or_text, bytes):
         raw = gzip.decompress(page_gz_or_text) if page_gz_or_text[:2] == b"\x1f\x8b" else page_gz_or_text
@@ -168,11 +189,18 @@ def compiler_env(page_gz_or_text: bytes | str) -> str:
         "constants": _between(page, '"ESP8266"===hardwareVariant&&', ",[])"),
         "compiler": _compiler_script(page),
     }
+    if not parts["hardwareVariant"] and not parts["constants"]:
+        # Firmware 2.x: "extendedOperators={...},constants={...},lastErrorMarkers=" and nothing else to pick.
+        plain = _between(page, ",constants={", ",lastErrorMarkers=")
+        if plain:
+            parts["hardwareVariant"] = 'hardwareVariant="ESP8266"'
+            parts["constants"] = plain[1:]
+            parts["extendedOperators"] = _between(page, "extendedOperators={", ",constants={")
     missing = [k for k, v in parts.items() if not v]
     if missing:
         raise CompilerNotFound(
             "Couldn't find the pattern compiler in the Pixelblaze's web page "
-            f"(missing {', '.join(missing)}). This works with firmware 3.5 or later; updating the "
+            f"(missing {', '.join(missing)}). This works with firmware 2.x, and firmware 3.5 or later; updating the "
             "Pixelblaze's firmware may help. You can still copy the scan pattern in by hand."
         )
     return "\n".join(

@@ -4,6 +4,7 @@ import gzip
 import json
 import struct
 import threading
+import time
 import urllib.parse
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,10 +15,11 @@ from hypothesis import strategies as st
 from websockets.sync.server import serve
 
 from pbmapper.bridge import Api
-from pbmapper.device import DeviceError, Pixelblaze
+from pbmapper.device import DeviceError, Pixelblaze, expander
 from pbmapper.device import protocol as p
 from pbmapper.device.client import DeviceInfo
 from pbmapper.device.pbp import decode_pbp, encode_pbp
+from pbmapper.device.settings import validate
 
 # -- protocol -----------------------------------------------------------------------------------
 
@@ -83,6 +85,27 @@ def test_compiler_is_found_in_the_device_page():
     assert "window.compile=function" in env and "var compilePattern" in env
 
 
+# Firmware 2.x lays its page out differently: constants written plainly, no hardware variable.
+FAKE_PAGE_2X = (
+    "<html><script>var exampleProgram=1,extendedOperators={hsv:{opCode:0}},constants={HIGH:1},lastErrorMarkers=[]"
+    "</script><script>window.compile=function(s,o){return {exports:{},compiled:[]}}</script></html>"
+)
+
+
+def test_compiler_is_found_in_an_older_page():
+    env = p.compiler_env(FAKE_PAGE_2X)
+    assert 'var hardwareVariant="ESP8266";' in env
+    assert "var constants; constants={HIGH:1};" in env
+    assert "extendedOperators={hsv:{opCode:0}};" in env
+
+
+def test_older_map_format_matches_the_2x_mapper():
+    blob = p.encode_map_v1([[0, 5], [10, 5], [5, 5]])
+    assert struct.unpack_from("<III", blob) == (1, 2, 6)
+    assert blob[12:] == bytes([0, 0, 255, 0, 128, 0])  # each axis stretched; a flat axis is 0
+    assert p.decode_map(blob) == [[0, 0], [65535, 0], [128 * 257, 0]]
+
+
 def test_unsupported_page_says_what_to_do():
     with pytest.raises(p.CompilerNotFound, match=r"firmware 3\.5"):
         p.compiler_env("<html><script>nothing here</script></html>")
@@ -120,6 +143,10 @@ class FakePixelblaze:
         self.map_fit = 0
         self.playlist = {"position": 0, "id": "_defaultplaylist_", "ms": 0, "remainingMs": 0, "items": []}
         self.saved_playlist = []
+        self.ver = "3.70"
+        self.expander_body = b""  # the Output Expander table as the device keeps it
+        self.peers = []
+        self.upgrade = {"code": 0}
         self._source_upload = b""
         self.ws = serve(self._ws_handler, "127.0.0.1", 0)
         self.http = ThreadingHTTPServer(("127.0.0.1", 0), self._http_handler())
@@ -145,6 +172,10 @@ class FakePixelblaze:
                         pid, blob = self._source_upload[:17].decode(), self._source_upload[17:]
                         self.files[f"/p/{pid}"] = blob
                         self.programs[pid] = decode_pbp(pid, blob).name
+                if msg[0] == expander.CONFIG_TYPE:
+                    self.expander_body = msg[2:]
+                if msg[0] == p.PUT_PIXEL_MAP:
+                    self._live_map = (b"" if msg[1] & p.FIRST else getattr(self, "_live_map", b"")) + msg[2:]
                 if msg[1] & p.LAST:
                     conn.send(json.dumps({"ack": 1}))
                 continue
@@ -157,13 +188,23 @@ class FakePixelblaze:
                             **self.config,
                             "name": self.name,
                             "pixelCount": self.pixel_count,
-                            "ver": "3.70",
+                            "ver": self.ver,
                             "chipId": self.chip_id,
                             "mapperFit": self.map_fit,
                         }
                     )
                 )
                 conn.send(json.dumps({"activeProgram": self.active}))
+                if self.expander_body:
+                    conn.send(bytes([expander.CONFIG_TYPE, p.FIRST | p.LAST]) + self.expander_body)
+            elif "getPeers" in data:
+                conn.send(json.dumps({"peers": self.peers}))
+            elif "getUpgradeState" in data:
+                if data.get("upgradeVersion") == "check":
+                    self.upgrade = {"code": 5}
+                elif data.get("upgradeVersion") == "update":
+                    self.upgrade = {"code": 2, "progress": "10%"}
+                conn.send(json.dumps({"upgradeState": self.upgrade}))
             elif "listPrograms" in data:
                 body = "".join(f"{i}\t{n}\n" for i, n in self.programs.items()).encode()
                 for f in p.frames(p.GET_PROGRAM_LIST, body, 20):
@@ -174,11 +215,15 @@ class FakePixelblaze:
             elif "deleteProgram" in data:
                 self.programs.pop(data["deleteProgram"], None)
                 conn.send(json.dumps({"ack": 1}))
+            elif "savePixelMap" in data and self.ver.startswith("2."):  # 2.x writes the map file itself
+                self.files["/pixelmap.dat"] = getattr(self, "_live_map", b"")
+                conn.send(json.dumps({"ack": 1}))
             elif "mapperFit" in data:
                 self.map_fit = data["mapperFit"]
                 conn.send(json.dumps({"ack": 1}))
             elif "getPlaylist" in data:
-                conn.send(json.dumps({"playlist": self.playlist}))
+                if not self.ver.startswith("2."):  # firmware 2.x has no playlist: no answer
+                    conn.send(json.dumps({"playlist": self.playlist}))
             elif "getControls" in data:  # from its controls file, /p/<id>.c (none: never changed)
                 pid = data["getControls"]
                 kept = self.files.get(f"/p/{pid}.c")
@@ -208,7 +253,16 @@ class FakePixelblaze:
                 pass
 
             def do_GET(self):
-                body = gzip.compress(FAKE_PAGE.encode()) if self.path == "/index.html.gz" else fake.files.get(self.path)
+                if self.path == "/wifiscan":
+                    nets = [{"ssid": "Home", "rssi": -70, "secure": 1}, {"ssid": "Home", "rssi": -50, "secure": 1}]
+                    nets.append({"ssid": "Cafe", "rssi": -80, "secure": 0})
+                    body = json.dumps(nets).encode()
+                else:
+                    body = (
+                        gzip.compress(FAKE_PAGE.encode())
+                        if self.path == "/index.html.gz"
+                        else fake.files.get(self.path)
+                    )
                 if body is None:
                     self.send_response(404)
                     self.end_headers()
@@ -360,6 +414,7 @@ def test_playlist_read_write_and_jump(fake):
         "mode": 0,
         "running": False,
         "shuffleSeconds": 15.0,
+        "fadeSeconds": None,  # the fake reports no crossfade setting
         "activeProgramId": "prevPatternId1234",
     }
     items = [{"id": "prevPatternId1234", "ms": 15000}, {"id": "other0000000000ab", "ms": 20000}]
@@ -949,3 +1004,115 @@ def test_device_patterns_are_kept_on_disk_and_forgotten_when_changed(tmp_path, m
     api.device_delete_pattern("10.0.0.9", "abc123")
     assert api.device_patterns_cached("10.0.0.9", ["abc123"]) == {}
     assert api.device_patterns_cached("10.0.0.9", ["../../evil"]) == {}  # ids are checked
+
+
+# -- the rest of the Pixelblaze's Settings page: expander, sync, firmware, WiFi scan, older firmware ----------------
+
+
+def test_output_expander_table_round_trips_and_sets_the_pixel_count(fake):
+    pb = fake.client()
+    assert pb.expander() == []
+    table = [
+        {"channel": 0, "type": 1, "colorOrder": "GRB", "pixels": 100, "start": 0},
+        {"channel": 1, "type": 3, "colorOrder": "BGR", "pixels": 50, "start": 100},
+        {"channel": 2, "type": 4, "colorOrder": "BGR", "pixels": 9, "start": 0},  # a clock output has no pixels
+    ]
+    pb.set_expander(table)
+    assert fake.expander_body[0] == expander.FORMAT and len(fake.expander_body) == 1 + 3 * 12
+    got = pb.expander()
+    assert [(c["channel"], c["type"], c["pixels"], c["start"]) for c in got] == [
+        (0, 1, 100, 0),
+        (1, 3, 50, 100),
+        (2, 4, 0, 0),
+    ]
+    assert fake.pixel_count == 150
+
+
+def test_output_expander_table_with_a_gap_is_refused(fake):
+    with pytest.raises(DeviceError, match="Pixel 10 of 20 isn't on any output"):
+        fake.client().set_expander(
+            [
+                {"channel": 0, "type": 1, "colorOrder": "GRB", "pixels": 10, "start": 0},
+                {"channel": 1, "type": 1, "colorOrder": "GRB", "pixels": 10, "start": 11},
+            ]
+        )
+    assert fake.expander_body == b""
+
+
+def test_sync_settings_are_checked():
+    assert validate({"leaderId": 8498733, "nodeId": 3, "soundSrc": 1, "remoteServer": ""})["leaderId"] == 8498733
+    with pytest.raises(ValueError, match="leaderGoneTimeout"):
+        validate({"leaderGoneTimeout": 10})  # the Pixelblaze page asks for at least 60 seconds
+
+
+def test_peers_and_firmware_updater(fake):
+    fake.peers = [{"id": 7, "name": "Garage", "address": "10.0.0.7", "isFollowing": False, "followerCount": 0}]
+    pb = fake.client()
+    assert pb.peers()[0] | {} == {
+        "id": 7,
+        "name": "Garage",
+        "address": "10.0.0.7",
+        "isFollowing": False,
+        "followerCount": 0,
+        "leaderId": 0,
+        "nodeId": 0,
+    }
+    assert pb.upgrade("state") == {"code": 0}
+    assert pb.upgrade("check") == {"code": 5}
+    with pytest.raises(DeviceError):
+        pb.upgrade("flash")
+
+
+def test_wifi_scan_lists_each_network_once_strongest_first(fake):
+    assert fake.client().wifi_scan() == [
+        {"ssid": "Home", "rssi": -50, "secure": True},
+        {"ssid": "Cafe", "rssi": -80, "secure": False},
+    ]
+
+
+@pytest.mark.parametrize(("fw", "level"), [("3.70", "full"), ("3.47", "basic"), ("2.23", "basic"), ("1.8", "none")])
+def test_what_the_app_can_do_with_each_firmware(fw, level):
+    assert DeviceInfo("a", "n", 1, fw, None, None).level == level
+
+
+def test_firmware_2_has_a_shuffle_only_sequencer(fake):
+    fake.ver = "2.23"
+    fake.config |= {"sequencerEnable": True, "sequenceTimer": 30}
+    pb = fake.client()
+    got = pb.playlist()
+    assert got["noPlaylist"] and got["mode"] == 1 and got["running"] and got["shuffleSeconds"] == 30
+    pb.set_settings({"sequencerEnable": False})
+    assert fake.config["sequencerEnable"] is False
+
+
+def test_firmware_2_takes_maps_in_its_older_format(fake, monkeypatch):
+    fake.ver = "2.23"
+    fake.config |= {"sequencerEnable": False}
+    monkeypatch.setattr("pbmapper.bridge.Pixelblaze", lambda addr: fake.client())
+    api = Api()
+    assert api.device_send_map("x", [[0, 0], [1, 2], [2, 4]], "contain", "[[0,0],[1,2],[2,4]]") == 3
+    assert struct.unpack_from("<I", fake.files["/pixelmap.dat"])[0] == 1  # format 1: one byte per coordinate
+    assert fake.files["/pixelmap.txt"] == b"[[0,0],[1,2],[2,4]]"
+    m = api.device_map("x")
+    assert (m["count"], m["dims"], m["fit"]) == (3, 2, "fill")
+
+
+def test_a_request_to_an_older_device_waits_for_the_live_view_to_let_go(fake):
+    # Firmware 2.x keeps one connection free: the live view closes its own while a request runs, and the request
+    # waits until it has.
+    from pbmapper.device import client as dc
+
+    fake.ver = "2.23"
+    pb = fake.client()
+    pb.info()
+    assert pb.address in dc.SINGLE_SLOT
+    holding = {"open": True}
+    dc.live_connected[pb.address] = lambda: holding["open"]
+    threading.Timer(0.3, lambda: holding.update(open=False)).start()
+    try:
+        started = time.monotonic()
+        pb.settings()
+        assert time.monotonic() - started >= 0.25
+    finally:
+        dc.live_connected.pop(pb.address, None)
+        dc.SINGLE_SLOT.discard(pb.address)

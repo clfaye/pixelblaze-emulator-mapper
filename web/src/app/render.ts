@@ -1,5 +1,6 @@
 // Redrawing the parts of the page that depend on what's playing.
 
+import { sequencerLine } from './sequencerText.ts'
 import { $, el } from './dom.ts'
 import { controlKey, rebuildAllControls } from './controls.ts'
 import { code } from './editTab.ts'
@@ -50,12 +51,23 @@ export function renderAll(): void {
   tags.textContent = ''
   for (const k of source ? kindsOf(source) : []) tags.append(el('span', { cls: 'tag kind k' + k, textContent: k }))
   renderMapShow()
-  const seqText =
-    state.seqMode === 'off'
-      ? 'Sequencer off: the selected pattern keeps playing.'
-      : state.seqMode === 'shuffle'
-        ? 'Shuffling all saved patterns.'
-        : `Playing the playlist (${state.playlist.length} patterns).`
+  const mode = state.seqMode === 'off' ? 0 : state.seqMode === 'shuffle' ? 1 : 2
+  // The playlist position follows what plays (after a restart, or a pattern picked from the library), so the
+  // highlighted row, this line and Next agree.
+  if (!rt.editorLive && state.playlist[rt.playlistPos]?.id !== state.activeId) {
+    const at = state.playlist.findIndex((x) => x.id === state.activeId)
+    if (at >= 0) rt.playlistPos = at
+  }
+  const pos = state.playlist[rt.playlistPos]?.id === state.activeId ? rt.playlistPos : -1
+  const seqText = sequencerLine({
+    mode,
+    running: rt.running,
+    playing: rt.editorLive ? '' : rt.liveName,
+    entry: rt.editorLive ? -1 : pos >= 0 ? pos : state.playlist.findIndex((x) => x.id === state.activeId),
+    entries: state.playlist.length,
+    shuffleSeconds: state.shuffleSeconds,
+    held: rt.editorLive ? 'the emulator editor’s code plays until you pick a pattern' : undefined,
+  })
   $('seqInfo').textContent = seqText
   renderSeq()
   if (rt.currentTab === 'patterns') {

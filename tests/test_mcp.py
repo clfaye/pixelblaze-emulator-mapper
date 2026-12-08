@@ -73,8 +73,13 @@ def test_tools_list_is_well_formed():
         assert t["description"] and t["inputSchema"]["type"] == "object"
         for req in t["inputSchema"].get("required", []):
             assert req in t["inputSchema"]["properties"]
-    # Nothing touches the Pixelblaze's WiFi or system settings.
-    assert not [n for n in names if "wifi" in n or "setting" in n]
+    # The Pixelblaze's WiFi, settings and firmware: each says it always asks, and no tool takes a password (the user
+    # types it in the app's window).
+    by_name = {t["name"]: t for t in tools}
+    for n in ("set_device_settings", "set_device_wifi", "device_firmware"):
+        assert "always asks" in by_name[n]["description"].lower() and by_name[n]["annotations"]["destructiveHint"]
+    for t in tools:
+        assert not [k for k in t["inputSchema"]["properties"] if "pass" in k.lower()]
 
 
 def test_tool_calls_go_to_the_page_except_the_guide():

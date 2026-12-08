@@ -40,6 +40,9 @@ export interface State {
   playlist: PlaylistItem[]
   seqMode: 'off' | 'shuffle' | 'playlist'
   shuffleSeconds: number
+  /** How long one pattern fades into the next, in seconds (0: straight away), like the Pixelblaze's crossfade.
+   * Missing in old saves = 0. */
+  fadeSeconds?: number
   activeId: string | null
   brightness: number
   mapText: string

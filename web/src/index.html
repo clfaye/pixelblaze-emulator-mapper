@@ -627,6 +627,10 @@
       .mapfit {
         margin-top: 6px;
       }
+      .nowstats {
+        white-space: nowrap;
+        margin: 0 6px;
+      }
       .pbnotice {
         margin: 6px 0;
         padding: 6px 8px;
@@ -642,8 +646,12 @@
       #patMapBox,
       #editMapBox,
       #tab-mapper .mapgrid > div:last-child > .preview-box.square {
-        aspect-ratio: auto;
-        height: min(40vh, 30vw, 560px);
+        /* Square, as wide as the column allows, but never taller than most of the window (two stack in a
+           column: scroll for the second). */
+        aspect-ratio: 1 / 1;
+        width: min(100%, 75vh);
+        height: auto;
+        margin: 0 auto;
       }
       .preview-box.square {
         aspect-ratio: 1 / 1;
@@ -1277,6 +1285,7 @@
             ><span id="pbNowName">–</span></span
           >
         </div>
+        <span class="nowstats small muted" id="pbNowStats"></span>
         <span class="bulb" aria-hidden="true">💡</span>
         <input
           id="pbBrightness"
@@ -1297,6 +1306,7 @@
             ><span id="nowName">–</span></span
           >
         </div>
+        <span class="nowstats small muted" id="emuNowStats"></span>
         <span class="bulb" aria-hidden="true">💡</span>
         <input id="brightness" type="range" min="0" max="1" step="0.01" value="1" aria-label="Brightness" />
       </div>
@@ -1325,9 +1335,16 @@
                     <button class="btn" id="seqPlay" type="button">⏸ Pause</button>
                     <button class="btn" id="seqNext" type="button">Next ⏩</button>
                   </div>
+                </div>
+                <div class="toolbar">
                   <label class="muted small"
                     >Shuffle every
                     <input id="shuffleSecs" type="number" min="1" value="15" style="width: 64px" /> s</label
+                  >
+                  <label class="muted small" title="How long one pattern fades into the next (0: switch straight away)"
+                    >Crossfade
+                    <input id="fadeSecs" type="number" min="0" max="3600" step="0.1" value="0" style="width: 56px" />
+                    s</label
                   >
                 </div>
                 <div id="seqInfo" class="muted small"></div>
@@ -1365,6 +1382,7 @@
                   <span id="importMsg" class="small muted"></span>
                 </h2>
                 <div class="toolbar" id="libFilter"></div>
+                <div id="libSize" class="small muted"></div>
               </div>
               <div class="card" id="onlineBox" hidden></div>
               <div class="list" id="patternList"></div>
@@ -1387,9 +1405,28 @@
                       <button class="btn" id="devSeqPlay" type="button">⏸ Pause</button>
                       <button class="btn" id="devSeqNext" type="button">Next ⏩</button>
                     </div>
+                  </div>
+                  <div class="toolbar">
                     <label class="muted small"
                       >Shuffle every
                       <input id="devShuffleSecs" type="number" min="1" max="86400" value="15" style="width: 64px" />
+                      s</label
+                    >
+                    <label
+                      class="muted small"
+                      id="devFadeBox"
+                      title="How long one pattern fades into the next (0: switch straight away)"
+                      hidden
+                      >Crossfade
+                      <input
+                        id="devFadeSecs"
+                        type="number"
+                        min="0"
+                        max="3600"
+                        step="0.1"
+                        value="0"
+                        style="width: 56px"
+                      />
                       s</label
                     >
                   </div>
@@ -1418,6 +1455,7 @@
                     </button>
                   </h2>
                   <div id="devPatternsMsg" class="small muted"></div>
+                  <div id="devStorage" class="small muted"></div>
                 </div>
                 <div class="list" id="devPatternList"></div>
               </div>
@@ -1463,6 +1501,7 @@
         <div class="cols">
           <div>
             <h2>Emulator editor <span class="muted small" id="editTitle">New Pattern</span></h2>
+            <div id="emuEditNotice" class="pbnotice small" hidden></div>
             <div class="editor-wrap">
               <div class="editor-head">
                 <button class="btn" id="openFile" type="button">Open file</button>

@@ -77,7 +77,8 @@ All of these must pass before a change is done.
 - **New behaviour gets a test.** Mapping changes are checked on the synthetic end-to-end clips in the tests; real
   footage is welcome but too large to commit.
 - **Device safety:** code that changes a Pixelblaze over the network must not touch its WiFi settings unless the user
-  asked for that exact change, and the AI connector has no WiFi or system-settings tools on purpose.
+  asked for that exact change. The AI connector's settings, WiFi and firmware tools ask in the window every time
+  (`askUser(..., { always: true })` in `mcpTools.ts`), and no tool takes a WiFi password: the user types it there.
 
 ## Driving the running app (MCP)
 

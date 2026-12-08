@@ -195,7 +195,7 @@ let lastSlow = false
 
 function render(): void {
   const dev = connection.device()
-  const show = !!dev && dev.supported
+  const show = !!dev && connection.usable() // firmware 2.x too: list, play, copy to the library, delete
   $('devPatternsBox').hidden = !show
   $('devPatternsOff').hidden = show
   if (!dev || !show) return
@@ -411,8 +411,9 @@ export function setupDevicePatterns(): void {
     void loadList(true) // download every preview again, not the copies kept on disk
   })
   $('devCopyAll').addEventListener('click', () => void copyAll())
+  connection.setNameLookup((id) => list.find((x) => x.id === id)?.name)
   connection.onChange((dev) => {
-    if (dev && dev.supported && dev.address !== loadedFor) {
+    if (dev && connection.usable() && dev.address !== loadedFor) {
       details.clear()
       void loadList()
       return

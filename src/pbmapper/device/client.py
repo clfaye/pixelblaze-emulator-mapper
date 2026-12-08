@@ -15,7 +15,7 @@ import time
 import urllib.parse
 import urllib.request
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from typing import Any
@@ -23,7 +23,7 @@ from typing import Any
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import ClientConnection, connect
 
-from pbmapper.device import connlog
+from pbmapper.device import connlog, expander
 from pbmapper.device import protocol as p
 from pbmapper.device.pbp import SavedPattern, decode_pbp, encode_pbp
 from pbmapper.device.settings import validate
@@ -77,14 +77,26 @@ class DeviceInfo:
     map_fit: str = "fill"  # the device Mapper's Fill / Contain choice
 
     @property
-    def supported(self) -> bool:
-        """Firmware 3.5+: the compiler can be found in its web page and maps use 16-bit coordinates."""
-        # Pixelblaze versions read as decimals: 3.47 < 3.5 < 3.51 < 3.70.
+    def version(self) -> float:
+        """The firmware as a number (Pixelblaze versions read as decimals: 3.47 < 3.5 < 3.51 < 3.70); 0 unknown."""
         try:
-            version = float(".".join(self.firmware.split(".")[:2]))
+            return float(".".join(self.firmware.split(".")[:2]))
         except ValueError:
-            return False
-        return version >= 3.5
+            return 0.0
+
+    @property
+    def supported(self) -> bool:
+        """Firmware 3.5+: everything (the compiler can be found in its web page and maps use 16-bit coordinates)."""
+        return self.version >= 3.5
+
+    @property
+    def level(self) -> str:
+        """What this app can do with it: "full" (firmware 3.5+); "basic" (2.x up to 3.4: everything except a playlist
+        (it only shuffles), changing its WiFi and whole-device backups; maps use its older format, always Fill);
+        "none" (older or unknown)."""
+        if self.supported:
+            return "full"
+        return "basic" if self.version >= 2.0 else "none"
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -95,6 +107,7 @@ class DeviceInfo:
             "activeProgramId": self.active_program_id,
             "activeProgramName": self.active_program_name,
             "supported": self.supported,
+            "level": self.level,
             "chipId": self.chip_id,
             "mapFit": self.map_fit,
         }
@@ -115,6 +128,22 @@ POST_TIMEOUT = 15.0  # uploads (patterns, maps) are bigger
 def busy() -> bool:
     """Is a request to a Pixelblaze running right now?"""
     return _busy > 0
+
+
+# Older Pixelblazes (firmware 2.x) keep few websocket slots: with the live view connected, a second connection is
+# refused and the live view is dropped too. For those, the live view closes its connection while a request runs
+# (live.py), and the request waits for that before connecting.
+SINGLE_SLOT: set[str] = set()  # addresses of such devices (noted when their info is read)
+live_connected: dict[str, Callable[[], bool]] = {}  # address -> is a live view connected to it right now
+
+
+def _wait_for_slot(address: str, seconds: float = 4.0) -> None:
+    holding = live_connected.get(address)
+    if address not in SINGLE_SLOT or holding is None:
+        return
+    end = time.monotonic() + seconds
+    while holding() and time.monotonic() < end:
+        time.sleep(0.05)
 
 
 @contextmanager
@@ -144,6 +173,7 @@ class Pixelblaze:
     def _ws(self, what: str) -> Iterator[ClientConnection]:
         """A short websocket connection for one operation (``what``, for the log)."""
         with _turn():
+            _wait_for_slot(self.address)  # an older device: the live view lets go first
             c = connlog.begin(self.address, "ws", what)
             outcome = "ok"
             try:
@@ -213,6 +243,10 @@ class Pixelblaze:
                     break
         if not settings:
             raise DeviceError(f"{self.address} answered, but not like a Pixelblaze.")
+        if str(settings.get("ver", "")).startswith(("1.", "2.")):
+            SINGLE_SLOT.add(self.address)
+        else:
+            SINGLE_SLOT.discard(self.address)
         return DeviceInfo(
             self.address,
             str(settings.get("name", "Pixelblaze")),
@@ -278,6 +312,95 @@ class Pixelblaze:
             {"mode": mode, "ssid": ssid, "passphrase": passphrase, "discover": "true" if discover else "false"}
         ).encode()
         self._http("/wifisave", form, "application/x-www-form-urlencoded; charset=UTF-8")
+
+    def wifi_scan(self, seconds: float = 12.0) -> list[dict[str, Any]]:
+        """Networks the Pixelblaze can see (as its WiFi page lists them): ssid, rssi (dBm), secure; strongest first,
+        one entry per name. The device scans for a few seconds first."""
+        end = time.monotonic() + seconds
+        while True:
+            got = json.loads(self._http("/wifiscan"))
+            if isinstance(got, list):
+                best: dict[str, dict[str, Any]] = {}
+                for n in got:
+                    if not isinstance(n, dict) or not n.get("ssid"):
+                        continue
+                    ssid, rssi = str(n["ssid"]), int(n.get("rssi") or -100)
+                    if ssid not in best or rssi > best[ssid]["rssi"]:
+                        best[ssid] = {"ssid": ssid, "rssi": rssi, "secure": bool(n.get("secure"))}
+                return sorted(best.values(), key=lambda x: -int(x["rssi"]))
+            if time.monotonic() > end:
+                raise DeviceError("The Pixelblaze is still scanning for networks; try again in a moment.")
+            time.sleep(0.6)
+
+    # -- the Output Expander, group sync, firmware ---------------------------------------------
+    def expander(self) -> list[dict[str, Any]]:
+        """The Output Expander's channel table (see expander.py); empty when it has none."""
+        with self._ws("expander") as ws:
+            ws.send(json.dumps({"getConfig": True}))
+            for msg in self._read(ws, time.monotonic() + 3):
+                if isinstance(msg, bytes) and len(msg) >= 2 and msg[0] == expander.CONFIG_TYPE:
+                    return expander.unpack(msg[2:])
+        return []
+
+    def set_expander(self, channels: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Store the Output Expander's table, and the pixel count it adds up to (as the Pixelblaze page does)."""
+        clean = expander.validate(channels)
+        if (at := expander.gap(clean)) is not None:
+            total = sum(c["pixels"] for c in clean)
+            raise DeviceError(
+                f"Pixel {at} of {total} isn't on any output: give each output a first pixel so they follow on "
+                "without gaps or overlaps (Auto does that)."
+            )
+        total = sum(c["pixels"] for c in clean)
+        with self._ws("set_expander") as ws:
+            for frame in p.frames(expander.CONFIG_TYPE, expander.pack(clean)):
+                ws.send(frame)
+            self._wait_json(ws, "ack", 1.5)
+            if total:
+                ws.send(json.dumps({"pixelCount": total, "save": True}))
+                self._wait_json(ws, "ack", 1.0)
+        return clean
+
+    def peers(self) -> list[dict[str, Any]]:
+        """Other Pixelblazes it hears on the network, for group sync: id (chip id), name, address, whether each
+        follows a leader, and how many follow it."""
+        with self._ws("peers") as ws:
+            ws.send(json.dumps({"getPeers": 1}))
+            got = self._wait_json(ws, "peers", 3.0)
+        return [
+            {
+                "id": int(x.get("id") or 0),
+                "name": str(x.get("name") or ""),
+                "address": str(x.get("address") or ""),
+                "isFollowing": bool(x.get("isFollowing")),
+                "followerCount": int(x.get("followerCount") or 0),
+                "leaderId": int(x.get("leaderId") or 0),
+                "nodeId": int(x.get("nodeId") or 0),
+            }
+            for x in (got or {}).get("peers") or []
+            if isinstance(x, dict)
+        ]
+
+    def upgrade(self, action: str) -> dict[str, Any]:
+        """Firmware updates, with the Pixelblaze's own updater (it downloads and installs its firmware itself, as
+        its Settings page's buttons do). action: "state" (where it is), "check" (look for an update) or "update"
+        (install it; the Pixelblaze restarts when done). Returns its state: code 1 checking, 2 or 7 updating,
+        3 failed, 4 up to date, 5 update available, 6 done (restarting); progress, a message."""
+        if action not in ("state", "check", "update"):
+            raise DeviceError(f"Unknown firmware action {action!r}.")
+        with self._ws(f"upgrade {action}") as ws:
+            msg: dict[str, Any] = {"getUpgradeState": True}
+            if action != "state":
+                msg["upgradeVersion"] = action
+            ws.send(json.dumps(msg))
+            got = self._wait_json(ws, "upgradeState", 3.0)
+        state = (got or {}).get("upgradeState")
+        return dict(state) if isinstance(state, dict) else {"code": 0}
+
+    def backup_file_system_image(self) -> None:
+        """Pixelblaze XL: copy its whole file system to its spare space (hold its button at power-up to restore it).
+        Its LEDs go off until done."""
+        self._http("/backupFsImage", b"", "application/octet-stream")
 
     def program_file(self, program_id: str) -> bytes:
         """A saved pattern's file exactly as the device stores it."""
@@ -387,6 +510,20 @@ class Pixelblaze:
                     playlist = data["playlist"]
             if settings and playlist is not None and active:
                 break
+        if playlist is None and "sequencerEnable" in settings:
+            # Firmware 2.x: no playlist, only a sequencer that shuffles all patterns (on or off).
+            on = bool(settings.get("sequencerEnable"))
+            return {
+                "items": [],
+                "position": 0,
+                "remainingMs": 0,
+                "mode": 1 if on else 0,
+                "running": on,
+                "shuffleSeconds": float(settings.get("sequenceTimer") or 15),
+                "fadeSeconds": None,
+                "activeProgramId": active.get("activeProgramId") or None,
+                "noPlaylist": True,
+            }
         if playlist is None:
             raise DeviceError("The Pixelblaze didn't send its playlist (it needs firmware 3.5 or later).")
         return {
@@ -394,6 +531,8 @@ class Pixelblaze:
             "mode": int(settings.get("sequencerMode") or 0),
             "running": bool(settings.get("runSequencer")),
             "shuffleSeconds": float(settings.get("sequenceTimer") or 15),  # each pattern's time in Shuffle all
+            # crossfade between patterns (seconds), or None when the firmware has none
+            "fadeSeconds": float(settings["transitionDuration"]) if "transitionDuration" in settings else None,
             "activeProgramId": active.get("activeProgramId") or None,
         }
 
@@ -516,6 +655,19 @@ class Pixelblaze:
             # Keep the device Mapper's own Fill / Contain choice in step (0 Fill, 1 Contain).
             ws.send(json.dumps({"mapperFit": 1 if mode == "contain" else 0}))
             self._wait_json(ws, "ack", 1.0)
+        return blob
+
+    def send_map_v1(self, points: Sequence[Sequence[float]], source_text: str) -> bytes:
+        """Firmware 2.x: install a map as its own Mapper does: the source text as a file, then the map (older format,
+        see protocol.encode_map_v1) live, then ``savePixelMap`` so the device keeps it."""
+        blob = p.encode_map_v1(points)
+        self._upload("/pixelmap.txt", source_text.encode("utf-8"))
+        with self._ws("send_map_v1") as ws:
+            for frame in p.frames(p.PUT_PIXEL_MAP, blob):
+                ws.send(frame)
+            self._wait_json(ws, "ack", 2.0)
+            ws.send(json.dumps({"savePixelMap": True}))
+            self._wait_json(ws, "ack", 2.0)
         return blob
 
     def _upload(self, path: str, data: bytes) -> None:

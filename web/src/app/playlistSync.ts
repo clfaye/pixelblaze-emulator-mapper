@@ -89,7 +89,7 @@ interface SendStep {
 
 async function sendToDevice(): Promise<void> {
   const dev = connection.device()
-  if (busy || !dev || !connection.usable()) return
+  if (busy || !dev || !connection.full()) return
   const items = state.playlist.filter((x) => patternById(x.id))
   if (!items.length) {
     say('plSyncMsg', 'The emulator’s playlist is empty: add patterns to it first.', 'err')

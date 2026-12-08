@@ -25,7 +25,7 @@ from typing import Any, Protocol, TypedDict
 
 import cv2
 
-from pbmapper import __version__, online
+from pbmapper import __version__, credentials, online
 from pbmapper.audio import LoopbackListener
 from pbmapper.codebook import make_codebook
 from pbmapper.decode import ClipError, ClipResult, decode_clip
@@ -140,11 +140,14 @@ def _blank_preview() -> bytes:
     return buf.tobytes() if ok else b""
 
 
-def _supported(address: str) -> DeviceInfo:
+def _supported(address: str, older_too: bool = False) -> DeviceInfo:
+    """The device, if this app can do the job on its firmware: 3.5+, or with ``older_too`` also 2.x (compiling,
+    saving patterns and maps work there; restoring a whole-device backup doesn't)."""
     info = Pixelblaze(address).info()
-    if not info.supported:
+    if not info.supported and not (older_too and info.level == "basic"):
+        need = "2.0" if older_too else "3.5"
         raise DeviceError(
-            f"{info.name} runs firmware {info.firmware}; connecting needs firmware 3.5 or later. "
+            f"{info.name} runs firmware {info.firmware}; this needs firmware {need} or later. "
             "You can still copy the scan pattern and the map in by hand."
         )
     return info
@@ -354,7 +357,20 @@ class Api:
                 info = Pixelblaze(addr).info().as_dict()
             except DeviceError as e:
                 log.info("found %s but couldn't read it: %s", addr, e)
-                return
+                # Still listed (a Pixelblaze announced itself there), with why it can't be used.
+                info = {
+                    "address": addr,
+                    "name": "Pixelblaze",
+                    "pixelCount": 0,
+                    "firmware": "?",
+                    "activeProgramId": None,
+                    "activeProgramName": None,
+                    "supported": False,
+                    "level": "none",
+                    "chipId": "",
+                    "mapFit": "fill",
+                    "error": str(e),
+                }
             with lock:
                 out.append(info)
 
@@ -372,13 +388,18 @@ class Api:
         last = self._infos.get(address)
         if check and last and device_client.busy() and time.monotonic() - last[0] < 60:
             return last[1]
+        # An older device (one connection at a time): a live view showing its LEDs proves it's there, so check
+        # once a minute instead of every 15 s (each check makes the live view let go for a moment).
+        live = self._live is not None and self._live.running and self._live.address == address
+        if check and last and live and address in device_client.SINGLE_SLOT and time.monotonic() - last[0] < 60:
+            return last[1]
         info = Pixelblaze(address).info().as_dict()
         self._infos[address] = (time.monotonic(), info)
         return info
 
     def device_compiler(self, address: str) -> str:
         """The device's own pattern compiler (JavaScript), cached per device and firmware."""
-        info = _supported(address)
+        info = _supported(address, older_too=True)
         key = f"{address}|{info.firmware}"
         with self._lock:
             cached = self._compilers.get(key)
@@ -404,10 +425,13 @@ class Api:
 
     def device_send_map(self, address: str, points: list[list[float]], mode: str, text: str) -> int:
         """Install the map on the device. Returns how many points it now holds (read back)."""
-        _supported(address)
+        info = _supported(address, older_too=True)
         pb = Pixelblaze(address)
         self._maps.pop(address, None)
-        sent = pb.send_map(points, text, "contain" if mode == "contain" else "fill")
+        if info.supported:
+            sent = pb.send_map(points, text, "contain" if mode == "contain" else "fill")
+        else:  # firmware 2.x: its older format, always Fill
+            sent = pb.send_map_v1(points, text)
         back = pb.map_blob()
         if back != sent:
             raise DeviceError("The Pixelblaze didn't keep the map. Try sending it again.")
@@ -460,7 +484,7 @@ class Api:
         self, address: str, name: str, source: str, bytecode: list[int], preview: str, program_id: str | None
     ) -> str:
         """Save a pattern on the device (replacing ``program_id`` if given). Returns its id."""
-        _supported(address)
+        _supported(address, older_too=True)
         jpeg = _jpeg_from_data_url(preview) or _blank_preview()
         self._forget_pattern(address, program_id)
         pid = Pixelblaze(address).save_pattern(name, source, jpeg, bytes(bytecode), program_id or None)
@@ -544,11 +568,65 @@ class Api:
     def device_wifi_status(self, address: str) -> dict[str, Any]:
         return Pixelblaze(address).wifi_status()
 
-    def device_wifi(self, address: str, mode: str, ssid: str, passphrase: str) -> None:
-        """Switch the device's WiFi. It leaves this network at once. The password is never logged."""
-        _supported(address)
+    def device_wifi(
+        self, address: str, mode: str, ssid: str, passphrase: str, remember: bool = False, use_saved: bool = False
+    ) -> None:
+        """Switch the device's WiFi. It leaves this network at once. The password is never logged; ``remember``
+        keeps it in Windows Credential Manager, and ``use_saved`` sends the one kept there (the page never sees it)."""
+        Pixelblaze(address).info()  # it's there (any firmware: its WiFi page is the same)
+        if use_saved and not passphrase:
+            passphrase = credentials.load(ssid) or ""
+            if not passphrase:
+                raise DeviceError(f'No password is saved for "{ssid}" on this PC; type it in.')
         Pixelblaze(address).wifi_save(mode, ssid, passphrase)
+        if remember and passphrase and mode.upper() == "CLIENT":
+            try:
+                credentials.save(ssid, passphrase)
+            except OSError as e:
+                log.warning("couldn't save the WiFi password in Credential Manager: %s", e)
         log.info("asked %s to switch WiFi to %s %r", address, mode, ssid)
+
+    def wifi_saved(self, ssid: str) -> dict[str, bool]:
+        """Whether a password is remembered for ``ssid`` on this PC (never the password itself)."""
+        return {"available": credentials.available(), "saved": bool(ssid) and credentials.has(ssid)}
+
+    def wifi_forget(self, ssid: str) -> None:
+        credentials.forget(ssid)
+
+    def device_wifi_scan(self, address: str) -> list[dict[str, Any]]:
+        """Networks the Pixelblaze can see, strongest first (ssid, rssi, secure)."""
+        return Pixelblaze(address).wifi_scan()
+
+    def device_expander(self, address: str) -> list[dict[str, Any]]:
+        return Pixelblaze(address).expander()
+
+    def device_set_expander(self, address: str, channels: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        try:
+            clean = Pixelblaze(address).set_expander(channels)
+        except ValueError as e:
+            raise DeviceError(str(e)) from e
+        log.info("set the output expander table on %s: %d outputs", address, len(clean))
+        return clean
+
+    def device_peers(self, address: str) -> list[dict[str, Any]]:
+        return Pixelblaze(address).peers()
+
+    def device_set_leader(self, follower_address: str, leader_id: int) -> None:
+        """Make another Pixelblaze follow ``leader_id`` (a chip id), or none (0), as the Pixelblaze page's Follower
+        Management does: the setting is the follower's own."""
+        Pixelblaze(follower_address).set_settings({"leaderId": leader_id})
+        log.info("%s now follows %s", follower_address, leader_id or "nobody")
+
+    def device_upgrade(self, address: str, action: str) -> dict[str, Any]:
+        """The Pixelblaze's own firmware updater: "state", "check" or "update" (see Pixelblaze.upgrade)."""
+        state = Pixelblaze(address).upgrade(action)
+        if action != "state":
+            log.info("firmware %s on %s: %s", action, address, state)
+        return state
+
+    def device_backup_file_system_image(self, address: str) -> None:
+        Pixelblaze(address).backup_file_system_image()
+        log.info("asked %s for a file system image backup", address)
 
     def _device_progress(self, frac: float, msg: str) -> None:
         if self._window is not None:
@@ -650,7 +728,9 @@ class Api:
     def device_live_start(self, address: str) -> dict[str, Any]:
         """Stream what the Pixelblaze's LEDs show to the page (until device_live_stop)."""
         if self._live is None:
-            self._live = LiveView(self._live_feed, on_status=self._live_status, on_vars=self._live_vars)
+            self._live = LiveView(
+                self._live_feed, on_status=self._live_status, on_vars=self._live_vars, on_readouts=self._live_readouts
+            )
         self._live.start(address)
         return self.device_live_status()
 
@@ -658,12 +738,20 @@ class Api:
         if self._window is not None:
             self._window.run_js(f"window.pbLive && window.pbLive.vars && window.pbLive.vars({json.dumps(values)})")
 
+    def _live_readouts(self, values: dict[str, Any]) -> None:
+        if self._window is not None:
+            self._window.run_js(
+                f"window.pbLive && window.pbLive.readouts && window.pbLive.readouts({json.dumps(values)})"
+            )
+
     def device_live_send(self, message: dict[str, Any]) -> bool:
         """Send a small message on the live view's connection: ``{"getVars": true}``, ``{"setControls": {...},
         "save": bool}`` or ``{"brightness": 0..1}`` (not saved). False when the live view has no connection open (send it another way then)."""
-        allowed = {"getVars", "setControls", "save", "brightness"}
+        allowed = {"getVars", "setControls", "save", "brightness", "getControls"}
         if not isinstance(message, dict) or not message or set(message) - allowed:
-            raise DeviceError("Only getVars, setControls and brightness go on the live connection.")
+            raise DeviceError("Only getVars, getControls, setControls and brightness go on the live connection.")
+        if "getControls" in message and message["getControls"] != "*":
+            raise DeviceError('Only getControls "*" (the playing pattern\'s readouts) goes on the live connection.')
         if "brightness" in message and message.get("save"):
             raise DeviceError("Brightness from the top bar isn't saved (no flash write while streaming).")
         return self._live is not None and self._live.send(message)
@@ -703,6 +791,7 @@ class Api:
                 "slow": False,
                 "retryAt": None,
                 "retryEvery": 0,
+                "device": {},
             }
         return self._live.status()
 
