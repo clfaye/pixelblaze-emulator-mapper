@@ -108,6 +108,11 @@ The Quick start covers the steps; the details:
   clip that sees them best, with them circled in their colour and numbered, so you know where to film again. Maps
   use the Pixelblaze's 3D axes: x right, y up, z toward the front.
 
+![Map from videos: the steps, the report after building a map from 17 clips, and the Built map preview showing coverage](docs/images/map-from-videos.jpg)
+
+*(The list of imported clips and the weak-spot pictures are left out of this picture: they show the yard they were
+filmed in.)*
+
 ## Your Pixelblaze and your library
 
 Connect from the Pixelblaze chip at the top right (*Find on this network*, or type its address); it shows which
@@ -141,9 +146,9 @@ you ask (plus a quick check of what's playing every 15 seconds), and reconnects 
 - **Maps.** In the Mapper, the *Emulator pixel mapper* (open or save a map file, examples, *Send to Pixelblaze*, which
   also sets the device's Fill / Contain to match and offers to fix the pixel count if the two differ) sits next to the
   *Pixelblaze pixel mapper*: the device's own map in its own editor, *Save to Pixelblaze*, *Send to emulator*.
-- **Editing on the Pixelblaze.** The Edit tab's *Pixelblaze editor* opens the pattern the Pixelblaze plays (or one
-  picked with *Edit* on the Patterns tab), plays your edits on it as you type, like its own web editor, and *Save*
-  keeps them there.
+- **Editing on the Pixelblaze.** The Edit tab's *Pixelblaze editor* holds the pattern you load into it (*Edit* on a
+  Pixelblaze pattern, which also plays it, or *Open what it plays*), plays your edits on it as you type, like its own
+  web editor, and *Save* keeps them there.
 - **What you're looking at.** The bar under the tabs is the emulator (labelled *Emulator*); the chip at the top right
   is the device. Settings > *Download backup* saves the whole library.
 - **Device settings.** The Settings tab shows this app's settings next to the connected Pixelblaze's own, each on

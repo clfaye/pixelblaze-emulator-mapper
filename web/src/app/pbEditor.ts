@@ -1,7 +1,8 @@
-// Edit tab, desktop app: the "Pixelblaze editor" next to the emulator's. It opens the pattern the Pixelblaze plays,
-// following it while there are no unsaved edits (or one picked with Edit on the Patterns tab, which it stays on), plays your edits on the Pixelblaze as you type, like its own web
-// editor (compiled with its own compiler, not saved), and Save keeps them there. Send to emulator / Send to
-// Pixelblaze move the code between the two editors.
+// Edit tab, desktop app: the "Pixelblaze editor" next to the emulator's. It holds only what you load into it: Edit on
+// a Pixelblaze pattern (which also plays it there), Open what it plays, or Send to Pixelblaze from the emulator editor;
+// opening the Edit tab loads nothing by itself. Your edits play on the Pixelblaze as you type, like its own web editor
+// (compiled with its own compiler, not saved), and Save keeps them there. Send to emulator / Send to Pixelblaze move
+// the code between the two editors.
 
 import { api, message } from './bridge.ts'
 import { createCodeEditor } from './codeEditor.ts'
@@ -26,7 +27,6 @@ const editor = createCodeEditor($('pbCode'), { pixelblaze: true })
 let pid: string | null = null // the device pattern in the editor
 let preview = '' // its preview picture (kept when saving)
 let dirty = false
-let picked = false // opened on purpose (Edit, Send to Pixelblaze): stay on it instead of following what plays
 let loading = false
 // The code as opened or last saved: only a real difference from it counts as an edit. (The code editor reports a
 // change a moment after its text is set, so a flag around setValue isn't enough.)
@@ -71,14 +71,6 @@ export async function openOnDevice(id: string, force = false): Promise<void> {
   } finally {
     loading = false
   }
-}
-
-/** Follow what the Pixelblaze plays while the editor has no unsaved edits. */
-function follow(): void {
-  const dev = connection.device()
-  if (!dev || !connection.usable() || rt.currentTab !== 'edit' || dirty || picked || loading) return
-  const playing = dev.activeProgramId
-  if (playing && playing !== pid && deviceList().some((x) => x.id === playing)) void openOnDevice(playing)
 }
 
 /** Play the editor's code on the Pixelblaze without saving it (one run at a time, the latest wins). */
@@ -177,7 +169,6 @@ async function sendToDevice(): Promise<void> {
     msg.textContent = `${dev.name} now has "${name}" and plays it.`
     msg.className = 'small ok'
     dirty = false
-    picked = true
     await openOnDevice(id, true)
   } catch (e) {
     msg.textContent = message(e)
@@ -224,7 +215,6 @@ export function setupPbEditor(): void {
   $('pbEditSave').addEventListener('click', () => void saveOnDevice())
   $('pbEditReload').addEventListener('click', () => {
     const id = connection.device()?.activeProgramId
-    picked = false // follow what it plays again
     if (id && deviceList().some((x) => x.id === id)) void openOnDevice(id, true)
     else status(false, 'The Pixelblaze is playing something that isn’t among its saved patterns (an unsaved edit).')
   })
@@ -234,7 +224,6 @@ export function setupPbEditor(): void {
     add(
       'Edit',
       () => {
-        picked = true
         showTab('edit')
         void (async () => {
           await openOnDevice(id, true)
@@ -252,13 +241,8 @@ export function setupPbEditor(): void {
     if (!usable) {
       pid = null
       dirty = false
-      picked = false
     }
-    follow()
   }
   connection.onChange(show)
   show()
-  // Opening the Edit tab shows what the Pixelblaze plays (unless there are unsaved edits).
-  for (const b of document.querySelectorAll<HTMLButtonElement>('.tabs button[data-tab="edit"]'))
-    b.addEventListener('click', () => setTimeout(follow, 0))
 }

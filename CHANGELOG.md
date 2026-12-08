@@ -12,15 +12,15 @@ WiFi and recovers from drop-outs by itself.
 
 ### Added
 
-- **The Pixelblaze editor** (Edit tab) opens the pattern the Pixelblaze plays, plays your edits on it as you type
-  (compiled with its own compiler, not saved), and *Save* keeps them there. *Edit* on each Pixelblaze pattern
-  (Patterns tab) opens that one.
+- **The Pixelblaze editor** (Edit tab) holds what you load into it: *Edit* on a Pixelblaze pattern (Patterns tab,
+  which also plays it there) or *Open what it plays*. It plays your edits on the Pixelblaze as you type (compiled
+  with its own compiler, not saved), and *Save* keeps them there.
 - **Pixelblaze controls and Vars Watch:** under the Pixelblaze preview, the sliders, colour pickers and toggles of the
   pattern it plays; moving one changes it live on the Pixelblaze and letting go saves it there. On the Edit tab, its
   exported variables update live (*Pixelblaze Vars Watch*). Both go over the live view's own connection, so the
   preview keeps streaming.
-- **A yellow notice on the Pixelblaze preview** when it plays something other than what the Pixelblaze editor has
-  open (say, its sequencer moved on), with *Play* and *Pause sequencer*.
+- **A yellow notice on the Edit tab's Pixelblaze preview** when it plays something other than what you have open in
+  the Pixelblaze editor (say, its sequencer moved on), with *Play* and *Pause sequencer*.
 - **The Pixelblaze pixel mapper** (Mapper tab): the Pixelblaze's map in its own editor, checked as you type, with
   Fill / Contain and *Save to Pixelblaze*.
 - **Send to Pixelblaze** on the emulator's playlist makes the Pixelblaze's playlist the same: the same patterns in

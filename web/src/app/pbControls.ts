@@ -151,7 +151,8 @@ function updateNotice(): void {
   const dev = connection.device()
   const open = editorOpen()
   const active = dev?.activeProgramId ?? null
-  const differs = !!open && !!active && active !== open.pid && active !== open.runId
+  // Only on the Edit tab, next to the editor: elsewhere the preview plainly shows whatever plays.
+  const differs = rt.currentTab === 'edit' && !!open && !!active && active !== open.pid && active !== open.runId
   const pl = devicePlaylistNow()
   const sequencing = !!pl && pl.mode !== 0 && pl.running
   const text = differs
