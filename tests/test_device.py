@@ -1217,3 +1217,10 @@ def test_a_3x_backup_converts_instead_of_copying_onto_firmware_4(fake):
         restore_backup(fake.client(), backup, ["patterns"])
     assert not any(k.startswith("/x/") for k in fake.files)  # nothing copied
     restore_backup(fake.client(), backup, ["settings"])  # the other parts still restore
+
+
+def test_firmware_4_keeps_controls_beside_its_patterns_with_a_null_palette(fake):
+    fake.ver = "4.0"
+    fake.client().set_controls("prevPatternId1234", {"sliderSpeed": 0.5, "__speed": 2, "__palette": None})
+    assert json.loads(fake.files["/x/prevPatternId1234.c"]) == {"sliderSpeed": 0.5, "__speed": 2, "__palette": None}
+    assert "/p/prevPatternId1234.c" not in fake.files

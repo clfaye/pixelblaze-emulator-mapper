@@ -54,3 +54,9 @@ test('playlist times are 1 second to 24 hours, in milliseconds', () => {
   assert.equal(toDeviceMs(0), 1000)
   assert.equal(toDeviceMs(100000), 86400000)
 })
+
+test('firmware 4 keeps speed and palette with the controls; 3.x leaves them out', () => {
+  const saved = { sliderSpeed: [0.25], __speed: [2], __palette: [3] }
+  assert.deepEqual(toDevice(saved, SOURCE), { sliderSpeed: 0.25 })
+  assert.deepEqual(toDevice(saved, SOURCE, true), { sliderSpeed: 0.25, __speed: 2, __palette: 3 })
+})

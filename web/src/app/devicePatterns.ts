@@ -11,6 +11,7 @@ import { queuePreview } from './thumbs.ts'
 import { liveStreaming, liveThrottled } from './liveView.ts'
 import { RETRY_DELAYS_MS, previewPace } from './previewPacing.ts'
 import { startupNote, startupReached } from './deviceStartup.ts'
+import { setSendPortedToPixelblaze } from './portPanel.ts'
 
 let list: { id: string; name: string }[] = []
 const details = new Map<string, DevicePattern>() // program id -> full pattern (fetched lazily)
@@ -379,7 +380,22 @@ export async function saveThere(p: SavedPattern): Promise<string | null> {
   }
 }
 
+/** Port to firmware 4's "Send to Pixelblaze": save each firmware 4 copy on the connected Pixelblaze. */
+async function sendPorted(patterns: SavedPattern[]): Promise<string> {
+  const dev = connection.device()
+  if (!dev) throw new Error('Connect to a Pixelblaze first.')
+  if (dev.level !== 'v4')
+    throw new Error(`${dev.name} runs firmware ${dev.firmware}; these copies are for firmware 4. Send the originals.`)
+  let ok = 0
+  const failed: string[] = []
+  for (const p of patterns) (await saveThere(p)) ? ok++ : failed.push(p.name)
+  return (
+    `Saved ${ok} of ${patterns.length} on ${dev.name}.` + (failed.length ? ` Not saved: ${failed.join(', ')}.` : '')
+  )
+}
+
 export function setupDevicePatterns(): void {
+  setSendPortedToPixelblaze(sendPorted)
   libraryTags.push((p) => {
     const dev = connection.device()
     const pid = dev ? p.devices?.[deviceKey(dev)] : undefined

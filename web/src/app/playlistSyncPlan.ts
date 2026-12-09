@@ -5,6 +5,7 @@
 // keeps a slider as a plain number and a picker as a list, and rounds to 4 decimals (seen on firmware 3.70).
 
 import type { DeviceControls } from './bridge.ts'
+import { PALETTE_KEY, SPEED_KEY } from './fw4Controls.ts'
 
 /** Two control values count as the same when they differ less than the device's rounding. */
 export const SAME = 0.0005
@@ -20,8 +21,10 @@ export function controlNames(source: string): Set<string> {
 }
 
 /** The emulator's saved controls for a pattern in the device's shape, limited to controls its code still has. */
-export function toDevice(saved: Record<string, number[]> | undefined, source: string): DeviceControls {
+export function toDevice(saved: Record<string, number[]> | undefined, source: string, fw4 = false): DeviceControls {
   const names = controlNames(source)
+  // Firmware 4 keeps each pattern's speed and palette override with its controls, under reserved names.
+  if (fw4) for (const n of [SPEED_KEY, PALETTE_KEY]) names.add(n)
   const out: DeviceControls = {}
   for (const [name, args] of Object.entries(saved ?? {})) {
     if (!names.has(name) || !Array.isArray(args) || !args.length) continue

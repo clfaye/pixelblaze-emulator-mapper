@@ -504,18 +504,22 @@ class Pixelblaze:
         return dict(values) if isinstance(values, dict) else {}
 
     def set_controls(self, program_id: str, values: dict[str, Any]) -> None:
-        """Store a saved pattern's control values (its controls file, /p/<id>.c, as the device keeps it; checked
-        on firmware 3.70: the device uses it from then on). A playing pattern picks them up when it next starts."""
+        """Store a saved pattern's control values (its controls file, /p/<id>.c, or /x/<id>.c on firmware 4, as the
+        device keeps it; checked on firmware 3.70: the device uses it from then on). A playing pattern picks them up
+        when it next starts. Firmware 4's palette override "__palette" may be null (off)."""
         clean: dict[str, Any] = {}
         for name, v in values.items():
             if not isinstance(name, str) or not name.isidentifier():
                 raise DeviceError(f"{name!r} isn't a control name.")
+            if name == "__palette" and v is None:
+                clean[name] = None
+                continue
             if isinstance(v, bool) or not (
                 isinstance(v, (int, float)) or (isinstance(v, list) and all(isinstance(x, (int, float)) for x in v))
             ):
                 raise DeviceError(f"Control {name} has a value the Pixelblaze can't keep.")
             clean[name] = v
-        self._upload(f"/p/{program_id}.c", json.dumps(clean, separators=(",", ":")).encode())
+        self._upload(f"{self._pattern_path(program_id)}.c", json.dumps(clean, separators=(",", ":")).encode())
 
     def set_brightness_now(self, brightness: float) -> None:
         """Change the brightness (0 to 1) without saving it: no flash write, so it's safe while the live view streams

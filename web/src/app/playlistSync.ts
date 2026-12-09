@@ -111,7 +111,7 @@ async function sendToDevice(): Promise<void> {
         const kept = await keptSource(pid)
         code = kept === undefined ? 'unknown' : kept === p.source ? 'same' : 'differs'
       }
-      const want = toDevice(state.controls[p.id], p.source)
+      const want = toDevice(state.controls[p.id], p.source, dev.level === 'v4')
       let controls: DeviceControls = {}
       if (Object.keys(want).length) {
         const have = pid ? await api().device_controls(dev.address, pid) : {}
