@@ -118,7 +118,10 @@ def test_discovery_packets():
     assert p.parse_discovery(b"\x01\x00\x00\x00" + bytes(8)) is None and p.parse_discovery(b"x") is None
 
 
-@pytest.mark.parametrize(("fw", "ok"), [("3.70", True), ("3.5", True), ("3.47", False), ("2.23", False), ("?", False)])
+@pytest.mark.parametrize(
+    ("fw", "ok"),
+    [("3.70", True), ("3.71", True), ("3.5", True), ("3.47", False), ("2.23", False), ("4.0", False), ("?", False)],
+)
 def test_supported_firmware(fw, ok):
     assert DeviceInfo("a", "n", 1, fw, None, None).supported is ok
 
@@ -1070,9 +1073,28 @@ def test_wifi_scan_lists_each_network_once_strongest_first(fake):
     ]
 
 
-@pytest.mark.parametrize(("fw", "level"), [("3.70", "full"), ("3.47", "basic"), ("2.23", "basic"), ("1.8", "none")])
+@pytest.mark.parametrize(
+    ("fw", "level"),
+    [("3.70", "full"), ("3.47", "basic"), ("2.23", "basic"), ("4.0", "newer"), ("4.12", "newer"), ("1.8", "none")],
+)
 def test_what_the_app_can_do_with_each_firmware(fw, level):
     assert DeviceInfo("a", "n", 1, fw, None, None).level == level
+
+
+def test_firmware_4_is_left_alone_until_tested(fake, monkeypatch):
+    # Firmware 4 keeps patterns in a new form: compiling and saving patterns or maps refuse,
+    # pointing to its own page, rather than sending it patterns in the old form.
+    fake.ver = "4.0"
+    monkeypatch.setattr("pbmapper.bridge.Pixelblaze", lambda addr: fake.client())
+    api = Api()
+    for call in (
+        lambda: api.device_compiler("x"),
+        lambda: api.device_send_map("x", [[0, 0], [1, 1]], "fill", "[[0,0],[1,1]]"),
+        lambda: api.device_save_pattern("x", "p", "export function render(i) {}", [1, 2], "", None),
+    ):
+        with pytest.raises(DeviceError, match="newer than this app knows"):
+            call()
+    assert "/pixelmap.dat" not in fake.files
 
 
 def test_firmware_2_has_a_shuffle_only_sequencer(fake):

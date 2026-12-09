@@ -144,6 +144,12 @@ def _supported(address: str, older_too: bool = False) -> DeviceInfo:
     """The device, if this app can do the job on its firmware: 3.5+, or with ``older_too`` also 2.x (compiling,
     saving patterns and maps work there; restoring a whole-device backup doesn't)."""
     info = Pixelblaze(address).info()
+    if info.level == "newer":
+        raise DeviceError(
+            f"{info.name} runs firmware {info.firmware}, which is newer than this app knows: firmware 4 keeps "
+            "patterns in a new form, so this app leaves it alone for now. Use its own page at "
+            f"http://{info.address}."
+        )
     if not info.supported and not (older_too and info.level == "basic"):
         need = "2.0" if older_too else "3.5"
         raise DeviceError(

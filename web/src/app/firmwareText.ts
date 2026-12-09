@@ -1,5 +1,7 @@
 // Plain words about a Pixelblaze's firmware. No page here, so it can be tested on its own.
 
+import type { DeviceInfo } from './bridge.ts'
+
 /** Code the older firmware's compiler can't read, by the name it gives ("Unsupported type ArrayExpression"). */
 const OLDER_SYNTAX: Record<string, string> = {
   ArrayExpression: 'a list written as [a, b, …] (make it with array(n) and set each value instead)',
@@ -22,4 +24,15 @@ export function compileProblem(error: string, dev: { firmware: string; supported
       return `This pattern calls ${args} the newer way; on firmware ${dev.firmware} it takes a different number of values. Change the pattern, or use a Pixelblaze 3.`
   }
   return `The Pixelblaze's compiler said: ${error}`
+}
+
+/** What this app can do with it, in one line ('' for everything). */
+export function whatWorks(d: DeviceInfo): string {
+  if (d.supported) return ''
+  if (d.error) return `It announced itself at ${d.address} but this app couldn't reach it (${d.error}).`
+  if (d.level === 'basic')
+    return `Firmware ${d.firmware}: its preview, patterns (play, edit, save, copy, delete), map, controls, settings and firmware update work here. A playlist, changing its WiFi and whole-device backups need firmware 3.5 or later (a Pixelblaze 3).`
+  if (d.level === 'newer')
+    return `Firmware ${d.firmware} is newer than this app knows. Firmware 4 keeps patterns in a new form, so this app leaves it alone for now: no preview, patterns, map or settings here. Use its own page at http://${d.address}.`
+  return `Firmware ${d.firmware}: this app can't connect to it (it needs firmware 2.0 or later). Use its own page at http://${d.address}.`
 }

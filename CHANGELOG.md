@@ -3,6 +3,18 @@
 What changes in each version. Versions follow [semantic versioning](https://semver.org/). Newest first; each version
 lists what was **Added**, **Changed** and **Fixed**.
 
+## 0.5.1 (2026-12-08)
+
+Pixelblaze firmware 4 came out today. It compiles patterns to native code and keeps them in a new form, and this app
+hasn't been tested with it yet, so it now leaves a Pixelblaze on firmware 4 alone instead of treating it as a
+firmware 3.
+
+### Changed
+
+- **A Pixelblaze on firmware 4** is listed and can be picked, but says it's newer than this app knows and points to
+  its own page: no preview, patterns, map, settings or backups here, and the AI connector's Pixelblaze tools refuse
+  it. Firmware 3.5 to 3.71 and 2.x work as before.
+
 ## 0.5.0 (2026-12-08)
 
 Everything a Pixelblaze's own page can set can now be set here, older Pixelblazes (firmware 2.x) work too, and the
@@ -220,6 +232,8 @@ A Windows desktop app that works alongside the Pixelblaze's own web page.
 
 ## Roadmap
 
+- **Pixelblaze firmware 4:** its new pattern form, playlist timeline, speed and palette overrides, and the new
+  `phasor…()` and particle functions, in the emulator too.
 - **LEDs with a dead color:** decode LEDs whose red, green or blue no longer lights, and list the suspects.
 - **Faster map builds:** 20 clips take about 2 minutes today.
 - **Start the scan from the AI connector** with one tool call.

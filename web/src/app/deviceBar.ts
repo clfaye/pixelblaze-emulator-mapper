@@ -4,18 +4,10 @@
 import { type DeviceInfo, api, message } from './bridge.ts'
 import { connection } from './connection.ts'
 import { $ } from './dom.ts'
+import { whatWorks } from './firmwareText.ts'
 
 function describe(d: DeviceInfo): string {
   return `${d.name} at ${d.address}: ${d.pixelCount} pixels, firmware ${d.firmware}`
-}
-
-/** What this app can do with it, in one line ('' for everything). */
-export function whatWorks(d: DeviceInfo): string {
-  if (d.supported) return ''
-  if (d.error) return `It announced itself at ${d.address} but this app couldn't reach it (${d.error}).`
-  if (d.level === 'basic')
-    return `Firmware ${d.firmware}: its preview, patterns (play, edit, save, copy, delete), map, controls, settings and firmware update work here. A playlist, changing its WiFi and whole-device backups need firmware 3.5 or later (a Pixelblaze 3).`
-  return `Firmware ${d.firmware}: this app can't connect to it (it needs firmware 2.0 or later). Use its own page at http://${d.address}.`
 }
 
 /** A device that gave itself a fallback address (169.254.x.x): it joined WiFi but the router gave it none. */
@@ -96,7 +88,9 @@ export function setupDeviceBar(): void {
           ? ': not reachable'
           : d.level === 'basic'
             ? `, firmware ${d.firmware}: no playlist`
-            : `, firmware ${d.firmware}: can't connect`
+            : d.level === 'newer'
+              ? `, firmware ${d.firmware}: not yet`
+              : `, firmware ${d.firmware}: can't connect`
       b.textContent = `${d.name} (${d.address})${limit}`
       b.title = [describe(d), whatWorks(d)].filter(Boolean).join('\n')
       b.disabled = d.level === 'none'

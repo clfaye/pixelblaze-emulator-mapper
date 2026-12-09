@@ -38,6 +38,7 @@ class DeviceError(RuntimeError):
 PLAYLIST_ID = "_defaultplaylist_"  # the one playlist the device's sequencer plays
 PLAYLIST_MAX_ITEMS = 500
 PLAYLIST_MS = (1000, 24 * 3600 * 1000)  # 1 second to 24 hours per entry
+NEWER_FIRMWARE = 4.0  # firmware 4 changed how patterns are compiled and kept; not supported until tested
 
 
 def validate_playlist(items: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -86,16 +87,20 @@ class DeviceInfo:
 
     @property
     def supported(self) -> bool:
-        """Firmware 3.5+: everything (the compiler can be found in its web page and maps use 16-bit coordinates)."""
-        return self.version >= 3.5
+        """Firmware 3.5 up to (not including) 4: everything (the compiler can be found in its web page and maps use
+        16-bit coordinates). Firmware 4 compiles patterns to native code and keeps them in a new form; this app
+        hasn't been tested with it, so it is left alone rather than given patterns or backups in the old form."""
+        return 3.5 <= self.version < NEWER_FIRMWARE
 
     @property
     def level(self) -> str:
         """What this app can do with it: "full" (firmware 3.5+); "basic" (2.x up to 3.4: everything except a playlist
         (it only shuffles), changing its WiFi and whole-device backups; maps use its older format, always Fill);
-        "none" (older or unknown)."""
+        "newer" (firmware 4 or later, not tested with this app yet); "none" (older or unknown)."""
         if self.supported:
             return "full"
+        if self.version >= NEWER_FIRMWARE:
+            return "newer"
         return "basic" if self.version >= 2.0 else "none"
 
     def as_dict(self) -> dict[str, Any]:

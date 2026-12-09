@@ -861,7 +861,10 @@ export function setupDeviceSettings(): void {
     }
     goneNote = ''
     if (!on) {
-      $('devSettingsOff').textContent = `${dev.name} has firmware ${dev.firmware}; this app needs 2.0 or newer.`
+      $('devSettingsOff').textContent =
+        dev.level === 'newer'
+          ? `${dev.name} has firmware ${dev.firmware}, newer than this app knows; use its own page for its settings for now.`
+          : `${dev.name} has firmware ${dev.firmware}; this app needs 2.0 or newer.`
       return
     }
     if (loadedFor !== dev.address) {

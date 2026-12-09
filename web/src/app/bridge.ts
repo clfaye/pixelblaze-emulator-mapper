@@ -12,7 +12,7 @@ export interface DeviceInfo {
   activeProgramName: string | null
   supported: boolean // firmware 3.5+: everything
   /** full (3.5+), basic (2.x to 3.4: all but a playlist, changing WiFi and whole-device backups), none (older). */
-  level?: 'full' | 'basic' | 'none'
+  level?: 'full' | 'basic' | 'newer' | 'none'
   /** Found on the network but couldn't be read (device_find only). */
   error?: string
   chipId: string

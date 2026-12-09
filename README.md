@@ -32,7 +32,8 @@ didn't try to copy it; this app's library borrows some of its stock patterns and
 1. **Install:** download `PixelblazeEmulatorMapper-windows.zip` from [Releases](../../releases), unzip, run
    `PixelblazeEmulatorMapper.exe`.
 2. **Connect:** click *No Pixelblaze* in the top bar and pick your Pixelblaze, or type its address. Firmware
-   3.5+ does everything; older 2.x Pixelblazes get the basics (see *Older Pixelblazes* below).
+   3.5 to 3.71 does everything; older 2.x Pixelblazes get the basics (see *Older Pixelblazes* below). Firmware 4 is
+   too new for this version: the app leaves it alone until it's been tested.
 3. **Scan:** in the *Map from videos* tab, set the pixel count and click *Play scan pattern on the
    Pixelblaze*.
 4. **Film:** about 10 seconds from each of 5 to 10 spots around the lights, 45 to 60 degrees apart. Hand-held is fine.
