@@ -706,6 +706,9 @@ function showRestore(dev: DeviceInfo, sum: BackupSummary): void {
   const from = sum.device.name
     ? `${sum.device.name}${sum.device.chipId === dev.chipId ? ' (this Pixelblaze)' : ''}`
     : 'a Pixelblaze'
+  const fw4 = dev.level === 'v4'
+  // Patterns made for the other firmware family can't be copied as they are: compile their code again.
+  const convert = sum.patternsFw4 !== null && sum.patternsFw4 !== undefined && sum.patternsFw4 !== fw4
   const box = el('div', { cls: 'backupsum wifiform' })
   box.append(
     el('div', {
@@ -718,7 +721,12 @@ function showRestore(dev: DeviceInfo, sum: BackupSummary): void {
       `Settings (${Object.keys(sum.settings).length})${sum.device.chipId !== dev.chipId ? ', except the name' : ''}`,
     ],
     ['map', sum.mapPoints ? `Map (${sum.mapPoints} points), replacing the current one` : 'Map (none in this backup)'],
-    ['patterns', `Patterns (${sum.patterns.length}), added or replaced; nothing is deleted`],
+    [
+      'patterns',
+      convert
+        ? `Patterns (${sum.patterns.length}), made for ${family(!!sum.patternsFw4)}: compiled again for ${dev.name} (${family(fw4)}), then added or replaced; nothing is deleted`
+        : `Patterns (${sum.patterns.length}), added or replaced; nothing is deleted`,
+    ],
   ]
   const ticks: Record<string, HTMLInputElement> = {}
   for (const [key, label] of parts) {
@@ -740,14 +748,23 @@ function showRestore(dev: DeviceInfo, sum: BackupSummary): void {
     progressText!.textContent = 'Restoring…'
     progressBar!.hidden = false
     try {
-      const done = await api().device_restore(dev.address, chosen)
+      const plain = convert ? chosen.filter((k) => k !== 'patterns') : chosen
+      const done = plain.length ? await api().device_restore(dev.address, plain) : {}
+      let failed: string[] = []
+      if (convert && chosen.includes('patterns')) {
+        const r = await convertPatterns(dev)
+        done.patterns = r.converted
+        failed = r.failed
+      }
       const said = [
         done.settings ? `${done.settings.length} settings` : '',
         done.map ? 'the map' : '',
-        done.patterns !== undefined ? `${String(done.patterns)} patterns` : '',
+        done.patterns !== undefined ? `${String(done.patterns)} patterns${convert ? ' (compiled again)' : ''}` : '',
       ].filter(Boolean)
-      progressText!.textContent = `Restored ${said.join(', ') || 'nothing'}.`
-      progressText!.className = 'small ok'
+      progressText!.textContent =
+        `Restored ${said.join(', ') || 'nothing'}.` +
+        (failed.length ? ` ${failed.length} pattern(s) didn't compile for ${dev.name}: ${failed.join('; ')}` : '')
+      progressText!.className = failed.length ? 'small warn' : 'small ok'
       slot.textContent = ''
       void connection.refresh()
       void load(dev)
@@ -761,6 +778,27 @@ function showRestore(dev: DeviceInfo, sum: BackupSummary): void {
   })
   box.append(el('div', { cls: 'toolbar' }, go, cancel))
   slot.append(box)
+}
+
+const family = (fw4: boolean): string => (fw4 ? 'firmware 4' : 'firmware 2.x/3.x')
+
+/** Compile each of the open backup's patterns with this Pixelblaze's own compiler and save it there (same id). */
+async function convertPatterns(dev: DeviceInfo): Promise<{ converted: number; failed: string[] }> {
+  const sources = await api().device_backup_sources()
+  const failed: string[] = []
+  let converted = 0
+  for (const [k, p] of sources.entries()) {
+    progressText!.textContent = `Compiling ${p.name} for ${dev.name} (${k + 1} of ${sources.length})…`
+    progressBar!.value = k / Math.max(1, sources.length)
+    try {
+      const code = await connection.compile(p.source)
+      await api().device_save_pattern(dev.address, p.name, p.source, code, '', p.id)
+      converted++
+    } catch (e) {
+      failed.push(`${p.name} (${message(e)})`)
+    }
+  }
+  return { converted, failed }
 }
 
 function renderBackup(dev: DeviceInfo): void {

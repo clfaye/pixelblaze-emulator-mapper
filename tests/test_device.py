@@ -1199,3 +1199,21 @@ def test_a_request_to_an_older_device_waits_for_the_live_view_to_let_go(fake):
     finally:
         dc.live_connected.pop(pb.address, None)
         dc.SINGLE_SLOT.discard(pb.address)
+
+
+def test_a_3x_backup_converts_instead_of_copying_onto_firmware_4(fake):
+    from pbmapper.device.backup import make_backup, pattern_sources, patterns_for_fw4, restore_backup
+
+    fake.files["/p/prevPatternId1234"] = encode_pbp("Rainbow", "export function render(i) {}", b"", _code())
+    fake.files["/p/other0000000000ab"] = encode_pbp("Other", "export function render(i) { hsv(i, 1, 1) }", b"", _code())
+    backup = make_backup(fake.client())
+    assert patterns_for_fw4(backup) is False
+    assert [s["name"] for s in pattern_sources(backup)] == ["Rainbow", "Other"]
+    from pbmapper.device import client as dc
+
+    fake.ver = "4.0"
+    dc._SEEN.clear()
+    with pytest.raises(DeviceError, match="Convert patterns"):
+        restore_backup(fake.client(), backup, ["patterns"])
+    assert not any(k.startswith("/x/") for k in fake.files)  # nothing copied
+    restore_backup(fake.client(), backup, ["settings"])  # the other parts still restore

@@ -31,7 +31,7 @@ from pbmapper.codebook import make_codebook
 from pbmapper.decode import ClipError, ClipResult, decode_clip
 from pbmapper.device import DeviceError, DeviceInfo, Pixelblaze, discover
 from pbmapper.device import client as device_client
-from pbmapper.device.backup import check_backup, make_backup, restore_backup
+from pbmapper.device.backup import check_backup, make_backup, pattern_sources, restore_backup
 from pbmapper.device.live import LiveView
 from pbmapper.device.protocol import decode_map
 from pbmapper.device.settings import NEEDS_RESTART, WRITABLE
@@ -670,6 +670,14 @@ class Api:
         with self._lock:
             self._backup = backup
         return {"path": path, **summary}
+
+    def device_backup_sources(self) -> list[dict[str, str]]:
+        """The open backup's patterns as id, name and source (to compile again for other firmware)."""
+        with self._lock:
+            backup = self._backup
+        if backup is None:
+            raise DeviceError("Open a backup file first.")
+        return pattern_sources(backup)
 
     def device_restore(self, address: str, parts: list[str]) -> dict[str, Any]:
         with self._lock:

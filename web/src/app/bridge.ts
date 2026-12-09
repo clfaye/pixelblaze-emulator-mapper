@@ -251,6 +251,8 @@ export interface PyApi {
   device_backup(address: string): Promise<string | null>
   device_backup_open(): Promise<BackupSummary | null>
   device_restore(address: string, parts: string[]): Promise<{ settings?: string[]; map?: boolean; patterns?: number }>
+  /** The open backup's patterns as source code (to compile again for other firmware). */
+  device_backup_sources(): Promise<{ id: string; name: string; source: string }[]>
   /** The AI connector (MCP): answer a tool call, and its settings. */
   mcp_result(callId: string, result: string): Promise<void>
   mcp_status(): Promise<McpSettings>
@@ -275,6 +277,8 @@ export interface BackupSummary {
   settings: Record<string, unknown>
   mapPoints: number
   patterns: string[]
+  /** Its patterns were made for firmware 4 (true), 2.x/3.x (false); null with no pattern. */
+  patternsFw4?: boolean | null
 }
 
 declare global {
