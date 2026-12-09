@@ -79,6 +79,17 @@ export function drawPbStrip(): void {
     d[i * 4 + 3] = 255
   }
   ctx.putImageData(img, 0, 0)
+  // Firmware 4 has a power switch apart from the brightness.
+  const power = $('pbPower')
+  const fw4 = dev.level === 'v4'
+  if (power.hidden === fw4) power.hidden = !fw4
+  if (fw4) {
+    const on = deviceSettingValue('power') !== 0
+    if (power.getAttribute('aria-pressed') !== String(on)) {
+      power.setAttribute('aria-pressed', String(on))
+      power.classList.toggle('off', !on)
+    }
+  }
   // The slider follows the Pixelblaze's brightness (read with its settings) unless it's being moved.
   const b = deviceSettingValue('brightness')
   const slider = $<HTMLInputElement>('pbBrightness')
@@ -98,7 +109,20 @@ async function sendBrightness(v: number): Promise<void> {
   }
 }
 
+async function togglePower(): Promise<void> {
+  const dev = connection.device()
+  if (!dev) return
+  const on = deviceSettingValue('power') === 0 // off now: turn it on
+  setDeviceSettingValue('power', on ? 1 : 0)
+  try {
+    if (!(await api().device_live_send({ power: on ? 1 : 0 }))) await api().device_power(dev.address, on)
+  } catch (e) {
+    $('pbPower').title = message(e)
+  }
+}
+
 export function setupPbStrip(): void {
+  $('pbPower').addEventListener('click', () => void togglePower())
   const slider = $<HTMLInputElement>('pbBrightness')
   slider.addEventListener('pointerdown', () => (dragging = true))
   slider.addEventListener('input', () => {

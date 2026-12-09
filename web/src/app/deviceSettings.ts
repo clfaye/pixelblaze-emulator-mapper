@@ -14,6 +14,7 @@ import {
   type WifiMode,
   dataSpeeds,
   defaultSpeed,
+  ledTypes,
   wifiProblem,
 } from './deviceOptions.ts'
 import { type ExtrasContext, expanderRow, firmwareRow, followersRow, leaderRow } from './deviceExtras.ts'
@@ -49,6 +50,12 @@ const GROUPS: [string, Field[]][] = [
       { key: 'name', label: 'Name', kind: 'text', hint: 'Shown in discovery and in the top bar.' },
       { key: 'brandName', label: 'Brand name', kind: 'text', hint: 'Replaces "Pixelblaze" on its web page.' },
       { key: 'discoveryEnable', label: 'Discovery and clock sync', kind: 'check' },
+      {
+        key: 'crashReportEnable',
+        label: 'Send crash reports',
+        kind: 'check',
+        hint: 'After a crash, sends ElectroMage a small record: device ID, firmware, uptime and the code around the crash.',
+      },
       { key: 'timezone', label: 'Time zone', kind: 'timezone', hint: 'Used by the auto-off timer and clock patterns.' },
       {
         key: 'remoteServer',
@@ -108,6 +115,29 @@ const GROUPS: [string, Field[]][] = [
         max: 3600,
         step: 0.1,
         hint: 'How long one pattern fades into the next. 0 switches straight away.',
+      },
+    ],
+  ],
+  [
+    'Palettes',
+    [
+      {
+        key: 'paletteTimer',
+        label: 'Palette cycle (s)',
+        kind: 'number',
+        min: 0.5,
+        max: 600,
+        step: 0.5,
+        hint: 'How long each palette holds while the palette override cycles (firmware 4).',
+      },
+      {
+        key: 'paletteBlendMs',
+        label: 'Palette blend (ms)',
+        kind: 'number',
+        min: 0,
+        max: 5000,
+        step: 50,
+        hint: 'How long a palette change crossfades. 0 switches straight away.',
       },
     ],
   ],
@@ -283,7 +313,13 @@ function control(f: Field, ask: HTMLElement): HTMLElement {
     return c
   }
   if (f.kind === 'select') {
-    const opts = f.key === 'dataSpeed' ? dataSpeeds(Number(values.ledType)) : (f.options ?? [])
+    const fw4 = connection.device()?.level === 'v4'
+    const opts =
+      f.key === 'dataSpeed'
+        ? dataSpeeds(Number(values.ledType), fw4)
+        : f.key === 'ledType'
+          ? ledTypes(fw4)
+          : (f.options ?? [])
     const s = el('select', { id })
     for (const [ov, label] of opts) s.append(el('option', { value: String(ov), textContent: label }))
     if (v !== undefined && !opts.some(([ov]) => String(ov) === String(v)))

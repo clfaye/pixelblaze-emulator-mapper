@@ -215,6 +215,8 @@ export interface PyApi {
   device_set_active_controls(address: string, values: DeviceControls, save: boolean): Promise<void>
   /** Change the Pixelblaze's brightness without saving it. */
   device_brightness_now(address: string, brightness: number): Promise<void>
+  /** Firmware 4: LEDs on or off without changing the brightness (not saved). */
+  device_power(address: string, on: boolean): Promise<void>
   audio_stop(): Promise<AudioStatus>
   audio_set_gain(gain: number): Promise<void>
   audio_status(): Promise<AudioStatus>

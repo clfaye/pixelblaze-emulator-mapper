@@ -14,6 +14,16 @@ import { readoutListeners, varsListeners } from './liveView.ts'
 import { editorOpen, editorSource, playEditorPattern } from './pbEditor.ts'
 import { type Control, patternControls } from './pbControlList.ts'
 import { rt } from './runtime.ts'
+import {
+  BUILTIN_PALETTES,
+  PALETTE,
+  SPEED,
+  paletteChoice,
+  paletteValue,
+  sliderFromSpeed,
+  speedFromSlider,
+  speedText,
+} from './fw4Controls.ts'
 
 const SEND_EVERY_MS = 100 // while dragging: at most this often on the live connection
 const VARS_EVERY_MS = 500
@@ -28,6 +38,9 @@ let sendTimer = 0
 async function send(changes: DeviceControls, save: boolean): Promise<void> {
   const dev = connection.device()
   if (!dev) return
+  // Firmware 4 replaces the pattern's stored control values with what a saving message holds (seen on 4.0), so
+  // send them all, as its own page does; 3.x keeps the others.
+  if (save && dev.level === 'v4') changes = { ...values, ...changes }
   try {
     const live = await api().device_live_send({ setControls: changes, save })
     // No live connection: an ordinary request, but only for the final position (one per release).
@@ -63,7 +76,11 @@ function syncInputs(box: HTMLElement, name: string, value: number | number[]): v
   const input = box.querySelector<HTMLInputElement>(`input[data-pbctl="${CSS.escape(name)}"]`)
   if (!input || input === document.activeElement) return
   const v = Array.isArray(value) ? value : [value]
-  if (input.type === 'range') {
+  if (input.type === 'range' && name === SPEED) {
+    input.value = String(sliderFromSpeed(v[0] ?? 1))
+    const out = input.parentElement?.querySelector('.val')
+    if (out) out.textContent = speedText(v[0] ?? 1)
+  } else if (input.type === 'range') {
     input.value = String(v[0] ?? 0)
     const out = input.parentElement?.querySelector('.val')
     if (out) out.textContent = (v[0] ?? 0).toFixed(2)
@@ -72,10 +89,52 @@ function syncInputs(box: HTMLElement, name: string, value: number | number[]): v
     input.value = input.dataset.kind === 'hsvPicker' ? hsvToHex(v[0]!, v[1]!, v[2]!) : rgbToHex(v[0]!, v[1]!, v[2]!)
 }
 
+/** Firmware 4: its speed (time() and phasors) and palette override, kept per pattern like the other controls. */
+function fw4Rows(box: HTMLElement): void {
+  const speed = typeof values[SPEED] === 'number' ? (values[SPEED] as number) : 1
+  const row = el('label', { cls: 'control' })
+  const input = el('input', {
+    type: 'range',
+    min: '0',
+    max: '1',
+    step: '0.005',
+    value: String(sliderFromSpeed(speed)),
+    title: 'Speed of time() and the phasor functions, 0.2x to 5x',
+  })
+  input.dataset.pbctl = SPEED
+  const out = el('span', { cls: 'val', textContent: speedText(speed) })
+  input.addEventListener('input', () => {
+    out.textContent = speedText(speedFromSlider(Number(input.value)))
+    moved(SPEED, speedFromSlider(Number(input.value)), false)
+  })
+  input.addEventListener('change', () => moved(SPEED, speedFromSlider(Number(input.value)), true))
+  row.append(el('span', { textContent: 'Speed' }), input, out)
+  const prow = el('label', { cls: 'control' })
+  const menu = el('select', { title: 'Recolour patterns that use paint() or hsv() with a palette' })
+  menu.append(
+    el('option', { value: 'off', textContent: 'Off' }),
+    el('option', { value: 'cycle', textContent: 'Cycle' })
+  )
+  for (const [id, name] of BUILTIN_PALETTES) menu.append(el('option', { value: String(id), textContent: name }))
+  const now = paletteChoice((values as Record<string, unknown>)[PALETTE])
+  if (![...menu.options].some((o) => o.value === now))
+    menu.append(el('option', { value: now, textContent: `Palette ${now}` })) // one made on the device
+  menu.value = now
+  menu.addEventListener('change', () => {
+    const v = paletteValue(menu.value)
+    ;(values as Record<string, unknown>)[PALETTE] = v
+    void send({ [PALETTE]: v } as unknown as DeviceControls, true)
+  })
+  prow.append(el('span', { textContent: 'Palette' }), menu, el('span'))
+  box.append(row, prow)
+}
+
 function render(box: HTMLElement): void {
   box.textContent = ''
-  if (!list.length) return
+  const fw4 = connection.device()?.level === 'v4' && !!forId
+  if (!list.length && !fw4) return
   box.append(el('h3', { textContent: 'Pixelblaze controls' }))
+  if (fw4) fw4Rows(box)
   for (const c of list) {
     const row = el('label', { cls: 'control' })
     row.append(el('span', { textContent: c.label, title: c.name }))
@@ -157,7 +216,9 @@ async function follow(): Promise<void> {
       // A live edit from the Pixelblaze editor isn't saved anywhere yet: its controls are in the editor.
       const source = open && open.runId === id ? editorSource() : await keptSource(id)
       list = source ? patternControls(source) : []
-      if (list.length && dev && !(open && open.runId === id)) values = await api().device_controls(dev.address, id)
+      const fw4 = dev?.level === 'v4' // speed and palette are kept with the controls there
+      if ((list.length || fw4) && dev && !(open && open.runId === id))
+        values = await api().device_controls(dev.address, id)
     }
   } catch {
     values = {} // positions unknown: the controls still work

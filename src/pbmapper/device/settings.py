@@ -19,7 +19,7 @@ from typing import Any
 BACKUP_FORMAT = "pixelblaze-mapper/device-backup"
 BACKUP_VERSION = 1
 
-LED_TYPES = {0, 1, 2, 3, 5, 6, 7, 8, 9}
+LED_TYPES = {0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11}  # 10, 11: firmware 4 (WS2812 alt driver, Output Expander v4 SPI)
 COLOR_ORDERS = {"RGB", "RBG", "GRB", "GBR", "BRG", "BGR", "RGBW", "GRBW", "WRGB", "WGRB"}
 CPU_SPEEDS = {80, 160, 240}
 SEQUENCER_MODES = {0, 1, 2}  # off, shuffle, playlist
@@ -109,6 +109,10 @@ WRITABLE: dict[str, Any] = {
     "analogSrc": _int_in({0, 1}),
     "remoteServer": _text(256),  # a websocket server that may control it ("" for none)
     "sequencerEnable": bool,  # firmware 2.x: its sequencer (shuffle) on or off
+    # firmware 4
+    "crashReportEnable": bool,  # send a small crash record to ElectroMage after a crash (off by default)
+    "paletteTimer": _num(0.5, 600),  # seconds each palette holds while the palette override cycles
+    "paletteBlendMs": _num(0, 5000),  # how long a palette change crossfades
 }
 
 # Settings that take effect only after the Pixelblaze restarts.

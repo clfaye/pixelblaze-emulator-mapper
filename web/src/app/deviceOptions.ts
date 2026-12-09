@@ -12,6 +12,8 @@ export const LED_TYPES: Opt[] = [
   [7, 'NS108 HDR'],
   [3, 'WS2801'],
   [5, 'Pixelblaze Output Expander'],
+  [10, 'WS2812 alt driver (I2S, test; firmware 4)'],
+  [11, 'Pixelblaze Output Expander v4, SPI (firmware 4)'],
 ]
 export const COLOR_ORDERS = ['RGB', 'RBG', 'GRB', 'GBR', 'BRG', 'BGR', 'RGBW', 'GRBW', 'WRGB', 'WGRB']
 const CLOCKED_SPEEDS: Opt[] = [
@@ -27,15 +29,27 @@ const CLOCKED_SPEEDS: Opt[] = [
   [20000000, '20 MHz'],
 ]
 
+/** LED types this firmware offers (10 and 11 came with firmware 4). */
+export const ledTypes = (fw4: boolean): Opt[] => LED_TYPES.filter(([v]) => fw4 || Number(v) < 10)
+
 /** The data speeds the device offers for an LED type (its own Settings page has the same lists). */
-export function dataSpeeds(ledType: number): Opt[] {
+export function dataSpeeds(ledType: number, fw4 = false): Opt[] {
   if ([1, 3, 7].includes(ledType)) return CLOCKED_SPEEDS
-  if (ledType === 5) return [[2000000, '2 MHz (Output Expander)']]
+  if (ledType === 5 && !fw4) return [[2000000, '2 MHz (Output Expander)']]
+  if (ledType === 5)
+    return [
+      [2000000, '2 MHz (Output Expander)'],
+      [3000000, '3 Mbps (v4 expander)'],
+      [4000000, '4 Mbps (v4 expander)'],
+      [5000000, '5 Mbps (v4 expander)'],
+    ]
+  if (ledType === 11) return CLOCKED_SPEEDS.filter(([v]) => Number(v) >= 500000)
   if (ledType === 0) return []
   return [[3500000, '800 Kbps (250 ns / 750 ns)']]
 }
 export const defaultSpeed = (ledType: number): number | undefined => {
   const s = dataSpeeds(ledType)
+  if (ledType === 11) return 8000000
   return (s.find(([v]) => v === 2000000) ?? s[0])?.[0] as number | undefined
 }
 

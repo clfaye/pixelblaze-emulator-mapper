@@ -755,7 +755,7 @@ class Api:
     def device_live_send(self, message: dict[str, Any]) -> bool:
         """Send a small message on the live view's connection: ``{"getVars": true}``, ``{"setControls": {...},
         "save": bool}`` or ``{"brightness": 0..1}`` (not saved). False when the live view has no connection open (send it another way then)."""
-        allowed = {"getVars", "setControls", "save", "brightness", "getControls"}
+        allowed = {"getVars", "setControls", "save", "brightness", "getControls", "power"}
         if not isinstance(message, dict) or not message or set(message) - allowed:
             raise DeviceError("Only getVars, getControls, setControls and brightness go on the live connection.")
         if "getControls" in message and message["getControls"] != "*":
@@ -763,6 +763,10 @@ class Api:
         if "brightness" in message and message.get("save"):
             raise DeviceError("Brightness from the top bar isn't saved (no flash write while streaming).")
         return self._live is not None and self._live.send(message)
+
+    def device_power(self, address: str, on: bool) -> None:
+        """Firmware 4: LEDs on or off, brightness kept (when the live view has no connection open)."""
+        Pixelblaze(address).set_power(on)
 
     def device_brightness_now(self, address: str, brightness: float) -> None:
         """Change the device's brightness without saving it (when the live view has no connection open)."""

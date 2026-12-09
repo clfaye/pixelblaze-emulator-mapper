@@ -523,6 +523,12 @@ class Pixelblaze:
         with self._ws("set_brightness_now") as ws:
             ws.send(json.dumps({"brightness": max(0.0, min(1.0, float(brightness)))}))
 
+    def set_power(self, on: bool) -> None:
+        """Firmware 4: turn the LEDs on or off without changing the brightness (not saved; it comes back on at
+        restart, or as its auto-off timer says)."""
+        with self._ws("set_power") as ws:
+            ws.send(json.dumps({"power": 1 if on else 0}))
+
     def set_active_controls(self, values: dict[str, Any], save: bool = False) -> None:
         """Set controls of the playing pattern (as the device's own sliders do); ``save`` keeps them."""
         with self._ws("set_active_controls") as ws:
