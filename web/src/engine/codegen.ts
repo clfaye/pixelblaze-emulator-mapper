@@ -1,8 +1,39 @@
 // Generating a JavaScript closure from the syntax tree, with fixed-point semantics.
 
 import { PatternError } from './errors.ts'
-import { ONE, literalToFixed } from './fixed.ts'
+import { ONE, type NumberMode, literalToFixed } from './fixed.ts'
 import type { Node } from './parser.ts'
+
+const GPIO_CONSTANTS: Record<string, number> = {
+  INPUT: 1,
+  OUTPUT: 2,
+  PULLUP: 4,
+  INPUT_PULLUP: 5,
+  PULLDOWN: 8,
+  INPUT_PULLDOWN: 9,
+  OPEN_DRAIN: 16,
+  OUTPUT_OPEN_DRAIN: 18,
+  ANALOG: 192,
+  HIGH: 1,
+  LOW: 0,
+  SEQ_OFF: 0,
+  SEQ_SHUFFLE_ALL: 1,
+  SEQ_PLAYLIST: 2,
+  SEQ_SYNCHRONIZED: 3,
+}
+const MATH_CONSTANTS: Record<string, number> = {
+  PI: Math.PI,
+  PI2: Math.PI * 2,
+  PI3_4: (Math.PI * 3) / 4,
+  PISQ: Math.PI * Math.PI,
+  E: Math.E,
+  LN2: Math.LN2,
+  LN10: Math.LN10,
+  LOG2E: Math.LOG2E,
+  LOG10E: Math.LOG10E,
+  SQRT1_2: Math.SQRT1_2,
+  SQRT2: Math.SQRT2,
+}
 
 /** Built-in constants / live variables: name -> JS expression in generated code. */
 export const BUILTIN_VALUES: Record<string, string> = {
@@ -19,26 +50,24 @@ export const BUILTIN_VALUES: Record<string, string> = {
   SQRT1_2: String(literalToFixedStatic(Math.SQRT1_2)),
   SQRT2: String(literalToFixedStatic(Math.SQRT2)),
   // GPIO and sequencer constants, from the device compiler's ESP32 table (Pixelblaze 3).
-  ...Object.fromEntries(
-    Object.entries({
-      INPUT: 1,
-      OUTPUT: 2,
-      PULLUP: 4,
-      INPUT_PULLUP: 5,
-      PULLDOWN: 8,
-      INPUT_PULLDOWN: 9,
-      OPEN_DRAIN: 16,
-      OUTPUT_OPEN_DRAIN: 18,
-      ANALOG: 192,
-      HIGH: 1,
-      LOW: 0,
-      SEQ_OFF: 0,
-      SEQ_SHUFFLE_ALL: 1,
-      SEQ_PLAYLIST: 2,
-      SEQ_SYNCHRONIZED: 3,
-    }).map(([k, v]) => [k, String(v * ONE)])
-  ),
+  ...Object.fromEntries(Object.entries(GPIO_CONSTANTS).map(([k, v]) => [k, String(v * ONE)])),
 }
+/** The same names in firmware 4 mode: 32-bit floats. */
+export const BUILTIN_VALUES_FW4: Record<string, string> = {
+  pixelCount: 'R.pixelCount',
+  ...Object.fromEntries(Object.entries(MATH_CONSTANTS).map(([k, v]) => [k, floatLiteral(v)])),
+  ...Object.fromEntries(Object.entries(GPIO_CONSTANTS).map(([k, v]) => [k, String(v)])),
+}
+/** A number as a float32 literal in generated code. */
+export function floatLiteral(v: number): string {
+  const f = Math.fround(v)
+  return Object.is(f, -0) ? '(-0)' : `(${String(f)})`
+}
+/**
+ * Firmware 4 built-ins that keep state per call site (a phasor's accumulated phase): the generated call passes a
+ * site number first.
+ */
+export const PER_SITE_BUILTINS = new Set(['phasorHz', 'phasorBpm', 'phasorSec', 'phasorMin', 'phasorHr'])
 // Built-in constants are converted like literals on the device (PI == 205886 / 65536).
 export function literalToFixedStatic(f: number): number {
   return literalToFixed(f)
@@ -72,8 +101,17 @@ export class CodeGen {
   builtins: Set<string>
   tmp = 0
   tmps: string[] = []
-  constructor(builtins: Set<string>) {
+  /** 'fw3': 16.16 fixed point (firmware 2.x and 3.x). 'fw4': 32-bit floats (firmware 4). */
+  mode: NumberMode
+  fw4: boolean
+  values: Record<string, string>
+  /** Call sites of per-site built-ins (phasors) so far. */
+  sites = 0
+  constructor(builtins: Set<string>, mode: NumberMode = 'fw3') {
     this.builtins = builtins
+    this.mode = mode
+    this.fw4 = mode === 'fw4'
+    this.values = this.fw4 ? BUILTIN_VALUES_FW4 : BUILTIN_VALUES
   }
 
   newTmp(): string {
@@ -156,7 +194,7 @@ export class CodeGen {
     for (let s = scope; s; s = s.parent) if (s.names.has(name)) return `l$${name}`
     if (this.globals.has(name)) return `g$${name}`
     if (this.funcs.has(name)) return `f$${name}`
-    if (name in BUILTIN_VALUES) return BUILTIN_VALUES[name]
+    if (name in this.values) return this.values[name]
     if (this.builtins.has(name)) return `B.${name}`
     throw new PatternError(`Undefined name '${name}'`, line)
   }
@@ -167,6 +205,10 @@ export class CodeGen {
   }
 
   expr(n: Node, sc: Scope | null): string {
+    if (this.fw4) {
+      const f = this.floatExpr(n, sc)
+      if (f !== null) return f
+    }
     switch (n.k) {
       case 'Num':
         return String(literalToFixed(n.v))
@@ -216,7 +258,29 @@ export class CodeGen {
     throw new PatternError(`Unsupported expression`, n.line)
   }
 
+  /**
+   * Firmware 4 (32-bit float) versions of the number expressions; null for the ones both modes share. Every
+   * arithmetic result goes through Math.fround (fr), so values stay float32 wherever they are stored.
+   */
+  floatExpr(n: Node, sc: Scope | null): string | null {
+    switch (n.k) {
+      case 'Num':
+        return floatLiteral(n.v)
+      case 'Unary': {
+        if (n.op === '-' && n.arg.k === 'Num') return floatLiteral(-n.arg.v)
+        const a = this.expr(n.arg, sc)
+        if (n.op === '-') return `(-(${a}))`
+        if (n.op === '+') return `(${a})`
+        if (n.op === '!') return `((${a})!==0?0:1)`
+        // "Bitwise operators work on the integer part, discarding the fractional value."
+        return `fr(~(${a}))`
+      }
+    }
+    return null
+  }
+
   binop(op: string, l: string, r: string, line: number): string {
+    if (this.fw4) return this.floatBinop(op, l, r, line)
     switch (op) {
       case '+':
         return `((${l})+(${r})|0)`
@@ -261,6 +325,44 @@ export class CodeGen {
     throw new PatternError(`Unsupported operator '${op}'`, line)
   }
 
+  /** Firmware 4: float32 arithmetic; bitwise on the integer part; shifts multiply or divide by powers of two. */
+  floatBinop(op: string, l: string, r: string, line: number): string {
+    switch (op) {
+      case '+':
+      case '-':
+      case '*':
+      case '/':
+      case '%':
+        // JavaScript's % on floats is C's fmodf (sign of the dividend); x/0 and x%0 give Infinity / NaN like float32.
+        return `fr((${l})${op}(${r}))`
+      case '**':
+        return `R.pow(${l},${r})`
+      case '&':
+      case '|':
+      case '^':
+        // JavaScript's bitwise operators truncate to an integer first, then fround keeps 24 bits exact.
+        return `fr((${l})${op}(${r}))`
+      case '<<':
+        return `R.shl(${l},${r})`
+      case '>>':
+        return `R.shr(${l},${r})`
+      case '>>>':
+        throw new PatternError("Pixelblaze doesn't support the >>> operator", line)
+      case '<':
+      case '>':
+      case '<=':
+      case '>=':
+        return `((${l})${op}(${r})?1:0)`
+      case '==':
+      case '===':
+        return `((${l})===(${r})?1:0)`
+      case '!=':
+      case '!==':
+        return `((${l})!==(${r})?1:0)`
+    }
+    throw new PatternError(`Unsupported operator '${op}'`, line)
+  }
+
   target(n: Node, sc: Scope | null): { get: string; set: (v: string) => string; pre: string } {
     if (n.k === 'Id') {
       if (this.funcs.has(n.name) && !this.isLocal(n.name, sc))
@@ -288,10 +390,11 @@ export class CodeGen {
   update(n: Node, sc: Scope | null): string {
     const tg = this.target(n.target, sc)
     const delta = n.op === '++' ? '+' : '-'
-    const nv = `((${tg.get})${delta}${ONE}|0)`
+    const step = (v: string) => (this.fw4 ? `fr((${v})${delta}1)` : `((${v})${delta}${ONE}|0)`)
+    const nv = step(tg.get)
     if (n.prefix) return `(${tg.pre}${tg.set(nv)})`
     const old = this.newTmp()
-    return `(${tg.pre}${old}=${tg.get},${tg.set(`((${old})${delta}${ONE}|0)`)},${old})`
+    return `(${tg.pre}${old}=${tg.get},${tg.set(step(old))},${old})`
   }
 
   call(n: Node, sc: Scope | null): string {
@@ -313,8 +416,11 @@ export class CodeGen {
             n.line
           )
         }
-        if (this.builtins.has(name)) return `B.${name}(${args.join(',')})`
-        if (name in BUILTIN_VALUES) throw new PatternError(`'${name}' is not a function`, n.line)
+        if (this.builtins.has(name)) {
+          if (PER_SITE_BUILTINS.has(name)) return `B.${name}(${[String(this.sites++), ...args].join(',')})`
+          return `B.${name}(${args.join(',')})`
+        }
+        if (name in this.values) throw new PatternError(`'${name}' is not a function`, n.line)
         throw new PatternError(`Undefined function '${name}'`, n.line)
       }
     }
@@ -428,6 +534,7 @@ export class CodeGen {
     }
     const g = [...this.globals]
     const header =
+      (this.fw4 ? 'var fr=Math.fround;\n' : '') +
       (g.length ? `var ${g.map((x) => `g$${x}=0`).join(',')};\n` : '') +
       (this.tmps.length ? `var ${this.tmps.join(',')};\n` : '')
     const getters = exportedVars

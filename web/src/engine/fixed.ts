@@ -1,5 +1,11 @@
 // Pixelblaze's 16.16 fixed-point numbers: conversions and the device's exact arithmetic.
 
+/**
+ * How pattern numbers work: 'fw3' is 16.16 fixed point (Pixelblaze firmware 2.x and 3.x, the default; everything in
+ * this file); 'fw4' is 32-bit floating point (firmware 4: Math.fround after every operation, see codegen.ts).
+ */
+export type NumberMode = 'fw3' | 'fw4'
+
 export const ONE = 65536
 export const INT_MAX = 0x7fffffff
 export const INT_MIN = -0x80000000

@@ -3,10 +3,13 @@
 import { CodeGen } from './codegen.ts'
 import { hsvToRgb } from './color.ts'
 import { PatternError } from './errors.ts'
-import { ONE, fdiv, fmod, fmul, fromFixed, toFixed } from './fixed.ts'
+import { type NumberMode, ONE, fdiv, fmod, fmul, fromFixed, toFixed } from './fixed.ts'
 import { tokenize } from './lexer.ts'
+import { BUILTIN_PALETTES, overrideColor, paletteAt } from './palettes.ts'
 import { Parser } from './parser.ts'
+import { Particles } from './particles.ts'
 import { Perlin } from './perlin.ts'
+import { SoundAnalysis } from './soundAnalysis.ts'
 
 /** A value inside a running pattern: a 16.16 number, an array, or a function (patterns are dynamically typed). */
 export type PbValue = number | PbArray | PbFunction
@@ -80,6 +83,23 @@ export interface EmulatorOptions {
   mapMode?: 'contain' | 'fill'
   /** Max loop iterations per frame before the pattern is treated as hung. */
   opLimit?: number
+  /** 'fw3' (default): 16.16 fixed point, as firmware 2.x and 3.x. 'fw4': 32-bit floats and firmware 4's built-ins. */
+  numberMode?: NumberMode
+}
+
+/** Firmware 4's global speed range (the device's Speed slider). */
+export const SPEED_MIN = 0.2
+export const SPEED_MAX = 5
+
+/** Float32 conversion used at the edges in firmware 4 mode (values coming in from outside a pattern). */
+const toFloat = (v: number): number => Math.fround(v)
+const fromFloat = (v: unknown): number => (typeof v === 'number' ? v : 0)
+
+/** Number conversions for a mode: pattern value <-> JavaScript number, and the pattern's 1. */
+function conv(mode: NumberMode) {
+  return mode === 'fw4'
+    ? { X: toFloat, F: fromFloat, one: 1 }
+    : { X: toFixed, F: fromFixed as (v: unknown) => number, one: ONE }
 }
 
 export class PixelblazeEmulator {
@@ -97,6 +117,17 @@ export class PixelblazeEmulator {
   renderFn: 'render3D' | 'render2D' | 'render' | null = null
   /** Like a connected sensor board: when set, exported sound variables get these each frame. */
   sound: SoundSensors | null = null
+  /** How numbers work ('fw3' 16.16 fixed point, 'fw4' float32); takes effect at the next load(). */
+  numberMode: NumberMode
+  /** Firmware 4 mode: global speed (0.2..5), scaling time() and the phasors. Ignored in firmware 3 mode. */
+  speed = 1
+  /**
+   * Firmware 4 mode: the palette override that recolours paint() and hsv(), encoded as the device's "__palette"
+   * control: null off, -1 cycling through the built-in palettes, n the built-in palette with id n.
+   */
+  paletteOverride: number | null = null
+  /** Firmware 4's sound helpers (agc, tempo, beatConfidence, spectralFlux), updated each frame in fw4 mode. */
+  readonly soundAnalysis = new SoundAnalysis()
 
   private mod: CompiledPattern | null = null
   private source = ''
@@ -107,20 +138,62 @@ export class PixelblazeEmulator {
   private xform: Mat = ident()
   private perlin = new Perlin()
   private prngState = 0x2545f491
-  private builtins: Record<string, Builtin>
+  private builtinSets: Partial<Record<NumberMode, Record<string, Builtin>>> = {}
+  /** The mode the loaded pattern was compiled for. */
+  private loadedMode: NumberMode = 'fw3'
+  // Firmware 4 mode state: time scaled by speed, frame count, phasors, beat, particles, the seed prngSeed returns.
+  private patternMs = 0
+  private frameNo = 0
+  private phasors = new Map<number, { phase: number; at: number; sec: number }>()
+  private beatPhase = 0
+  private beatCount = 0
+  private particles = new Particles()
+  private prngSeedValue = 0
 
   constructor(opts: EmulatorOptions = {}) {
     this.mapMode = opts.mapMode ?? 'contain'
     this.opLimit = opts.opLimit ?? 20_000_000
-    this.builtins = this.makeBuiltins()
+    this.numberMode = opts.numberMode ?? 'fw3'
+  }
+
+  /** The built-in functions for a mode (firmware 4's extra ones exist only in 'fw4'). */
+  builtinsFor(mode: NumberMode): Record<string, Builtin> {
+    return (this.builtinSets[mode] ??= this.makeBuiltins(mode))
+  }
+
+  /** Compile only (no run): throws the PatternError load() would. */
+  compile(source: string, mode: NumberMode = this.numberMode): string {
+    const prog = new Parser(tokenize(source)).program()
+    const gen = new CodeGen(new Set(Object.keys(this.builtinsFor(mode))), mode)
+    const { js } = gen.program(prog)
+    try {
+      new Function('B', 'R', js)
+    } catch (e) {
+      throw new PatternError(`Internal compile error: ${(e as Error).message}`)
+    }
+    return js
+  }
+
+  /** Switch number mode and reload the pattern that's loaded (its state starts over). */
+  setNumberMode(mode: NumberMode): void {
+    if (mode === this.numberMode && mode === this.loadedMode) return
+    this.numberMode = mode
+    if (this.source) this.load(this.source)
+  }
+
+  /** The mode the running pattern was compiled for. */
+  get runningMode(): NumberMode {
+    return this.loadedMode
   }
 
   // ── Loading ──
 
   load(source: string): void {
     this.source = source
+    const mode = this.numberMode
+    const builtins = this.builtinsFor(mode)
     const prog = new Parser(tokenize(source)).program()
-    const gen = new CodeGen(new Set(Object.keys(this.builtins)))
+    const gen = new CodeGen(new Set(Object.keys(builtins)), mode)
     const { js, exportedVars, exportedFuncs } = gen.program(prog)
     let factory: (B: Record<string, Builtin>, R: unknown) => CompiledPattern
     try {
@@ -135,8 +208,9 @@ export class PixelblazeEmulator {
       const kind = CONTROL_PREFIXES.find((p) => f.startsWith(p) && f.length > p.length)
       if (kind) this.controls.push({ name: f, kind, label: labelFrom(f, kind) })
     }
+    this.loadedMode = mode
     this.resetState()
-    const mod = factory(this.builtins, this.runtime())
+    const mod = factory(builtins, this.runtime(mode))
     this.mod = mod
     this.ops = 0
     mod.init()
@@ -154,6 +228,14 @@ export class PixelblazeEmulator {
     this.xform = ident()
     this.perlin = new Perlin()
     this.prngState = 0x2545f491
+    this.patternMs = 0
+    this.frameNo = 0
+    this.phasors.clear()
+    this.beatPhase = 0
+    this.beatCount = 0
+    this.particles.reset()
+    this.prngSeedValue = 0
+    this.soundAnalysis.reset()
   }
 
   private pickRender(): void {
@@ -241,9 +323,13 @@ export class PixelblazeEmulator {
     this.timeMs += deltaMs
     this.ops = 0
     const funcs = mod.funcs
+    const fw4 = this.loadedMode === 'fw4'
+    const toNum = fw4 ? toFloat : toFixed
+    const one = fw4 ? 1 : ONE
+    if (fw4) this.advanceFw4(deltaMs)
     try {
       if (this.sound) this.applySound(this.sound)
-      if (this.exportedFuncs.includes('beforeRender') && funcs.beforeRender) funcs.beforeRender(toFixed(deltaMs))
+      if (this.exportedFuncs.includes('beforeRender') && funcs.beforeRender) funcs.beforeRender(toNum(deltaMs))
       const fnName = this.renderFn
       if (!fnName) {
         this.colors.fill(0)
@@ -273,7 +359,7 @@ export class PixelblazeEmulator {
         )
       for (let i = 0; i < n; i++) {
         c[0] = c[1] = c[2] = 0
-        const idx = i * ONE
+        const idx = i * one
         if (fnName === 'render') fn(idx)
         else {
           let x = nm[i * 3],
@@ -287,8 +373,8 @@ export class PixelblazeEmulator {
             y = ty
             z = tz
           }
-          if (fnName === 'render2D') fn(idx, toFixed(x), toFixed(y))
-          else fn(idx, toFixed(x), toFixed(y), toFixed(z))
+          if (fnName === 'render2D') fn(idx, toNum(x), toNum(y))
+          else fn(idx, toNum(x), toNum(y), toNum(z))
         }
         out[i * 3] = c[0]
         out[i * 3 + 1] = c[1]
@@ -300,6 +386,45 @@ export class PixelblazeEmulator {
       throw e
     }
     return this.colors
+  }
+
+  /** Firmware 4: once per frame, before the pattern runs: speed-scaled time, sound analysis, the beat. */
+  private advanceFw4(deltaMs: number): void {
+    this.frameNo++
+    const speed = Math.max(SPEED_MIN, Math.min(SPEED_MAX, this.speed || 1))
+    const dtS = (deltaMs * speed) / 1000
+    this.patternMs += deltaMs * speed
+    const a = this.soundAnalysis
+    a.update(this.sound, this.timeMs / 1000, deltaMs / 1000)
+    this.beatPhase += (dtS * a.tempo) / 60
+    // Line the beat up with the music once the tempo is trusted: an onset near a beat starts the beat there.
+    if (a.onset && a.confidence >= 0.5 && (this.beatPhase % 1 < 0.25 || this.beatPhase % 1 > 0.75))
+      this.beatPhase = Math.round(this.beatPhase)
+    while (this.beatPhase >= 1) {
+      this.beatPhase -= 1
+      this.beatCount++
+    }
+  }
+
+  /**
+   * A phasor's phase (0..1) at one call site, cycling ``rate`` times per (speed-scaled) second. Each site keeps
+   * its own accumulated phase, so a changing rate changes the speed, not the position; it advances once per frame
+   * by the time since the site was last called, and starts in step with time() (at frac(seconds * rate)).
+   */
+  phasorPhase(site: number, rate: number): number {
+    const sec = this.patternMs / 1000
+    let st = this.phasors.get(site)
+    const r = Number.isFinite(rate) ? rate : 0
+    if (!st) {
+      st = { phase: sec * r - Math.floor(sec * r), at: this.frameNo, sec }
+      this.phasors.set(site, st)
+    } else if (st.at !== this.frameNo) {
+      const p = st.phase + (sec - st.sec) * r
+      st.phase = p - Math.floor(p)
+      st.at = this.frameNo
+      st.sec = sec
+    }
+    return st.phase
   }
 
   /** World-unit (0..1) coordinates of pixel i with the current transform applied. */
@@ -323,15 +448,17 @@ export class PixelblazeEmulator {
     const f = this.mod?.funcs[name]
     if (typeof f !== 'function') return 0
     this.ops = 0
-    return fromFixed(f(...args.map(toFixed)))
+    const { X, F } = conv(this.loadedMode)
+    return F(f(...args.map(X)))
   }
 
   getVar(name: string): number | number[] | null {
     const v = this.mod?.vars[name]
     if (!v) return null
     const raw = v.get()
-    if (Array.isArray(raw)) return raw.map((x) => (typeof x === 'number' ? fromFixed(x) : 0))
-    return typeof raw === 'number' ? fromFixed(raw) : 0
+    const { F } = conv(this.loadedMode)
+    if (Array.isArray(raw)) return raw.map((x) => (typeof x === 'number' ? F(x) : 0))
+    return typeof raw === 'number' ? F(raw) : 0
   }
 
   getVarRaw(name: string): PbValue | undefined {
@@ -342,29 +469,34 @@ export class PixelblazeEmulator {
   applySound(s: SoundSensors): void {
     const vars = this.mod?.vars
     if (!vars) return
-    if (vars.frequencyData) vars.frequencyData.set(s.frequencyData.map(toFixed))
-    if (vars.energyAverage) vars.energyAverage.set(toFixed(s.energyAverage))
-    if (vars.maxFrequencyMagnitude) vars.maxFrequencyMagnitude.set(toFixed(s.maxFrequencyMagnitude))
-    if (vars.maxFrequency) vars.maxFrequency.set(toFixed(s.maxFrequency))
+    const { X } = conv(this.loadedMode)
+    if (vars.frequencyData) vars.frequencyData.set(s.frequencyData.map(X))
+    if (vars.energyAverage) vars.energyAverage.set(X(s.energyAverage))
+    if (vars.maxFrequencyMagnitude) vars.maxFrequencyMagnitude.set(X(s.maxFrequencyMagnitude))
+    if (vars.maxFrequency) vars.maxFrequency.set(X(s.maxFrequency))
+    // Firmware 4: onset strength per bin.
+    if (this.loadedMode === 'fw4' && vars.spectralFlux) vars.spectralFlux.set(this.soundAnalysis.flux.map(X))
     // The rest of the board. Many patterns check for a board with `export var light = -1` and
     // `light != -1`, so a connected board must set these too: a medium-lit room, lying flat
     // (about 1 g on z in the board's units) and nothing on the analog inputs.
-    if (vars.light) vars.light.set(toFixed(BOARD_LIGHT))
-    if (vars.accelerometer) vars.accelerometer.set(BOARD_ACCEL.map(toFixed))
+    if (vars.light) vars.light.set(X(BOARD_LIGHT))
+    if (vars.accelerometer) vars.accelerometer.set(BOARD_ACCEL.map(X))
     if (vars.analogInputs) vars.analogInputs.set([0, 0, 0, 0, 0])
   }
 
   setVar(name: string, value: number | number[]): void {
     const v = this.mod?.vars[name]
     if (!v) return
-    v.set(Array.isArray(value) ? value.map(toFixed) : toFixed(value))
+    const { X } = conv(this.loadedMode)
+    v.set(Array.isArray(value) ? value.map(X) : X(value))
   }
 
   // ── Internals shared with generated code ──
 
-  private runtime() {
+  private runtime(mode: NumberMode) {
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const self = this
+    if (mode === 'fw4') return this.floatRuntime()
     return {
       get pixelCount() {
         return (self.pixelCount * ONE) | 0
@@ -397,16 +529,54 @@ export class PixelblazeEmulator {
     }
   }
 
-  private makeBuiltins() {
+  /** Firmware 4's runtime helpers: float indexes and lengths, shifts by powers of two. */
+  private floatRuntime() {
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const self = this
-    const F = fromFixed
-    const X = toFixed
+    const fr = Math.fround
+    return {
+      get pixelCount() {
+        return self.pixelCount
+      },
+      pow: (a: number, b: number) => fr(Math.pow(a, b)),
+      // "Shifts multiply or divide by a power of two and keep the fractional value."
+      shl: (a: number, b: number) => fr(a * Math.pow(2, Math.trunc(b))),
+      shr: (a: number, b: number) => fr(a / Math.pow(2, Math.trunc(b))),
+      gi(a: PbValue, i: number): PbValue {
+        if (!Array.isArray(a)) return 0
+        const v = a[Math.trunc(i)]
+        return v === undefined ? 0 : v
+      },
+      si(a: PbValue, i: number, v: PbValue): PbValue {
+        if (Array.isArray(a)) {
+          const k = Math.trunc(i)
+          if (k >= 0 && k < a.length) a[k] = v
+        }
+        return v
+      },
+      len: (a: PbValue) => (Array.isArray(a) ? a.length : 0),
+      call(f: PbValue, ...args: number[]): PbValue {
+        if (typeof f !== 'function') throw new PatternError('Called something that is not a function')
+        return f(...args)
+      },
+      tick() {
+        if (++self.ops > self.opLimit)
+          throw new PatternError('Pattern is stuck in a loop (too many iterations in one frame)')
+      },
+    }
+  }
+
+  private makeBuiltins(mode: NumberMode) {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const self = this
+    const fw4 = mode === 'fw4'
+    const { F, X, one } = conv(mode)
     const f1 =
       (fn: (x: number) => number) =>
       (a = 0) =>
         X(fn(F(a)))
-    const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v)
+    // Firmware 4: NaN (sqrt(-1), 0/0) shows as off.
+    const clamp01 = fw4 ? (v: number) => (v > 0 ? (v < 1 ? v : 1) : 0) : (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v)
     const frac = (v: number) => v - Math.floor(v)
     const setColor = (r: number, g: number, b: number) => {
       self.cur[0] = clamp01(r)
@@ -462,7 +632,7 @@ export class PixelblazeEmulator {
       }
       return sum
     }
-    return {
+    const base = {
       // math
       abs: (a = 0) => (a < 0 ? -a | 0 : a),
       floor: (a = 0) => a & ~0xffff,
@@ -510,8 +680,8 @@ export class PixelblazeEmulator {
           m = 1 - u
         return X(m * m * m * F(p0) + 3 * m * m * u * F(p1) + 3 * m * u * u * F(p2) + u * u * u * F(p3))
       },
-      random: (max = ONE) => X(Math.random() * F(max)),
-      prng: (max = ONE) => X(prng() * F(max)),
+      random: (max = one) => X(Math.random() * F(max)),
+      prng: (max = one) => X(prng() * F(max)),
       prngSeed: (seed = 0) => {
         self.prngState = seed | 0 || 0x2545f491
         return 0
@@ -527,7 +697,7 @@ export class PixelblazeEmulator {
         const f = frac(F(v))
         return X(f < 0.5 ? f * 2 : 2 - f * 2)
       },
-      square: (v = 0, duty = 0) => (frac(F(v)) < F(duty) ? ONE : 0),
+      square: (v = 0, duty = 0) => (frac(F(v)) < F(duty) ? one : 0),
       // noise
       perlin: (x = 0, y = 0, z = 0, seed = 0) => X(self.perlin.noise(F(x), F(y), F(z), F(seed))),
       perlinFbm: (x = 0, y = 0, z = 0, lac = 0, gain = 0, oct = 0) =>
@@ -560,7 +730,7 @@ export class PixelblazeEmulator {
         self.palette = Array.isArray(p) ? p.map((x) => F(typeof x === 'number' ? x : 0)) : []
         return 0
       },
-      paint: (value = 0, brightness = ONE) => {
+      paint: (value = 0, brightness = one) => {
         const p = self.palette
         const b = F(brightness)
         if (p.length < 4) {
@@ -582,28 +752,28 @@ export class PixelblazeEmulator {
       },
       // arrays
       array: (n = 0) => new Array(Math.max(0, n >> 16)).fill(0),
-      arrayLength: (a: PbValue) => (arr(a).length * ONE) | 0,
+      arrayLength: (a: PbValue) => (arr(a).length * one) | 0,
       arraySum: (a: PbValue) => arr(a).reduce((s: number, v: PbValue) => (s + (typeof v === 'number' ? v : 0)) | 0, 0),
       arrayForEach: (a: PbValue, fn: PbValue) => {
         const A = arr(a)
-        for (let i = 0; i < A.length; i++) fnOf(fn)(A[i], i * ONE, A)
+        for (let i = 0; i < A.length; i++) fnOf(fn)(A[i], i * one, A)
         return 0
       },
       arrayMutate: (a: PbValue, fn: PbValue) => {
         const A = arr(a)
-        for (let i = 0; i < A.length; i++) A[i] = fnOf(fn)(A[i], i * ONE, A)
+        for (let i = 0; i < A.length; i++) A[i] = fnOf(fn)(A[i], i * one, A)
         return 0
       },
       arrayMapTo: (src: PbValue, dest: PbValue, fn: PbValue) => {
         const S = arr(src),
           D = arr(dest)
-        for (let i = 0; i < S.length && i < D.length; i++) D[i] = fnOf(fn)(S[i], i * ONE, S)
+        for (let i = 0; i < S.length && i < D.length; i++) D[i] = fnOf(fn)(S[i], i * one, S)
         return 0
       },
       arrayReduce: (a: PbValue, fn: PbValue, init: PbValue = 0) => {
         const A = arr(a)
         let acc = init
-        for (let i = 0; i < A.length; i++) acc = fnOf(fn)(acc, A[i], i * ONE, A)
+        for (let i = 0; i < A.length; i++) acc = fnOf(fn)(acc, A[i], i * one, A)
         return acc
       },
       arrayReplace: (a: PbValue, ...vals: PbValue[]) => {
@@ -638,11 +808,11 @@ export class PixelblazeEmulator {
         pushX([1, 0, 0, F(x), 0, 1, 0, F(y), 0, 0, 1, F(z), 0, 0, 0, 1])
         return 0
       },
-      scale: (x = ONE, y = ONE) => {
+      scale: (x = one, y = one) => {
         pushX([F(x), 0, 0, 0, 0, F(y), 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
         return 0
       },
-      scale3D: (x = ONE, y = ONE, z = ONE) => {
+      scale3D: (x = one, y = one, z = one) => {
         pushX([F(x), 0, 0, 0, 0, F(y), 0, 0, 0, 0, F(z), 0, 0, 0, 0, 1])
         return 0
       },
@@ -683,14 +853,14 @@ export class PixelblazeEmulator {
       },
       // pixel map queries
       pixelMapDimensions: () => X(self.mapDims),
-      has2DMap: () => (self.mapDims === 2 ? ONE : 0),
-      has3DMap: () => (self.mapDims === 3 ? ONE : 0),
+      has2DMap: () => (self.mapDims === 2 ? one : 0),
+      has3DMap: () => (self.mapDims === 3 ? one : 0),
       /** Call fn(index, x, y, z) for every pixel with its world-unit map coordinates (transform applied). */
       mapPixels: (fn: PbValue) => {
         if (typeof fn !== 'function') return 0
         for (let i = 0; i < self.pixelCount; i++) {
           const [x, y, z] = self.worldCoords(i)
-          fn(i * ONE, X(x), X(y), X(z))
+          fn(i * one, X(x), X(y), X(z))
         }
         return 0
       },
@@ -713,6 +883,165 @@ export class PixelblazeEmulator {
       playlistGetPosition: () => 0,
       playlistSetPosition: () => 0,
       playlistGetLength: () => 0,
+    }
+    if (!fw4) return base
+    return { ...base, ...this.fw4Builtins(setColor, clamp01) }
+  }
+
+  /**
+   * Firmware 4 mode: float versions of the built-ins whose firmware 3 versions work on 16.16 bits, and firmware 4's
+   * new built-ins (phasors, sound helpers, built-in palettes, particles, placed inputs).
+   */
+  private fw4Builtins(setColor: (r: number, g: number, b: number) => void, clamp01: (v: number) => number) {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const self = this
+    const fr = Math.fround
+    const num = (v: PbValue | undefined): number => (typeof v === 'number' ? v : 0)
+    const arr = (a: PbValue): PbArray => {
+      if (!Array.isArray(a)) throw new PatternError('Expected an array')
+      return a
+    }
+    const ffrac = (v: number) => v - Math.floor(v)
+    const rgbTmp = [0, 0, 0]
+    /** The palette override's colour at v, or null when it's off. Cycling runs on real time (not the speed). */
+    const override = (v: number) => overrideColor(self.paletteOverride, self.timeMs, ffrac(v), rgbTmp)
+    // Override in hsv(): hue picks the palette position, saturation blends from gray (white at full value) toward
+    // the palette colour, value dims it.
+    const hsvOver = (h: number, s: number, v: number): boolean => {
+      const c = override(h)
+      if (!c) return false
+      const sat = clamp01(s)
+      setColor((1 - sat + sat * c[0]) * v, (1 - sat + sat * c[1]) * v, (1 - sat + sat * c[2]) * v)
+      return true
+    }
+    // frac(phase + offset) * scale: with three arguments the offset is added before scaling, wrapping into a cycle.
+    const phasor = (scale: PbValue | undefined, phase: PbValue | undefined, p: number) => {
+      const sc = scale === undefined ? 1 : num(scale)
+      const ph = phase === undefined ? 0 : num(phase)
+      return fr(ffrac(p + ph) * sc)
+    }
+    const site = (s: number, rate: number, scale?: PbValue, phase?: PbValue) =>
+      phasor(scale, phase, self.phasorPhase(s, rate))
+    const per = (seconds: number) => (seconds === 0 || !Number.isFinite(seconds) ? 0 : 1 / seconds)
+    const coords = (c: PbValue[]) => c.map(num)
+    const zero = () => 0
+    return {
+      // math on floats
+      abs: (a = 0) => Math.abs(a),
+      floor: (a = 0) => Math.floor(a),
+      ceil: (a = 0) => Math.ceil(a),
+      // Rounds .5 up, as firmware 3 does (not measured on firmware 4 yet).
+      round: (a = 0) => fr(Math.floor(a + 0.5)),
+      trunc: (a = 0) => Math.trunc(a),
+      frac: (a = 0) => fr(a - Math.trunc(a)), // frac(-5.5) == -0.5
+      mod: (a = 0, b = 0) => {
+        const r = a % b // NaN when b is 0, as float32 fmodf
+        return fr(r !== 0 && r < 0 !== b < 0 ? r + b : r)
+      },
+      sqrt: (a = 0) => fr(Math.sqrt(a)),
+      asin: (a = 0) => fr(Math.asin(a)),
+      acos: (a = 0) => fr(Math.acos(a)),
+      log: (a = 0) => fr(Math.log(a)),
+      log2: (a = 0) => fr(Math.log2(a)),
+      prngSeed: (seed = 0) => {
+        const old = self.prngSeedValue
+        self.prngSeedValue = seed
+        self.prngState = Math.trunc(seed * 65536) | 0 || 0x2545f491
+        return old
+      },
+      // "loops about every 65.536*interval seconds"; scaled by the global speed.
+      time: (interval = 0) => {
+        if (!(interval > 0)) return 0
+        return fr(ffrac(self.patternMs / 1000 / (65.536 * interval)))
+      },
+      // arrays: float lengths and indexes
+      array: (n = 0) => new Array(Math.max(0, Math.trunc(n) || 0)).fill(0),
+      arrayLength: (a: PbValue) => arr(a).length,
+      arraySum: (a: PbValue) => arr(a).reduce((s: number, v: PbValue) => fr(s + num(v)), 0),
+      arrayReplaceAt: (a: PbValue, offset: PbValue = 0, ...vals: PbValue[]) => {
+        const A = arr(a)
+        const o = Math.trunc(num(offset))
+        for (let i = 0; i < vals.length && o + i < A.length; i++) if (o + i >= 0) A[o + i] = vals[i]
+        return 0
+      },
+      // colour, with the palette override
+      hsv: (h = 0, s = 0, v = 0) => {
+        if (hsvOver(h, s, v)) return 0
+        const c = hsvToRgb(h, s, v)
+        setColor(c[0], c[1], c[2])
+        return 0
+      },
+      hsv24: (h = 0, s = 0, v = 0) => {
+        if (hsvOver(h, s, v)) return 0
+        const c = hsvToRgb(h, s, v)
+        setColor(c[0], c[1], c[2])
+        return 0
+      },
+      paint: (value = 0, brightness = 1) => {
+        const c = override(value) ?? (self.palette.length >= 4 ? paletteAt(self.palette, ffrac(value), rgbTmp) : null)
+        if (!c) setColor(0, 0, 0)
+        else setColor(c[0] * brightness, c[1] * brightness, c[2] * brightness)
+        return 0
+      },
+      // "one of the enabled built-in palettes by index" (all 11 are enabled in the emulator). Out of range wraps,
+      // so stepping through with ++ cycles (not documented).
+      setPaletteFrom: (index = 0) => {
+        const n = BUILTIN_PALETTES.length
+        const i = ((Math.trunc(index) % n) + n) % n || 0
+        self.palette = BUILTIN_PALETTES[i].stops.slice()
+        return 0
+      },
+      paletteCount: () => BUILTIN_PALETTES.length,
+      // phasors (the generated code passes the call site first)
+      phasorHz: (s: number, rate = 0, scale?: PbValue, phase?: PbValue) => site(s, rate, scale, phase),
+      phasorBpm: (s: number, bpm = 0, scale?: PbValue, phase?: PbValue) => site(s, bpm / 60, scale, phase),
+      phasorSec: (s: number, sec = 0, scale?: PbValue, phase?: PbValue) => site(s, per(sec), scale, phase),
+      phasorMin: (s: number, min = 0, scale?: PbValue, phase?: PbValue) => site(s, per(min * 60), scale, phase),
+      phasorHr: (s: number, hr = 0, scale?: PbValue, phase?: PbValue) => site(s, per(hr * 3600), scale, phase),
+      phasorBeat: (scale?: PbValue, phase?: PbValue) => phasor(scale, phase, self.beatPhase),
+      beat: (scale?: PbValue, phase?: PbValue) => phasor(scale, phase, self.beatPhase),
+      phasorBar: (scale?: PbValue, phase?: PbValue) =>
+        phasor(scale, phase, ((self.beatCount % 4) + self.beatPhase) / 4),
+      // sound
+      agc: () => fr(self.soundAnalysis.agc),
+      tempo: () => fr(self.soundAnalysis.tempo),
+      beatConfidence: () => fr(self.soundAnalysis.confidence),
+      // particles
+      particlesCreate: (maxCount = 0, dims = 0) => self.particles.create(maxCount, dims),
+      particlesX: (p = 0) => self.particles.array(p, 'x'),
+      particlesY: (p = 0) => self.particles.array(p, 'y'),
+      particlesZ: (p = 0) => self.particles.array(p, 'z'),
+      particlesRadius: (p = 0) => self.particles.array(p, 'r'),
+      particlesBuild: (p = 0) => {
+        self.particles.build(p)
+        return 0
+      },
+      particlesQuery: (p = 0, fn: PbValue = 0, ...c: PbValue[]) => {
+        if (typeof fn !== 'function') throw new PatternError('particlesQuery needs a function to call')
+        return fr(self.particles.query(p, (...a) => fn(...a.map(fr)), coords(c)))
+      },
+      particlesProximity: (p = 0, ...c: PbValue[]) => fr(self.particles.proximity(p, coords(c))),
+      particlesDensity: (p = 0, limit = 0, ...c: PbValue[]) => fr(self.particles.density(p, limit, coords(c))),
+      // placed inputs: none placed in the emulator, so every count is 0 and every read 0
+      touchCount: zero,
+      touch: zero,
+      touchX: zero,
+      touchY: zero,
+      analogCount: zero,
+      analog: zero,
+      analogX: zero,
+      analogY: zero,
+      buttonCount: zero,
+      buttonIsDown: zero,
+      buttonIsHeld: zero,
+      buttonClickedEvent: zero,
+      buttonHoldEvent: zero,
+      buttonX: zero,
+      buttonY: zero,
+      rotaryCount: zero,
+      rotary: zero,
+      rotaryX: zero,
+      rotaryY: zero,
     }
   }
 }

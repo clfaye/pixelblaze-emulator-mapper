@@ -201,6 +201,16 @@ app window.
   multiplication, truncating division and `x/0 = 0`.
 - `emulator.ts` provides the built-ins, maps and controls. The behavior was measured on a real Pixelblaze 3 (firmware
   3.70), and `tests/fixtures/device-map-probes.json` records those measurements.
+- **Firmware 4 mode** (`numberMode: 'fw4'`, chosen per compile): numbers are 32-bit floats (`Math.fround` after every
+  operation; `& | ^ ~` on the integer part; `<<`/`>>` multiply or divide by powers of two), and firmware 4's new
+  built-ins exist: phasors (one accumulated phase per call site), beat/bar and `agc`/`tempo`/`beatConfidence`/
+  `spectralFlux` from the PC's sound (`soundAnalysis.ts`), the device's 11 built-in palettes (`palettes.ts`),
+  particles with a spatial grid (`particles.ts`) and placed inputs (none placed). Global speed and the palette
+  override are kept per pattern like the device's reserved `__speed` / `__palette` controls (`app/fw4Controls.ts`).
+  Firmware 3 mode is the default and bit-identical to before (`tests/fw3-regression.test.ts` hashes every built-in,
+  stock and example pattern's output). The top bar's Firmware 3 / 4 switch follows a connecting Pixelblaze
+  (`app/emuFirmware.ts`, `app/firmwareFollow.ts`); *Port to firmware 4…* on the Patterns tab (`app/portPanel.ts`,
+  `app/portCheck.ts`) checks library patterns statically and by running them both ways.
 
 `web/src/app` is the UI. The desktop-only parts talk to Python through `bridge.ts`; the connected device is
 `connection.ts` (shown by `deviceBar.ts`, used by `devicePatterns.ts`, `deviceMaps.ts` and `devicePanel.ts`). There is one module per tab, `runtime.ts` holds the shared emulator and session state

@@ -3,6 +3,7 @@
 import { $ } from './dom.ts'
 import { PixelblazeEmulator } from '../engine/index.ts'
 import { CanvasView } from './canvasView.ts'
+import { applyFw4Extras } from './fw4Controls.ts'
 import { loadIntoEditor } from './editTab.ts'
 import { parseMap } from './layouts.ts'
 import { MapPreview } from './mapPreview.ts'
@@ -123,6 +124,7 @@ export function applyMapText(source: string): string | null {
 
 /** Compile and run source. Returns an error message (and line) or null. */
 export function runSource(source: string, controlsFor: string | null): { msg: string; line: number } | null {
+  emu.numberMode = state.settings.emuFirmware ?? 'fw3' // firmware 3 (16.16) or 4 (floats): emuFirmware.ts
   try {
     emu.load(source)
   } catch (e) {
@@ -131,6 +133,7 @@ export function runSource(source: string, controlsFor: string | null): { msg: st
   }
   rt.runtimeError = null
   const saved = controlsFor ? state.controls[controlsFor] : undefined
+  applyFw4Extras(emu, saved) // firmware 4's per-pattern speed and palette override
   if (saved)
     for (const [name, args] of Object.entries(saved)) {
       if (emu.controls.some((c) => c.name === name)) {

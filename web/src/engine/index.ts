@@ -6,6 +6,10 @@
   holding value * 65536. Addition wraps at +/-32768, multiplication and division keep 16
   fractional bits, and bitwise operators work on all 32 bits, like the real device.
 
+  That is firmware 2.x / 3.x ('fw3', the default). With { numberMode: 'fw4' } numbers are 32-bit floats as on
+  firmware 4 (Math.fround after every operation) and firmware 4's new built-ins exist (phasors, sound helpers,
+  built-in palettes, particles, placed inputs), plus a global speed and a palette override.
+
   Usage:
     const emu = new PixelblazeEmulator()
     emu.load(source)                 // throws PatternError with a line number on bad code
@@ -19,4 +23,12 @@
 export * from './fixed.ts'
 export * from './errors.ts'
 export { hsvToRgb } from './color.ts'
-export { PixelblazeEmulator, type ControlInfo, type EmulatorOptions, type PixelMap } from './emulator.ts'
+export {
+  PixelblazeEmulator,
+  SPEED_MAX,
+  SPEED_MIN,
+  type ControlInfo,
+  type EmulatorOptions,
+  type PixelMap,
+} from './emulator.ts'
+export { BUILTIN_PALETTES } from './palettes.ts'

@@ -2,6 +2,7 @@
 
 import { PixelblazeEmulator } from '../engine/index.ts'
 import { el } from './dom.ts'
+import { applyFw4Extras } from './fw4Controls.ts'
 import { activate, rt } from './runtime.ts'
 import { type SavedPattern, patternById, save, state } from './state.ts'
 
@@ -17,6 +18,8 @@ export function thumbKey(p: SavedPattern): string {
     state.settings.pixelCount,
     hash(state.mapText),
     state.mapMode,
+    // Firmware 4 mode previews differ; old keys (firmware 3) stay as they were.
+    ...(state.settings.emuFirmware === 'fw4' ? ['fw4'] : []),
   ].join(':')
 }
 export function hash(s: string): number {
@@ -33,7 +36,8 @@ export function makeThumb(p: SavedPattern): string {
   c.height = H
   const ctx = c.getContext('2d')!
   const img = ctx.createImageData(W, H)
-  const e = new PixelblazeEmulator({ opLimit: 2_000_000 })
+  const e = new PixelblazeEmulator({ opLimit: 2_000_000, numberMode: state.settings.emuFirmware ?? 'fw3' })
+  applyFw4Extras(e, state.controls[p.id])
   try {
     e.setPixelCount(state.settings.pixelCount)
     e.setMapMode(state.mapMode)

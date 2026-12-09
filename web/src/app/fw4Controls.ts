@@ -1,14 +1,18 @@
-// Firmware 4's two controls every pattern can have, as its own web page keeps them: a speed for time() and the
-// phasors, and a palette override for paint() and hsv(). They are kept per pattern with its other control values,
-// under reserved names, and sent with the same setControls message. No page here, so it can be tested on its own.
+// Firmware 4's speed and palette override, kept per pattern as two reserved control values, the way the device keeps
+// them: it sends "__speed" (0.2..5, default 1) and "__palette" (null off, -1 cycle through the palettes, n >= 0 that
+// palette's id) with its ordinary setControls message. Here they sit in state.controls[pattern] next to the
+// pattern's own controls, as one-number argument lists (__palette absent = off), so syncing controls with a
+// Pixelblaze can copy them like any other control. No page here, so it can be tested on its own.
 
-/** Speed, 0.2x to 5x, 1 normal. */
-export const SPEED = '__speed'
-/** Palette override: null off, -1 cycle through the enabled palettes, n >= 0 that palette's id. */
-export const PALETTE = '__palette'
+import { SPEED_MAX, SPEED_MIN } from '../engine/emulator.ts'
 
-export const SPEED_MIN = 0.2
-export const SPEED_MAX = 5
+export const SPEED_KEY = '__speed'
+export const PALETTE_KEY = '__palette'
+/** The same names, for the Pixelblaze's own controls. */
+export const SPEED = SPEED_KEY
+export const PALETTE = PALETTE_KEY
+
+type Controls = Record<string, number[]>
 
 /** The built-in palettes of firmware 4.0, by id (user palettes made on the device get ids from 1000). */
 export const BUILTIN_PALETTES: [number, string][] = [
@@ -25,10 +29,10 @@ export const BUILTIN_PALETTES: [number, string][] = [
   [10, 'Rainbow'],
 ]
 
-/** The speed slider is logarithmic, as on the device's page: position 0..1 is 0.2x..5x, the middle 1x. */
-export const speedFromSlider = (s: number): number => Math.pow(SPEED_MAX, 2 * Math.min(1, Math.max(0, s)) - 1)
-export const sliderFromSpeed = (v: number): number =>
-  (Math.log(Math.min(SPEED_MAX, Math.max(SPEED_MIN, v))) / Math.log(SPEED_MAX) + 1) / 2
+/** The device page's logarithmic slider: position 0..1 -> speed 5^(2s-1) (0.2x .. 5x, 1x in the middle). */
+export const speedFromSlider = (s: number): number => Math.pow(5, 2 * Math.max(0, Math.min(1, s)) - 1)
+export const sliderFromSpeed = (v: number): number => (Math.log(clampSpeed(v)) / Math.log(5) + 1) / 2
+export const clampSpeed = (v: number): number => (Number.isFinite(v) ? Math.max(SPEED_MIN, Math.min(SPEED_MAX, v)) : 1)
 
 /** "1.00x", "0.20x". */
 export const speedText = (v: number): string => `${v.toFixed(2)}x`
@@ -45,5 +49,40 @@ export function paletteValue(choice: string): number | null {
   return Number(choice)
 }
 
-/** Our own control names (the pattern's sliders and so on) leave these two out. */
-export const isReserved = (name: string): boolean => name === SPEED || name === PALETTE
+/** The speed and palette override saved for a pattern (defaults: 1x, off). */
+export function fw4Extras(controls: Controls | undefined): { speed: number; palette: number | null } {
+  const s = controls?.[SPEED_KEY]?.[0]
+  const p = controls?.[PALETTE_KEY]?.[0]
+  return {
+    speed: typeof s === 'number' ? clampSpeed(s) : 1,
+    palette: typeof p === 'number' && Number.isInteger(p) && p >= -1 ? p : null,
+  }
+}
+
+/** Put them on an emulator (in firmware 3 mode the emulator ignores them). */
+export function applyFw4Extras(
+  emu: { speed: number; paletteOverride: number | null },
+  controls: Controls | undefined
+): void {
+  const x = fw4Extras(controls)
+  emu.speed = x.speed
+  emu.paletteOverride = x.palette
+}
+
+/** Set one in a pattern's controls: speed 1 and palette null are the defaults and leave no entry. */
+export function setFw4Extra(
+  controls: Controls,
+  key: typeof SPEED_KEY | typeof PALETTE_KEY,
+  value: number | null
+): void {
+  if (key === SPEED_KEY) {
+    const v = value === null ? 1 : clampSpeed(value)
+    if (Math.abs(v - 1) < 1e-9) delete controls[key]
+    else controls[key] = [Math.round(v * 10000) / 10000]
+  } else if (value === null) delete controls[key]
+  else controls[key] = [value]
+}
+
+/** Is this a reserved firmware 4 entry rather than one of the pattern's own controls? */
+export const isFw4Extra = (name: string): boolean => name === SPEED_KEY || name === PALETTE_KEY
+export const isReserved = isFw4Extra
