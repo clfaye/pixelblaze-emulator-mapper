@@ -71,7 +71,7 @@ function frozen<T>(fn: () => T): T {
 
 function hashRun(source: string, map: number[][] | null): string {
   return frozen(() => {
-    const emu = new PixelblazeEmulator({ opLimit: 2_000_000 })
+    const emu = new PixelblazeEmulator({ opLimit: 2_000_000, numberMode: 'fw3' })
     emu.setPixelCount(N)
     emu.setMap(map)
     try {
