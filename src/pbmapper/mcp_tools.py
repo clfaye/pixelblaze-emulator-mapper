@@ -10,7 +10,8 @@ You are connected to Pixelblaze Emulator Mapper, a desktop app with a Pixelblaze
 library, a 3D map editor and (optionally) a connected Pixelblaze. The user is watching the same window.
 
 Start with get_status. Before writing pattern code, read pixelblaze_guide once: Pixelblaze code looks like
-JavaScript but runs in 16.16 fixed point, which breaks common JavaScript tricks.
+JavaScript but runs in 16.16 fixed point on firmware 2.x/3.x (32-bit floats on firmware 4), which breaks common
+JavaScript tricks. get_status says which firmware the connected Pixelblaze runs.
 
 A good loop for a new or changed pattern: check_pattern (compiles it in the emulator, and with the
 Pixelblaze's own compiler when one is connected) -> try_pattern (plays it in the Edit tab, not saved) ->
@@ -23,9 +24,17 @@ set_device_wifi, device_firmware update) always ask, every time. For WiFi the us
 app's window: never ask them for it in the chat."""
 
 GUIDE = """\
-# Writing Pixelblaze patterns (for this app and a real Pixelblaze 3)
+# Writing Pixelblaze patterns (for this app and a real Pixelblaze)
 
-## Numbers: 16.16 fixed point
+## Which firmware
+- Firmware 2.x and 3.x use 16.16 fixed-point numbers (below). Firmware 4 uses 32-bit floats: no wrap-around past
+  32767, finer steps; bitwise operators use the integer part (exact to 24 bits) and << / >> multiply or divide.
+  A pattern written for fixed point (the rules below) runs on both; firmware 4 adds built-ins (end of this guide)
+  that 2.x/3.x reject.
+- get_status gives the connected Pixelblaze's firmware. The Pixelblaze's own compiler (check_pattern, when
+  one is connected) is the final word on what compiles there.
+
+## Numbers on firmware 2.x/3.x: 16.16 fixed point
 - Every number is fixed point: range -32768 .. +32767.99998, steps of 1/65536 (about 0.000015).
 - Overflow wraps silently. Common JavaScript tricks break: `fract(sin(n) * 43758.5)` overflows, so use
   prng()/prngSeed() or perlin() for randomness. Keep big products under 32767.
@@ -69,10 +78,22 @@ GUIDE = """\
   native built-ins (perlin*, hypot3) over loops. A few hundred pixels with a couple of perlinFbm calls each is
   fine; dozens of noise calls per pixel will drop the frame rate.
 
+## Firmware 4 only
+- Time: phasorHz(rate), phasorBpm(bpm), phasorSec(s), phasorMin(m), phasorHr(h): 0..1 sawtooths, each with
+  optional (scale, phase); they follow the Pixelblaze's Speed control smoothly (better than time() for that).
+- Palettes: setPalette([pos, r, g, b, ...]) then paint(v, brightness); setPaletteFrom(i) / paletteCount() for its
+  built-in palettes. The Pixelblaze's palette override recolours patterns that use paint() or hsv().
+- Particles: particlesCreate(maxCount, dims), particlesX/Y/Z(p) and particlesRadius(p) to write positions,
+  particlesBuild(p) once a frame, then particlesProximity(p, x, y, z) or particlesQuery(p, fn, x, y, z) per pixel.
+- Sound: agc(), tempo(), beatConfidence(), and `export var spectralFlux` (32 onset strengths).
+- Placed inputs (Controls tab on the device): buttonCount(), buttonIsDown(i), rotary(i), touch(i), analog(i)
+  and their X/Y positions on the map.
+
 ## In this app
 - check_pattern runs the code in a scratch emulator on the current map and, when a Pixelblaze is connected,
   through that Pixelblaze's own compiler (the final word on what compiles).
-- The emulator reproduces the device's fixed-point maths, so capture_preview shows what the LEDs would show
+- The emulator reproduces the device's maths (fixed point for 2.x/3.x, floats for firmware 4, following the
+  connected Pixelblaze), so capture_preview shows what the LEDs would show
   (screens and LEDs render brightness differently, so judge dim colours on the real LEDs when it matters).
 """
 

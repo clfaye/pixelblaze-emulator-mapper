@@ -33,8 +33,7 @@ didn't try to copy it; this app's library borrows some of its stock patterns and
 1. **Install:** download `PixelblazeEmulatorMapper-windows.zip` from [Releases](../../releases), unzip, run
    `PixelblazeEmulatorMapper.exe`.
 2. **Connect:** click *No Pixelblaze* in the top bar and pick your Pixelblaze, or type its address. Firmware
-   3.5 to 3.71 does everything; older 2.x Pixelblazes get the basics (see *Older Pixelblazes* below). Firmware 4 is
-   too new for this version: the app leaves it alone until it's been tested.
+   4 and 3.5+ do everything; older 2.x Pixelblazes get the basics (see *Older Pixelblazes* below).
 3. **Scan:** in the *Map from videos* tab, set the pixel count and click *Play scan pattern on the
    Pixelblaze*.
 4. **Film:** about 10 seconds from each of 5 to 10 spots around the lights, 45 to 60 degrees apart. Hand-held is fine.
@@ -50,10 +49,10 @@ See [AI connector](#ai-connector-mcp) below.
 > **Status: alpha.** Mapping is tested end to end on synthetic video (rendered with lens distortion, glow,
 > reflections, rolling shutter, noise and compression) and on one real 700-LED string filmed at night with a
 > hand-held iPhone (682 of 700 LEDs measured from 20 clips).
-> **Which Pixelblazes:** firmware 3.5 to 3.71 does everything; firmware 2.x gets the basics (see *Older
-> Pixelblazes*). [Firmware 4](https://electromage.com/docs/whats-new-v4), out December 2026, keeps patterns in a new
-> form and adds new language features; until this app is tested with it, it leaves a Pixelblaze on firmware 4 alone,
-> and the emulator speaks firmware 3's language. Support is on the [roadmap](CHANGELOG.md#roadmap).
+> **Which Pixelblazes:** [firmware 4](https://electromage.com/docs/whats-new-v4) and firmware 3.5 and later do
+> everything; firmware 2.x gets the basics (see *Older Pixelblazes*). The emulator speaks both languages (16.16
+> fixed point for 2.x/3.x, floats and the new built-ins for 4) and follows the connected Pixelblaze; *Port to
+> firmware 4* checks and converts library patterns.
 > **Windows first:** the packaged app is built and tested on Windows 10/11. Running from source may work on macOS and
 > Linux (pywebview supports them) but is untested.
 

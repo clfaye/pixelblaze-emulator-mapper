@@ -3,6 +3,30 @@
 What changes in each version. Versions follow [semantic versioning](https://semver.org/). Newest first; each version
 lists what was **Added**, **Changed** and **Fixed**.
 
+## Unreleased
+
+Pixelblaze firmware 4: everything this app does with a Pixelblaze 3 now works with one on firmware 4, and the
+emulator speaks firmware 4's language too.
+
+### Added
+
+- **Firmware 4 Pixelblazes:** connect, live preview, its patterns (play, edit and play as you type, save, copy,
+  delete), playlist, controls, map, settings, backups and firmware checks. Patterns are compiled with the
+  compiler in its own web page (native code) and saved in its own format; it was checked on a real 4.0 unit.
+- **Power, speed and palette** for a Pixelblaze on firmware 4: a power button in its strip (LEDs off without
+  touching the brightness), and Speed (0.2x to 5x) and Palette (off, cycle, or one of its 11 built-in palettes)
+  at the top of its controls, kept per pattern as on its own page.
+- **Restoring a firmware 3 backup onto firmware 4** (or the other way) compiles each pattern again with the
+  connected Pixelblaze's own compiler, and lists any that don't compile and why.
+- **Firmware 4 settings:** crash reports, palette cycle time and blend, the new LED types and the v4 Output
+  Expander's faster speeds.
+
+### Changed
+
+- **Saving a pattern's controls on firmware 4** sends all of them: firmware 4 replaces the stored set with what
+  it's sent, so sending one would have dropped the rest.
+- **A playlist on firmware 4** holds at most 64 entries, as on its own page.
+
 ## 0.5.1 (2026-12-08)
 
 Pixelblaze firmware 4 came out today. It compiles patterns to native code and keeps them in a new form, and this app

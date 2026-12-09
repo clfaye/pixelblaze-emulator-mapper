@@ -55,7 +55,10 @@ All of these must pass before a change is done.
   `src/pbmapper/ui/index.html` with it; CI fails if it doesn't match the source. Never edit that file by hand.
 - **Built-in patterns are bundled.** After editing `patterns/builtin/*.js`, run
   `uv run python packaging/bundle_builtin_patterns.py`; a test fails if the bundle and the files differ.
-- **Pixelblaze code is 16.16 fixed point**, not JavaScript numbers: values wrap above 32767, small fractions round
+- **Firmware 4 is different on the wire in a few places** (see `device/client.py`): patterns live under `/x/` as
+  native code (same file layout as 3.x, version 3), go in 6144-byte acknowledged pieces, and saving controls
+  replaces the pattern's whole stored set (send them all). Its compiler is `<script id="compiler">` in its page.
+- **Pixelblaze code is 16.16 fixed point on firmware 2.x/3.x** (32-bit floats on firmware 4), not JavaScript numbers: values wrap above 32767, small fractions round
   to 1/65536, and per-pixel loops over arrays are slow on the device (unroll into plain variables). The emulator
   reproduces the device's arithmetic; keep it that way and back changes with measurements from a real device.
 - **Map axes** are the Pixelblaze's own: x right, y up, z toward the front (toward the cameras). Checked on real LEDs
