@@ -388,7 +388,10 @@ async function sendPorted(patterns: SavedPattern[]): Promise<string> {
     throw new Error(`${dev.name} runs firmware ${dev.firmware}; these copies are for firmware 4. Send the originals.`)
   let ok = 0
   const failed: string[] = []
-  for (const p of patterns) (await saveThere(p)) ? ok++ : failed.push(p.name)
+  for (const p of patterns) {
+    if (await saveThere(p)) ok++
+    else failed.push(p.name)
+  }
   return (
     `Saved ${ok} of ${patterns.length} on ${dev.name}.` + (failed.length ? ` Not saved: ${failed.join(', ')}.` : '')
   )
