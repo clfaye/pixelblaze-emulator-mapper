@@ -3,7 +3,7 @@
 What changes in each version. Versions follow [semantic versioning](https://semver.org/). Newest first; each version
 lists what was **Added**, **Changed** and **Fixed**.
 
-## Unreleased
+## 0.5.0 (2026-12-08)
 
 Everything a Pixelblaze's own page can set can now be set here, older Pixelblazes (firmware 2.x) work too, and the
 Pixelblaze's own updater can be run from the app.
@@ -48,6 +48,11 @@ Pixelblaze's own updater can be run from the app.
 - **Find** says what works with each Pixelblaze it lists: everything, the basics (firmware 2.x, and what that
   leaves out), or nothing; one that got no address from its router (169.254.x.x) says to restart it, and one that
   can't be reached is listed with why.
+
+### Fixed
+
+- **Previews stay square** when the window is resized (since 0.4.0 they could stretch into a tall oblong).
+- **The emulator's playlist** highlights the entry its sequencer line names after a restart.
 
 ## 0.4.0 (2026-12-07)
 

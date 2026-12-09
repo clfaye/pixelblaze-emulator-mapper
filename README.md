@@ -31,7 +31,8 @@ didn't try to copy it; this app's library borrows some of its stock patterns and
 
 1. **Install:** download `PixelblazeEmulatorMapper-windows.zip` from [Releases](../../releases), unzip, run
    `PixelblazeEmulatorMapper.exe`.
-2. **Connect:** click *No Pixelblaze* in the top bar and pick your Pixelblaze, or type its address (firmware 3.5+).
+2. **Connect:** click *No Pixelblaze* in the top bar and pick your Pixelblaze, or type its address. Firmware
+   3.5+ does everything; older 2.x Pixelblazes get the basics (see *Older Pixelblazes* below).
 3. **Scan:** in the *Map from videos* tab, set the pixel count and click *Play scan pattern on the
    Pixelblaze*.
 4. **Film:** about 10 seconds from each of 5 to 10 spots around the lights, 45 to 60 degrees apart. Hand-held is fine.
@@ -83,6 +84,8 @@ hardware, to try a pattern on your map before it goes to the device, or to brows
 
 ![The Mapper: the emulator's and the Pixelblaze's pixel maps side by side, each previewed in 3D](docs/images/mapper.jpg)
 
+![The Settings tab: this app's settings next to the Pixelblaze's own, row by row](docs/images/settings.jpg)
+
 ## Mapping from videos
 
 The Quick start covers the steps; the details:
@@ -94,8 +97,8 @@ The Quick start covers the steps; the details:
   The number of code steps grows with the pixel count, using the fewest that still give every LED its own code
   with one misread step corrected: 6 steps for 9 to 26 pixels, 8 for 100 to 242, 9 for 243 to about 720, 10 up to
   a few thousand, 12 for 10,000. A 700-pixel loop takes about 4 s. Every LED blinks its own code, so one clip
-  identifies every LED it sees. It isn't saved on the device; *Stop scan* switches back to what was playing. Older firmware (before 3.5)
-  works by hand: copy the scan pattern and the map in yourself.
+  identifies every LED it sees. It isn't saved on the device; *Stop scan* switches back to what was playing. On
+  firmware 2.x the scan needs 2.29 or later (2.23 can't read the list of codes in the scan pattern).
 - **Filming.** About 10 seconds from each of 5 to 10 spots around the lights, about 45 to 60 degrees apart, so every
   LED is seen from at least three of them, with as many LEDs in frame as you can. Hand-held is fine: the app steadies
   the clips. One clip on its own gives a flat 2D map. On iPhone, *Most Compatible* (Settings > Camera > Formats)
