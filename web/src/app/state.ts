@@ -13,6 +13,10 @@ export interface SavedPattern {
   devices?: Record<string, string>
   /** Where it was downloaded from, e.g. 'electromage:<id>' (avoids adding it twice); 'ai' when the AI connector added it. */
   origin?: string
+  /** 4: written or ported for Pixelblaze firmware 4 (32-bit floats). Missing: firmware 2.x / 3.x (16.16). */
+  firmware?: 4
+  /** For a firmware 4 copy made by Port to firmware 4: the id of the pattern it was copied from. */
+  portedFrom?: string
 }
 export interface PlaylistItem {
   id: string
@@ -33,6 +37,9 @@ export interface Settings {
   hoverTips?: boolean
   /** The AI connector asks before changing the Pixelblaze (mcpTools.ts). Missing in old saves = on. */
   aiAskFirst?: boolean
+  /** The emulator's number mode: 'fw3' 16.16 fixed point (firmware 2.x / 3.x), 'fw4' 32-bit floats (firmware 4).
+   * Missing in old saves = 'fw3'. */
+  emuFirmware?: 'fw3' | 'fw4'
 }
 export interface State {
   version: 2
@@ -48,7 +55,8 @@ export interface State {
   mapText: string
   mapMode: 'contain' | 'fill'
   settings: Settings
-  controls: Record<string, Record<string, number[]>> // pattern id -> control name -> args
+  /** pattern id -> control name -> args. Also firmware 4's per-pattern "__speed" and "__palette" (fw4Controls.ts). */
+  controls: Record<string, Record<string, number[]>>
   /** Pattern sets already added to the library once (see seedPatterns.ts). */
   seeded?: string[]
 }

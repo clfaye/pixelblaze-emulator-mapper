@@ -7,6 +7,7 @@ import { drawDevicePreview } from './devicePreviews.ts'
 import { drawScanPreview } from './scanPreview.ts'
 import { updateDeviceExtras } from './pbControls.ts'
 import { updateEditorNotice } from './emuEditNotice.ts'
+import { updateFw4Controls } from './emuFirmware.ts'
 import { $ } from './dom.ts'
 import { updateReadouts } from './controls.ts'
 import { setStatus } from './editTab.ts'
@@ -117,6 +118,7 @@ export function frame(now: number): void {
     updateLiveNotes()
     updateDeviceExtras(now)
     updateEditorNotice()
+    updateFw4Controls() // firmware 4 mode: the playing pattern's speed and palette
     readoutT = now
   }
   requestAnimationFrame(frame)

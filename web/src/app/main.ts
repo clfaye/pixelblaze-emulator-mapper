@@ -23,6 +23,8 @@ import { setupLibraryFile } from './libraryFile.ts'
 import { setupPcAudio } from './pcAudio.ts'
 import { setupLiveView } from './liveView.ts'
 import { setupMcpTools } from './mcpTools.ts'
+import { setupEmuFirmware, setupFirmwareFollow } from './emuFirmware.ts'
+import { setupPortPanel } from './portPanel.ts'
 
 // Keep --pin-h equal to the pinned header's height, so sticky panels sit just below it.
 {
@@ -55,6 +57,8 @@ try {
   /* storage blocked: start on Patterns */
 }
 boot()
+setupEmuFirmware() // the emulator's Firmware 3 / 4 switch, speed and palette (top bar)
+setupPortPanel() // Patterns: Port to firmware 4…
 setupTips()
 setupSplitters()
 if (seedStockPatterns()) renderAll()
@@ -70,6 +74,7 @@ whenDesktop(setupDiagnostics)
 whenDesktop(setupPcAudio)
 whenDesktop(setupDevicePreviews) // before the live view: it fills in their status lines
 whenDesktop(setupLiveView)
+whenDesktop(setupFirmwareFollow) // before the top bar reconnects: the emulator follows the Pixelblaze's firmware
 whenDesktop(() => {
   setupDeviceStartup() // before the device modules: start-up order (deviceStartup.ts)
   setupDevicePatterns()

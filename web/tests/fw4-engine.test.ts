@@ -224,39 +224,50 @@ test('sound: agc, spectralFlux and a tempo from regular beats', () => {
   assert.ok(flux[0] > 0.3 && flux[20] < 0.01)
 })
 
-test('built-in palettes: setPaletteFrom, paletteCount and paint', () => {
-  assert.equal(ev('paletteCount()'), BUILTIN_PALETTES.length)
-  assert.equal(BUILTIN_PALETTES.length, 11)
-  const rainbow = BUILTIN_PALETTES.findIndex((p) => p.name === 'Rainbow')
-  const emu = run4(`setPaletteFrom(${rainbow})\nexport function render(i) { paint(i / pixelCount) }`, 6)
-  const c = Array.from(emu.renderFrame(10))
-  assert.deepEqual(c.slice(0, 3), [1, 0, 0]) // red
+const round3 = (a: ArrayLike<number>) => Array.from(a).map((v) => Math.round(v * 1000) / 1000)
+
+test('built-in palettes: the device’s ids and stops, setPaletteFrom, paletteCount and paint', () => {
+  assert.equal(ev('paletteCount()'), 11)
   assert.deepEqual(
-    c.slice(6, 9).map((v) => Math.round(v * 1e4) / 1e4),
-    [0, 1, 0]
-  ) // green at 1/3
+    BUILTIN_PALETTES.map((p) => p.id),
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  )
+  assert.equal(BUILTIN_PALETTES[10].name, 'Rainbow')
+  const emu = run4(`setPaletteFrom(10)\nexport function render(i) { paint(i / pixelCount) }`, 20)
+  const c = emu.renderFrame(10)
+  assert.deepEqual(round3(c.slice(0, 3)), [1, 0, 0]) // red at 0
+  assert.deepEqual(round3(c.slice(9, 12)), [1, 0.533, 0]) // pixel 3: the stop at 0.15
+  assert.deepEqual(round3(c.slice(18, 21)), [1, 0.918, 0]) // pixel 6: the stop at 0.3
+  // Fire: black to red at 0.2, halfway is half red.
+  assert.deepEqual(
+    round3(run4('setPaletteFrom(0)\nexport function render(i) { paint(0.1) }').renderFrame(1)),
+    [0.5, 0, 0]
+  )
   // Wraps: index 11 is the first palette again.
   const a = run4(`setPaletteFrom(11)\nexport function render(i) { paint(0.5) }`).renderFrame(1)
   const b = run4(`setPaletteFrom(0)\nexport function render(i) { paint(0.5) }`).renderFrame(1)
   assert.deepEqual(Array.from(a), Array.from(b))
 })
 
-test('the palette override recolours paint and hsv', () => {
-  const emu = run4('export function render(i) { hsv(0.5, 1, 0.5) }')
+test('the palette override (the device’s __palette) recolours paint and hsv', () => {
+  const emu = run4('export function render(i) { hsv(0.1, 1, 0.5) }')
   const plain = Array.from(emu.renderFrame(1))
-  emu.paletteOverride = BUILTIN_PALETTES.findIndex((p) => p.name === 'Rainbow')
-  const over = Array.from(emu.renderFrame(1))
-  assert.deepEqual(
-    over.map((v) => Math.round(v * 1000) / 1000),
-    [0, 0.5, 0.5]
-  ) // rainbow at 0.5 is cyan, dimmed
+  emu.paletteOverride = 0 // Fire: at 0.1 half red
+  assert.deepEqual(round3(emu.renderFrame(1)), [0.25, 0, 0]) // dimmed by value 0.5
   assert.notDeepEqual(plain, [0, 0, 0])
   const gray = run4('export function render(i) { hsv(0.3, 0, 1) }')
   gray.paletteOverride = 0
   assert.deepEqual(Array.from(gray.renderFrame(1)), [1, 1, 1]) // no saturation: white
   const p = run4('export function render(i) { paint(0) }')
-  p.paletteOverride = BUILTIN_PALETTES.findIndex((q) => q.name === 'Rainbow')
+  p.paletteOverride = 10
   assert.deepEqual(Array.from(p.renderFrame(1)), [1, 0, 0])
+  // -1 cycles through the palettes, one every 10 s.
+  const cyc = run4('export function render(i) { paint(0.5) }')
+  cyc.paletteOverride = -1
+  const first = round3(cyc.renderFrame(100)) // Fire at 0.5
+  assert.deepEqual(first, [1, 0.5, 0])
+  const later = round3(cyc.renderFrame(10000)) // Ocean
+  assert.deepEqual(later, [0.059, 0.549, 0.549])
   // Firmware 3 mode ignores it.
   const fw3 = new PixelblazeEmulator()
   fw3.setPixelCount(1)

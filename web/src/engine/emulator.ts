@@ -5,7 +5,7 @@ import { hsvToRgb } from './color.ts'
 import { PatternError } from './errors.ts'
 import { type NumberMode, ONE, fdiv, fmod, fmul, fromFixed, toFixed } from './fixed.ts'
 import { tokenize } from './lexer.ts'
-import { BUILTIN_PALETTES, paletteAt } from './palettes.ts'
+import { BUILTIN_PALETTES, overrideColor, paletteAt } from './palettes.ts'
 import { Parser } from './parser.ts'
 import { Particles } from './particles.ts'
 import { Perlin } from './perlin.ts'
@@ -121,7 +121,10 @@ export class PixelblazeEmulator {
   numberMode: NumberMode
   /** Firmware 4 mode: global speed (0.2..5), scaling time() and the phasors. Ignored in firmware 3 mode. */
   speed = 1
-  /** Firmware 4 mode: a built-in palette (index into BUILTIN_PALETTES) that recolours paint() and hsv(), or null. */
+  /**
+   * Firmware 4 mode: the palette override that recolours paint() and hsv(), encoded as the device's "__palette"
+   * control: null off, -1 cycling through the built-in palettes, n the built-in palette with id n.
+   */
   paletteOverride: number | null = null
   /** Firmware 4's sound helpers (agc, tempo, beatConfidence, spectralFlux), updated each frame in fw4 mode. */
   readonly soundAnalysis = new SoundAnalysis()
@@ -900,10 +903,16 @@ export class PixelblazeEmulator {
     }
     const ffrac = (v: number) => v - Math.floor(v)
     const rgbTmp = [0, 0, 0]
-    /** paint() and hsv() through the palette override (or the pattern's own palette for paint). */
-    const palette = () => {
-      const o = self.paletteOverride
-      return o !== null && BUILTIN_PALETTES[o] ? BUILTIN_PALETTES[o].stops : null
+    /** The palette override's colour at v, or null when it's off. Cycling runs on real time (not the speed). */
+    const override = (v: number) => overrideColor(self.paletteOverride, self.timeMs, ffrac(v), rgbTmp)
+    // Override in hsv(): hue picks the palette position, saturation blends from gray (white at full value) toward
+    // the palette colour, value dims it.
+    const hsvOver = (h: number, s: number, v: number): boolean => {
+      const c = override(h)
+      if (!c) return false
+      const sat = clamp01(s)
+      setColor((1 - sat + sat * c[0]) * v, (1 - sat + sat * c[1]) * v, (1 - sat + sat * c[2]) * v)
+      return true
     }
     // frac(phase + offset) * scale: with three arguments the offset is added before scaling, wrapping into a cycle.
     const phasor = (scale: PbValue | undefined, phase: PbValue | undefined, p: number) => {
@@ -957,42 +966,28 @@ export class PixelblazeEmulator {
       },
       // colour, with the palette override
       hsv: (h = 0, s = 0, v = 0) => {
-        const p = palette()
-        if (!p) {
-          const c = hsvToRgb(h, s, v)
-          setColor(c[0], c[1], c[2])
-          return 0
-        }
-        // Override: hue picks the palette position, saturation blends from gray (white at full value) toward the
-        // palette colour, value dims it.
-        const c = paletteAt(p, ffrac(h), rgbTmp)
-        const sat = clamp01(s)
-        setColor((1 - sat + sat * c[0]) * v, (1 - sat + sat * c[1]) * v, (1 - sat + sat * c[2]) * v)
+        if (hsvOver(h, s, v)) return 0
+        const c = hsvToRgb(h, s, v)
+        setColor(c[0], c[1], c[2])
         return 0
       },
       hsv24: (h = 0, s = 0, v = 0) => {
-        const p = palette()
-        const c = p ? paletteAt(p, ffrac(h), rgbTmp) : hsvToRgb(h, s, v)
-        if (!p) setColor(c[0], c[1], c[2])
-        else {
-          const sat = clamp01(s)
-          setColor((1 - sat + sat * c[0]) * v, (1 - sat + sat * c[1]) * v, (1 - sat + sat * c[2]) * v)
-        }
+        if (hsvOver(h, s, v)) return 0
+        const c = hsvToRgb(h, s, v)
+        setColor(c[0], c[1], c[2])
         return 0
       },
       paint: (value = 0, brightness = 1) => {
-        const p = palette() ?? self.palette
-        if (p.length < 4) {
-          setColor(0, 0, 0)
-          return 0
-        }
-        const c = paletteAt(p, ffrac(value), rgbTmp)
-        setColor(c[0] * brightness, c[1] * brightness, c[2] * brightness)
+        const c = override(value) ?? (self.palette.length >= 4 ? paletteAt(self.palette, ffrac(value), rgbTmp) : null)
+        if (!c) setColor(0, 0, 0)
+        else setColor(c[0] * brightness, c[1] * brightness, c[2] * brightness)
         return 0
       },
+      // "one of the enabled built-in palettes by index" (all 11 are enabled in the emulator). Out of range wraps,
+      // so stepping through with ++ cycles (not documented).
       setPaletteFrom: (index = 0) => {
         const n = BUILTIN_PALETTES.length
-        const i = ((Math.trunc(index) % n) + n) % n || 0 // wraps, so stepping through with ++ cycles
+        const i = ((Math.trunc(index) % n) + n) % n || 0
         self.palette = BUILTIN_PALETTES[i].stops.slice()
         return 0
       },

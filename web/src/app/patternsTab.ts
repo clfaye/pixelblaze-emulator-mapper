@@ -9,6 +9,13 @@ import { type PlaylistItem, type SavedPattern, type State, patternById, save, st
 import { showTab } from './tabs.ts'
 import { thumbFor } from './thumbs.ts'
 import { KINDS, type Kind, matchesKind, patternKinds } from './patternKinds.ts'
+import { compileBadge, compilesIn } from './fwBadges.ts'
+
+/** Opens the Port to firmware 4 panel with these patterns ticked (portPanel.ts sets it; avoids an import cycle). */
+export let openPortPanel: (ids: string[]) => void = () => {}
+export function setOpenPortPanel(fn: (ids: string[]) => void): void {
+  openPortPanel = fn
+}
 
 export const pendingDelete = new Set<string>()
 
@@ -102,6 +109,13 @@ export function renderPatternList(): void {
     const row = el('div', { cls: 'item' + (isActive ? ' active' : '') })
     const name = el('span', { cls: 'pname', textContent: p.name, title: 'Play this pattern in the emulator' })
     for (const k of kindsOf(p.source)) name.append(el('span', { cls: 'tag kind k' + k, textContent: k }))
+    // Which emulator modes it compiles in, and whether it's a firmware 4 copy (portPanel.ts).
+    const badge = compileBadge(compilesIn(p.source))
+    name.append(el('span', { cls: 'tag fw', textContent: badge.text, title: badge.title }))
+    if (p.firmware === 4)
+      name.append(
+        el('span', { cls: 'tag fw4', textContent: 'for fw4', title: 'Marked as written for Pixelblaze firmware 4' })
+      )
     for (const tag of libraryTags) {
       const t = tag(p)
       if (t) name.append(el('span', { cls: 'tag', textContent: t }))
@@ -157,6 +171,11 @@ export function renderPatternList(): void {
               save()
               renderPatternList()
             },
+          ],
+          [
+            'Port to firmware 4…',
+            () => openPortPanel([p.id]),
+            'Check how it changes with firmware 4’s floats, and save a firmware 4 copy',
           ],
           [
             'Delete from library…',

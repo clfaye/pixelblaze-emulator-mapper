@@ -1,46 +1,35 @@
 // Firmware 4's built-in palettes (setPaletteFrom, paletteCount and the palette override), and the colour at a point
 // of a palette.
 //
-// The device names these 11 palettes, but its reference doesn't give their colours: these gradients are made up
-// to fit the names, as stand-ins until the device's real ones are read (see the measurements in the firmware 4
-// notes). Each is position, r, g, b quadruples (all 0..1), the same layout as setPalette's array.
+// Ids, names and colour stops as read from a real Pixelblaze on firmware 4.0 (its web page's built-in palette list).
+// Each is position, r, g, b quadruples (all 0..1), the same layout as setPalette's array. User palettes on the
+// device get ids 1000 and up; the emulator has none.
 
 export interface NamedPalette {
+  id: number
   name: string
   stops: number[]
 }
 
+// prettier-ignore
 export const BUILTIN_PALETTES: NamedPalette[] = [
-  { name: 'Fire', stops: [0, 0, 0, 0, 0.25, 0.5, 0, 0, 0.5, 1, 0.25, 0, 0.75, 1, 0.7, 0, 1, 1, 1, 0.6] },
-  {
-    name: 'Ocean',
-    stops: [0, 0, 0, 0.15, 0.3, 0, 0.15, 0.5, 0.6, 0, 0.55, 0.8, 0.85, 0.2, 0.85, 0.9, 1, 0.8, 1, 1],
-  },
-  {
-    name: 'Forest',
-    stops: [0, 0.02, 0.1, 0, 0.35, 0.05, 0.35, 0.05, 0.6, 0.3, 0.55, 0.1, 0.8, 0.55, 0.45, 0.1, 1, 0.8, 0.9, 0.3],
-  },
-  {
-    name: 'Sunset',
-    stops: [0, 0.15, 0, 0.3, 0.3, 0.6, 0, 0.45, 0.55, 1, 0.2, 0.2, 0.8, 1, 0.55, 0, 1, 1, 0.85, 0.3],
-  },
-  { name: 'Glow in the Dark', stops: [0, 0, 0, 0, 0.5, 0.1, 0.5, 0.1, 0.8, 0.4, 1, 0.3, 1, 0.8, 1, 0.6] },
-  {
-    name: 'Galaxy',
-    stops: [0, 0, 0, 0.1, 0.3, 0.25, 0, 0.5, 0.55, 0.6, 0.1, 0.7, 0.8, 0.2, 0.3, 0.9, 1, 0.9, 0.85, 1],
-  },
-  { name: 'Milky Way', stops: [0, 0.02, 0.02, 0.08, 0.4, 0.3, 0.3, 0.5, 0.7, 0.75, 0.7, 0.8, 1, 1, 0.95, 0.85] },
-  {
-    name: 'Black Hole',
-    stops: [0, 0, 0, 0, 0.6, 0.05, 0, 0.1, 0.8, 0.8, 0.3, 0, 0.92, 1, 0.75, 0.3, 1, 1, 1, 1],
-  },
-  { name: 'Tulips', stops: [0, 1, 0, 0.2, 0.25, 1, 0.4, 0.6, 0.5, 1, 0.85, 0, 0.75, 0.6, 0, 0.6, 1, 1, 0, 0.2] },
-  { name: 'Neon', stops: [0, 1, 0, 0.6, 0.33, 0, 1, 1, 0.66, 0.6, 1, 0, 1, 1, 0, 0.6] },
-  {
-    name: 'Rainbow',
-    stops: [0, 1, 0, 0, 1 / 6, 1, 1, 0, 2 / 6, 0, 1, 0, 3 / 6, 0, 1, 1, 4 / 6, 0, 0, 1, 5 / 6, 1, 0, 1, 1, 1, 0, 0],
-  },
+  { id: 0, name: 'Fire', stops: [0, 0, 0, 0, 0.2, 1, 0, 0, 0.8, 1, 1, 0, 1, 1, 1, 1] },
+  { id: 1, name: 'Ocean', stops: [0, 0.008, 0.251, 0.349, 0.25, 0.008, 0.369, 0.451, 0.5, 0.059, 0.549, 0.549, 0.75, 0.306, 0.624, 0.749, 1, 0.702, 0.878, 0.949] },
+  { id: 2, name: 'Forest', stops: [0, 0.184, 0.145, 0.039, 0.09, 0.184, 0.145, 0.039, 0.12, 0.063, 0.149, 0.004, 0.43, 0.129, 0.251, 0.004, 0.8, 0.38, 0.549, 0.012, 1, 0.824, 0.851, 0.094] },
+  { id: 3, name: 'Sunset', stops: [0, 0.122, 0.039, 0.161, 0.25, 0.404, 0.369, 0.62, 0.5, 0.651, 0.2, 0.365, 0.75, 0.949, 0.561, 0.086, 1, 0.949, 0.733, 0.086] },
+  { id: 4, name: 'Glow in the Dark', stops: [0, 0, 0, 0, 0.125, 0.02, 0.067, 0.949, 0.25, 0, 0, 0, 0.375, 0.886, 0.141, 0.525, 0.5, 0, 0, 0, 0.625, 0.016, 0.851, 0.31, 0.75, 0, 0, 0, 0.875, 0.949, 0.314, 0.314, 1, 0, 0, 0] },
+  { id: 5, name: 'Galaxy', stops: [0, 0.047, 0.106, 0.192, 0.143, 0.247, 0.035, 0.251, 0.286, 0.208, 0.153, 0.549, 0.429, 0.345, 0.286, 0.749, 0.571, 0.173, 0.365, 0.749, 0.714, 0.063, 0.341, 0.451, 0.857, 0.102, 0.639, 0.851, 1, 0.078, 0.71, 0.851] },
+  { id: 6, name: 'Milky Way', stops: [0, 0.051, 0.051, 0.051, 0.143, 0.012, 0.114, 0.251, 0.286, 0.027, 0.2, 0.349, 0.429, 0.114, 0.224, 0.451, 0.571, 0.247, 0.435, 0.549, 0.714, 0.357, 0.455, 0.651, 0.857, 0.663, 0.655, 0.851, 1, 0.89, 0.847, 0.949] },
+  { id: 7, name: 'Black Hole', stops: [0, 0, 0, 0, 0.22, 0, 0, 0, 0.4, 0.251, 0.263, 0.271, 0.57, 0.549, 0.271, 0.169, 0.88, 0.851, 0.6, 0.545, 1, 0.949, 0.839, 0.741] },
+  { id: 8, name: 'Tulips', stops: [0, 0.184, 0.278, 0.067, 0.3, 0.404, 0.518, 0.004, 0.5, 0.608, 0.004, 0.227, 0.75, 0.651, 0.012, 0.012, 0.9, 0.945, 0.631, 0.098, 1, 0.961, 0.631, 0.098] },
+  { id: 9, name: 'Neon', stops: [0, 0, 0, 0, 0.14, 0.902, 0.263, 0.133, 0.167, 0.976, 0.827, 0.608, 0.19, 0.902, 0.263, 0.133, 0.333, 0, 0, 0, 0.48, 0, 0.412, 0.91, 0.5, 0.424, 0.839, 0.984, 0.52, 0, 0.412, 0.91, 0.667, 0, 0, 0, 0.81, 0.373, 0.184, 0.71, 0.833, 0.824, 0.675, 0.949, 0.86, 0.373, 0.184, 0.71, 1, 0, 0, 0] },
+  { id: 10, name: 'Rainbow', stops: [0, 1, 0, 0, 0.15, 1, 0.533, 0, 0.3, 1, 0.918, 0, 0.45, 0, 1, 0.251, 0.66, 0, 0.298, 1, 0.9, 0.682, 0, 1, 1, 1, 0, 0] },
 ]
+
+/** The device's palette-cycling settings (Settings: paletteTimer seconds 0.5..600, paletteBlendMs 0..5000) at their
+ * defaults, used when the palette override is -1 (cycle through the enabled palettes). */
+export const PALETTE_TIMER_S = 10
+export const PALETTE_BLEND_MS = 0
 
 /**
  * The colour at position v (0..1, already wrapped) of a palette given as position, r, g, b quadruples: linear
@@ -60,5 +49,37 @@ export function paletteAt(p: number[], v: number, out: number[]): number[] {
   out[0] = p[k + 1] + (p[next + 1] - p[k + 1]) * t
   out[1] = p[k + 2] + (p[next + 2] - p[k + 2]) * t
   out[2] = p[k + 3] + (p[next + 3] - p[k + 3]) * t
+  return out
+}
+
+const tmp = [0, 0, 0]
+/**
+ * The palette override's colour at v. ``override``: null off (returns null), -1 cycling through every built-in
+ * palette (one every timerS seconds of ``ms``, blending into the next over the last blendMs), n a palette id.
+ */
+export function overrideColor(
+  override: number | null,
+  ms: number,
+  v: number,
+  out: number[],
+  timerS = PALETTE_TIMER_S,
+  blendMs = PALETTE_BLEND_MS
+): number[] | null {
+  if (override === null) return null
+  const n = BUILTIN_PALETTES.length
+  if (override >= 0) {
+    const p = BUILTIN_PALETTES.find((x) => x.id === override)
+    return p ? paletteAt(p.stops, v, out) : null
+  }
+  const period = timerS * 1000
+  const step = Math.floor(ms / period)
+  const i = ((step % n) + n) % n
+  paletteAt(BUILTIN_PALETTES[i].stops, v, out)
+  const into = ms - step * period - (period - blendMs)
+  if (blendMs > 0 && into > 0) {
+    const t = into / blendMs
+    paletteAt(BUILTIN_PALETTES[(i + 1) % n].stops, v, tmp)
+    for (let c = 0; c < 3; c++) out[c] += (tmp[c] - out[c]) * t
+  }
   return out
 }

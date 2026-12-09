@@ -191,6 +191,76 @@
       .nowbar input[type='range'] {
         width: 130px;
       }
+      /* ── Emulator firmware mode (emuFirmware.ts) and Port to firmware 4 (portPanel.ts) ── */
+      .emufw {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        white-space: nowrap;
+      }
+      .emufw select {
+        font-size: 12px;
+        padding: 1px 2px;
+      }
+      .emufw4 {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .emufw4[hidden] {
+        display: none;
+      }
+      .nowbar .emufw4 input[type='range'] {
+        width: 80px;
+        vertical-align: middle;
+      }
+      #emuFwSpeedVal {
+        display: inline-block;
+        width: 3.2em;
+      }
+      .tag.fw {
+        border-color: #5a5a5a;
+        color: #bbb;
+      }
+      .tag.fw4 {
+        border-color: #8a6a2a;
+        color: #e3b341;
+      }
+      .portrow {
+        border-top: 1px solid var(--border, #30363d);
+        padding: 8px 0;
+      }
+      .portpics {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin: 6px 0;
+      }
+      .portpics canvas {
+        width: 200px;
+        height: 120px;
+        image-rendering: pixelated;
+        border: 1px solid var(--border, #30363d);
+        display: block;
+      }
+      .portfind {
+        margin: 2px 0;
+      }
+      .portfind code {
+        white-space: pre-wrap;
+        word-break: break-all;
+      }
+      .portverdict.identical {
+        color: #7fd17f;
+      }
+      .portverdict.slightly {
+        color: #e3b341;
+      }
+      .portverdict.very,
+      .portverdict.fails {
+        color: #f85149;
+      }
+      /* ── end emulator firmware ── */
       /* ── layout ── */
       .page {
         max-width: 1120px;
@@ -1309,7 +1379,36 @@
         <span class="nowstats small muted" id="emuNowStats"></span>
         <span class="bulb" aria-hidden="true">💡</span>
         <input id="brightness" type="range" min="0" max="1" step="0.01" value="1" aria-label="Brightness" />
+        <!-- ── Emulator firmware mode, speed and palette (emuFirmware.ts) ── -->
+        <span class="emufw">
+          <select
+            id="emuFwSelect"
+            aria-label="Emulator firmware"
+            title="How the emulator runs patterns: Firmware 3 uses 16.16 fixed point (Pixelblaze 2.x and 3.x), Firmware 4 uses 32-bit floats and firmware 4’s new functions"
+          >
+            <option value="fw3">Firmware 3</option>
+            <option value="fw4">Firmware 4</option>
+          </select>
+          <span id="emuFw4Ctl" class="emufw4" hidden>
+            <label
+              class="small muted"
+              title="Firmware 4’s speed for this pattern: scales time() and the phasors (double-click for 1×)"
+              >Speed
+              <input id="emuFwSpeed" type="range" min="0" max="1" step="0.005" value="0.5" aria-label="Speed" />
+              <span id="emuFwSpeedVal">1.0×</span></label
+            >
+            <select
+              id="emuFwPalette"
+              aria-label="Palette override"
+              title="Firmware 4’s palette override for this pattern: recolours paint() and hsv()"
+            ></select>
+          </span>
+        </span>
+        <!-- ── end emulator firmware ── -->
       </div>
+      <!-- ── Emulator firmware notes: switched to match, a question, or the mismatch notice (emuFirmware.ts) ── -->
+      <div id="emuFwLine" class="devstatusline small" role="status" aria-live="polite" hidden></div>
+      <!-- ── end emulator firmware notes ── -->
     </header>
 
     <!-- ───────────── Patterns ───────────── -->
@@ -1378,6 +1477,16 @@
                   >
                     Get from online library…
                   </button>
+                  <!-- ── Port to firmware 4 (portPanel.ts) ── -->
+                  <button
+                    class="btn xs"
+                    id="portBtn"
+                    type="button"
+                    title="Check how library patterns change with firmware 4’s 32-bit floats, and save firmware 4 copies"
+                  >
+                    Port to firmware 4…
+                  </button>
+                  <!-- ── end port to firmware 4 ── -->
                   <input id="importFile" type="file" accept=".js,.txt,.epe" multiple hidden />
                   <span id="importMsg" class="small muted"></span>
                 </h2>
@@ -1385,6 +1494,9 @@
                 <div id="libSize" class="small muted"></div>
               </div>
               <div class="card" id="onlineBox" hidden></div>
+              <!-- ── Port to firmware 4 panel (portPanel.ts) ── -->
+              <div class="card" id="portBox" hidden></div>
+              <!-- ── end port to firmware 4 panel ── -->
               <div class="list" id="patternList"></div>
             </div>
             <div>
