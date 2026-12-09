@@ -7,11 +7,8 @@ import { whatWorks } from '../src/app/firmwareText.ts'
 const dev = (firmware: string, level: DeviceInfo['level'], supported = false): DeviceInfo =>
   ({ address: '10.0.0.5', name: 'PB', pixelCount: 1, firmware, supported, level }) as DeviceInfo
 
-test('firmware 4 is named as newer than the app knows, not as too old', () => {
-  const text = whatWorks(dev('4.0', 'newer'))
-  assert.match(text, /newer than this app knows/)
-  assert.match(text, /http:\/\/10\.0\.0\.5/)
-  assert.doesNotMatch(text, /needs firmware/)
+test('firmware 4 is fully supported: nothing to warn about', () => {
+  assert.equal(whatWorks(dev('4.0', 'v4', true)), '')
 })
 
 test('each firmware level gets its own line', () => {

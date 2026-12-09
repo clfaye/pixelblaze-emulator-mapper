@@ -25,7 +25,7 @@ from websockets.sync.client import ClientConnection, connect
 
 from pbmapper.device import connlog, expander
 from pbmapper.device import protocol as p
-from pbmapper.device.pbp import SavedPattern, decode_pbp, encode_pbp
+from pbmapper.device.pbp import VERSION, VERSION_FW4, SavedPattern, decode_pbp, encode_pbp
 from pbmapper.device.settings import validate
 
 log = logging.getLogger(__name__)
@@ -38,7 +38,8 @@ class DeviceError(RuntimeError):
 PLAYLIST_ID = "_defaultplaylist_"  # the one playlist the device's sequencer plays
 PLAYLIST_MAX_ITEMS = 500
 PLAYLIST_MS = (1000, 24 * 3600 * 1000)  # 1 second to 24 hours per entry
-NEWER_FIRMWARE = 4.0  # firmware 4 changed how patterns are compiled and kept; not supported until tested
+FW4 = 4.0  # firmware 4: native code compiled by its page's compiler, patterns under /x/, at most 64 playlist entries
+PLAYLIST_MAX_ITEMS_FW4 = 64
 
 
 def validate_playlist(items: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -87,20 +88,23 @@ class DeviceInfo:
 
     @property
     def supported(self) -> bool:
-        """Firmware 3.5 up to (not including) 4: everything (the compiler can be found in its web page and maps use
-        16-bit coordinates). Firmware 4 compiles patterns to native code and keeps them in a new form; this app
-        hasn't been tested with it, so it is left alone rather than given patterns or backups in the old form."""
-        return 3.5 <= self.version < NEWER_FIRMWARE
+        """Firmware 3.5+: everything (the compiler can be found in its web page and maps use 16-bit coordinates)."""
+        return self.version >= 3.5
+
+    @property
+    def fw4(self) -> bool:
+        """Firmware 4: patterns compile to native code (with the compiler from its own page) and are kept under /x/."""
+        return self.version >= FW4
 
     @property
     def level(self) -> str:
-        """What this app can do with it: "full" (firmware 3.5+); "basic" (2.x up to 3.4: everything except a playlist
-        (it only shuffles), changing its WiFi and whole-device backups; maps use its older format, always Fill);
-        "newer" (firmware 4 or later, not tested with this app yet); "none" (older or unknown)."""
+        """What this app can do with it: "full" (firmware 3.5 to 3.x); "v4" (firmware 4: everything too, with its own
+        pattern format); "basic" (2.x up to 3.4: everything except a playlist (it only shuffles), changing its WiFi
+        and whole-device backups; maps use its older format, always Fill); "none" (older or unknown)."""
+        if self.fw4:
+            return "v4"
         if self.supported:
             return "full"
-        if self.version >= NEWER_FIRMWARE:
-            return "newer"
         return "basic" if self.version >= 2.0 else "none"
 
     def as_dict(self) -> dict[str, Any]:
@@ -139,6 +143,8 @@ def busy() -> bool:
 # refused and the live view is dropped too. For those, the live view closes its connection while a request runs
 # (live.py), and the request waits for that before connecting.
 SINGLE_SLOT: set[str] = set()  # addresses of such devices (noted when their info is read)
+FW4_DEVICES: set[str] = set()  # addresses running firmware 4 (noted when their info is read)
+_SEEN: set[str] = set()  # addresses whose firmware has been read in this run
 live_connected: dict[str, Callable[[], bool]] = {}  # address -> is a live view connected to it right now
 
 
@@ -232,6 +238,27 @@ class Pixelblaze:
             return body
 
     # -- reading -----------------------------------------------------------------------------
+    def _fw4(self) -> bool:
+        """Does it run firmware 4? (Read once per run; ``info`` keeps it current.)"""
+        if self.address not in _SEEN:
+            self.info()
+        return self.address in FW4_DEVICES
+
+    def _pattern_path(self, program_id: str) -> str:
+        return f"/x/{program_id}" if self._fw4() else f"/p/{program_id}"
+
+    def _send_frames(self, ws: ClientConnection, msg_type: int, payload: bytes) -> None:
+        """Send a binary payload in pieces; firmware 4 takes up to 6144 bytes a piece and acknowledges each, and the
+        next isn't sent until the last is acknowledged (as its own page does)."""
+        if not self._fw4():
+            for frame in p.frames(msg_type, payload):
+                ws.send(frame)
+            return
+        for frame in p.frames(msg_type, payload, p.FRAME_BODY_MAX_FW4):
+            ws.send(frame)
+            if self._wait_json(ws, "ack", 5.0) is None:
+                raise DeviceError("The Pixelblaze stopped answering while receiving; nothing was changed.")
+
     def info(self) -> DeviceInfo:
         with self._ws("info") as ws:
             ws.send(json.dumps({"getConfig": True}))
@@ -252,6 +279,12 @@ class Pixelblaze:
             SINGLE_SLOT.add(self.address)
         else:
             SINGLE_SLOT.discard(self.address)
+        try:
+            is_fw4 = float(".".join(str(settings.get("ver", "")).split(".")[:2])) >= FW4
+        except ValueError:
+            is_fw4 = False
+        (FW4_DEVICES.add if is_fw4 else FW4_DEVICES.discard)(self.address)
+        _SEEN.add(self.address)
         return DeviceInfo(
             self.address,
             str(settings.get("name", "Pixelblaze")),
@@ -409,13 +442,12 @@ class Pixelblaze:
 
     def program_file(self, program_id: str) -> bytes:
         """A saved pattern's file exactly as the device stores it."""
-        return self._http(f"/p/{program_id}")
+        return self._http(self._pattern_path(program_id))
 
     def put_program_file(self, program_id: str, blob: bytes) -> None:
         """Store a saved-pattern file under ``program_id`` (new, or replacing it)."""
         with self._ws("put_program_file") as ws:
-            for frame in p.frames(p.PUT_SOURCE_CODE, program_id.encode() + blob):
-                ws.send(frame)
+            self._send_frames(ws, p.PUT_SOURCE_CODE, program_id.encode() + blob)
             self._wait_json(ws, "ack", 3.0)
 
     def programs(self) -> list[tuple[str, str]]:
@@ -432,19 +464,20 @@ class Pixelblaze:
 
     def pattern(self, program_id: str) -> SavedPattern:
         """A saved pattern: name, source, preview and bytecode."""
-        return decode_pbp(program_id, self._http(f"/p/{program_id}"))
+        return decode_pbp(program_id, self._http(self._pattern_path(program_id)))
 
     def save_pattern(
         self, name: str, source: str, preview_jpeg: bytes, bytecode: bytes, program_id: str | None = None
     ) -> str:
         """Save a pattern among the device's patterns (a new one, or replacing ``program_id``). Returns its id."""
-        if not p.bytecode_is_well_formed(bytecode):
+        fw4 = self._fw4()
+        if not (p.native_code_is_well_formed(bytecode) if fw4 else p.bytecode_is_well_formed(bytecode)):
             raise DeviceError("The compiled pattern looks damaged; not saving it.")
         pid = program_id or p.make_program_id("")
-        payload = pid.encode() + encode_pbp(name, source, preview_jpeg, bytecode)
+        version = VERSION_FW4 if fw4 else VERSION
+        payload = pid.encode() + encode_pbp(name, source, preview_jpeg, bytecode, version)
         with self._ws("save_pattern") as ws:
-            for frame in p.frames(p.PUT_SOURCE_CODE, payload):
-                ws.send(frame)
+            self._send_frames(ws, p.PUT_SOURCE_CODE, payload)
             self._wait_json(ws, "ack", 3.0)
         # The device writes to flash after the last frame; confirm it shows up.
         for _ in range(10):
@@ -568,6 +601,10 @@ class Pixelblaze:
         pattern that was playing is put back, so editing the list doesn't change what's on the LEDs.
         """
         clean = validate_playlist(items)
+        if self._fw4() and len(clean) > PLAYLIST_MAX_ITEMS_FW4:
+            raise DeviceError(
+                f"A playlist on firmware 4 holds at most {PLAYLIST_MAX_ITEMS_FW4} entries; this one has {len(clean)}."
+            )
         ids = [i["id"] for i in clean]
         with self._ws("set_playlist") as ws:
             before = self._playlist_state(ws)
@@ -619,18 +656,18 @@ class Pixelblaze:
 
         The device's saved patterns are untouched; switching back to one (``play``) ends this.
         """
-        if not p.bytecode_is_well_formed(code):
+        fw4 = self._fw4()
+        if not (p.native_code_is_well_formed(code) if fw4 else p.bytecode_is_well_formed(code)):
             raise DeviceError("The compiled pattern looks damaged; not sending it.")
         pid = program_id or p.make_program_id()
+        # Firmware 4's page sends size, name and id (native code, no checksum); 3.x also takes a CRC-32.
+        set_code: dict[str, Any] = {"size": len(code), "name": name, "id": pid}
+        if not fw4:
+            set_code["crc"] = p.crc32(code)
         with self._ws("run_bytecode") as ws:
-            ws.send(
-                json.dumps(
-                    {"pause": True, "setCode": {"size": len(code), "crc": p.crc32(code), "name": name, "id": pid}}
-                )
-            )
+            ws.send(json.dumps({"pause": True, "setCode": set_code}))
             self._wait_json(ws, "ack", 2.0)
-            for frame in p.frames(p.PUT_BYTE_CODE, code):
-                ws.send(frame)
+            self._send_frames(ws, p.PUT_BYTE_CODE, code)
             self._wait_json(ws, "ack", 2.0)
             ws.send(json.dumps({"setControls": {}}))
             ws.send(json.dumps({"pause": False}))

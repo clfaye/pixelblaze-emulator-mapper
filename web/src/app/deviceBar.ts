@@ -88,9 +88,7 @@ export function setupDeviceBar(): void {
           ? ': not reachable'
           : d.level === 'basic'
             ? `, firmware ${d.firmware}: no playlist`
-            : d.level === 'newer'
-              ? `, firmware ${d.firmware}: not yet`
-              : `, firmware ${d.firmware}: can't connect`
+            : `, firmware ${d.firmware}: can't connect`
       b.textContent = `${d.name} (${d.address})${limit}`
       b.title = [describe(d), whatWorks(d)].filter(Boolean).join('\n')
       b.disabled = d.level === 'none'

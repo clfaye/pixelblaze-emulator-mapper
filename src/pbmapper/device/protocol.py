@@ -31,6 +31,7 @@ PUT_PIXEL_MAP = 8
 # Flags (byte 1): a payload is split into first, middle..., last frames; a single frame is first|last.
 FIRST, MIDDLE, LAST = 1, 2, 4
 FRAME_BODY_MAX = 1024
+FRAME_BODY_MAX_FW4 = 6144  # firmware 4's page sends pieces this size, each acknowledged
 
 BEACON_PORT = 1889
 BEACON, TIME_SYNC = 42, 43
@@ -65,6 +66,19 @@ def bytecode_is_well_formed(code: bytes) -> bool:
         return False
     opcode_bytes, export_bytes = struct.unpack_from("<II", code)
     return bool(8 + opcode_bytes + export_bytes == len(code))
+
+
+def native_code_is_well_formed(code: bytes) -> bool:
+    """Firmware 4 native code, as its compiler makes it (seen on 4.0): "B", a byte 0x50 plus two flag bits ("P" in
+    converted patterns, "S" from the page's compiler), "M1", then little-endian words, the fourth being the total
+    length. A sanity check against damage on the way; the device checks more."""
+    return (
+        len(code) >= 16
+        and code[0] == 0x42
+        and code[1] & 0xFC == 0x50
+        and code[2:4] == b"M1"
+        and struct.unpack_from("<I", code, 12)[0] == len(code)
+    )
 
 
 def decode_program_list(payload: bytes) -> list[tuple[str, str]]:
@@ -183,6 +197,10 @@ def compiler_env(page_gz_or_text: bytes | str) -> str:
         page = raw.decode("utf-8-sig", errors="replace")
     else:
         page = page_gz_or_text
+    fw4 = _between(page, '<script id="compiler">', "</script>")
+    if fw4:
+        # Firmware 4: the compiler is one self-contained script that defines window.compile(source).
+        return "\n".join([fw4[len('<script id="compiler">') :] + ";", COMPILE_WRAPPER_FW4])
     parts = {
         "hardwareVariant": _between(page, "hardwareVariant=", ",varWatcherPoller"),
         "extendedOperators": _between(page, "extendedOperators={", ",lastErrorMarkers="),
@@ -238,6 +256,24 @@ var compilePattern = function (src) {
     buf.setUint8(o++, 0);
   });
   return { ok: true, bytecode: Array.from(new Uint8Array(buf.buffer)) };
+};
+"""
+
+
+# Firmware 4: window.compile(src) -> {program: {bytes, exports, lines, ...}} or {error: {message, line, column}}.
+COMPILE_WRAPPER_FW4 = """
+var compilePattern = function (src) {
+  var r;
+  try {
+    r = window.compile(src);
+  } catch (ex) {
+    return { ok: false, error: String(ex && ex.message ? ex.message : ex) };
+  }
+  if (!r || !r.program) {
+    var e = (r && r.error) || {};
+    return { ok: false, error: (e.message || 'compile failed') + (e.line ? ' (line ' + e.line + ')' : '') };
+  }
+  return { ok: true, bytecode: Array.from(r.program.bytes) };
 };
 """
 

@@ -10,7 +10,7 @@ from typing import Any
 
 from pbmapper import __version__
 from pbmapper.device.client import DeviceError, Pixelblaze
-from pbmapper.device.pbp import decode_pbp
+from pbmapper.device.pbp import VERSION_FW4, decode_pbp
 from pbmapper.device.protocol import decode_map
 from pbmapper.device.settings import BACKUP_FORMAT, BACKUP_VERSION, writable_subset
 
@@ -53,6 +53,25 @@ def make_backup(pb: Pixelblaze, progress: Progress | None = None) -> dict[str, A
     }
 
 
+def patterns_for_fw4(backup: dict[str, Any]) -> bool | None:
+    """Are the backup's patterns for firmware 4 (True), for 2.x/3.x (False), or is there no pattern (None)?"""
+    for item in backup.get("patterns") or []:
+        try:
+            return decode_pbp(item["id"], base64.b64decode(item["file"])).version >= VERSION_FW4
+        except (KeyError, ValueError):
+            continue
+    return None
+
+
+def pattern_sources(backup: dict[str, Any]) -> list[dict[str, str]]:
+    """Each pattern's id, name and source code (to compile again for other firmware)."""
+    out = []
+    for item in backup.get("patterns") or []:
+        sp = decode_pbp(item["id"], base64.b64decode(item["file"]))
+        out.append({"id": sp.id, "name": sp.name, "source": sp.source})
+    return out
+
+
 def check_backup(backup: Any) -> dict[str, Any]:
     """Validate a backup and describe it (what the UI shows before restoring)."""
     if not isinstance(backup, dict) or backup.get("format") != BACKUP_FORMAT:
@@ -69,6 +88,7 @@ def check_backup(backup: Any) -> dict[str, Any]:
         "settings": backup.get("settings") or {},
         "mapPoints": points,
         "patterns": [p["name"] for p in backup.get("patterns") or []],
+        "patternsFw4": patterns_for_fw4(backup),
     }
 
 
@@ -95,6 +115,13 @@ def restore_backup(
         pb.send_map_data(base64.b64decode(m["data"]), m.get("text") or "", m.get("fit", "fill"))
         done["map"] = True
     if "patterns" in parts:
+        fw4 = patterns_for_fw4(backup)
+        if fw4 is not None and fw4 != pb.info().fw4:
+            made, there = ("firmware 4", "2.x or 3.x") if fw4 else ("firmware 2.x or 3.x", "firmware 4")
+            raise DeviceError(
+                f"The patterns in this backup were made for {made}, and this Pixelblaze runs {there}: they can't be "
+                "copied over as they are. Use Convert patterns to compile them again for this Pixelblaze."
+            )
         patterns = backup.get("patterns") or []
         for k, item in enumerate(patterns):
             say(0.1 + 0.85 * k / max(1, len(patterns)), f"Restoring {item.get('name', '')}")

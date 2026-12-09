@@ -18,6 +18,7 @@ from dataclasses import dataclass
 
 HEADER = struct.Struct("<9I")
 VERSION = 2
+VERSION_FW4 = 3  # firmware 4 keeps native code in the same layout, under /x/ instead of /p/
 
 
 # -- LZString -------------------------------------------------------------------------------------
@@ -178,13 +179,14 @@ class SavedPattern:
     name: str
     source: str
     preview_jpeg: bytes
-    bytecode: bytes
+    bytecode: bytes  # firmware 2.x/3.x: bytecode; firmware 4: native code
+    version: int = VERSION  # 2: firmware 2.x/3.x; 3: firmware 4
 
 
 def decode_pbp(pattern_id: str, blob: bytes) -> SavedPattern:
     if len(blob) < HEADER.size:
         raise ValueError("saved pattern file is too short")
-    _version, name_o, name_n, jpg_o, jpg_n, code_o, code_n, src_o, src_n = HEADER.unpack_from(blob)
+    version, name_o, name_n, jpg_o, jpg_n, code_o, code_n, src_o, src_n = HEADER.unpack_from(blob)
     if max(name_o + name_n, jpg_o + jpg_n, code_o + code_n, src_o + src_n) > len(blob):
         raise ValueError("saved pattern file is truncated")
     name = blob[name_o : name_o + name_n].decode("utf-8", errors="replace")
@@ -193,10 +195,12 @@ def decode_pbp(pattern_id: str, blob: bytes) -> SavedPattern:
         source = str(json.loads(source_json)["main"]) if source_json else ""
     except (ValueError, KeyError, TypeError):
         source = source_json  # some tools store plain source
-    return SavedPattern(pattern_id, name, source, blob[jpg_o : jpg_o + jpg_n], blob[code_o : code_o + code_n])
+    return SavedPattern(pattern_id, name, source, blob[jpg_o : jpg_o + jpg_n], blob[code_o : code_o + code_n], version)
 
 
-def encode_pbp(name: str, source: str, preview_jpeg: bytes, bytecode: bytes) -> bytes:
+def encode_pbp(name: str, source: str, preview_jpeg: bytes, bytecode: bytes, version: int = VERSION) -> bytes:
+    """A saved-pattern file. ``version`` 2 for firmware 2.x/3.x (bytecode), 3 for firmware 4 (native code); the
+    layout is the same."""
     parts = [
         name.encode("utf-8"),
         preview_jpeg,
@@ -208,4 +212,4 @@ def encode_pbp(name: str, source: str, preview_jpeg: bytes, bytecode: bytes) -> 
     for part in parts:
         offsets += [at, len(part)]
         at += len(part)
-    return HEADER.pack(VERSION, *offsets) + b"".join(parts)
+    return HEADER.pack(version, *offsets) + b"".join(parts)

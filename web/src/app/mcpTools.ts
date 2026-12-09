@@ -138,10 +138,6 @@ async function mustAllow(
 function device(basic = false): NonNullable<ReturnType<typeof connection.device>> {
   const dev = connection.device()
   if (!dev) fail('No Pixelblaze is connected. Use connect_device with its IP address.')
-  if (dev!.level === 'newer')
-    fail(
-      `${dev!.name} runs firmware ${dev!.firmware}, newer than this app knows (firmware 4 keeps patterns in a new form); this app leaves it alone for now.`
-    )
   if (!dev!.supported && !(basic && connection.usable()))
     fail(`${dev!.name} runs firmware ${dev!.firmware}; this needs firmware 3.5 or newer.`)
   return dev!

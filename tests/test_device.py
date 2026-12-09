@@ -8,6 +8,7 @@ import time
 import urllib.parse
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 from hypothesis import given, settings
@@ -120,7 +121,7 @@ def test_discovery_packets():
 
 @pytest.mark.parametrize(
     ("fw", "ok"),
-    [("3.70", True), ("3.71", True), ("3.5", True), ("3.47", False), ("2.23", False), ("4.0", False), ("?", False)],
+    [("3.70", True), ("3.71", True), ("3.5", True), ("3.47", False), ("2.23", False), ("4.0", True), ("?", False)],
 )
 def test_supported_firmware(fw, ok):
     assert DeviceInfo("a", "n", 1, fw, None, None).supported is ok
@@ -156,6 +157,10 @@ class FakePixelblaze:
         for target in (self.ws.serve_forever, self.http.serve_forever):
             threading.Thread(target=target, daemon=True).start()
 
+    @property
+    def fw4(self):
+        return self.ver.startswith("4.")
+
     def client(self):
         return Pixelblaze(
             "127.0.0.1", timeout=2, ws_port=self.ws.socket.getsockname()[1], http_port=self.http.server_address[1]
@@ -173,8 +178,10 @@ class FakePixelblaze:
                     self._source_upload = (b"" if msg[1] & p.FIRST else self._source_upload) + msg[2:]
                     if msg[1] & p.LAST:
                         pid, blob = self._source_upload[:17].decode(), self._source_upload[17:]
-                        self.files[f"/p/{pid}"] = blob
+                        self.files[f"/{'x' if self.fw4 else 'p'}/{pid}"] = blob
                         self.programs[pid] = decode_pbp(pid, blob).name
+                if self.fw4 and not msg[1] & p.LAST:
+                    conn.send(json.dumps({"ack": 1}))  # firmware 4 acknowledges every piece
                 if msg[0] == expander.CONFIG_TYPE:
                     self.expander_body = msg[2:]
                 if msg[0] == p.PUT_PIXEL_MAP:
@@ -294,6 +301,10 @@ class FakePixelblaze:
 
 @pytest.fixture
 def fake():
+    from pbmapper.device import client as dc
+
+    dc._SEEN.clear()  # every test's fake answers at the same address, maybe with other firmware
+    dc.FW4_DEVICES.clear()
     f = FakePixelblaze()
     yield f
     f.close()
@@ -308,7 +319,10 @@ def test_info_and_program_list(fake):
 
 def test_run_bytecode_sends_the_save_and_run_sequence(fake):
     code = struct.pack("<II", 4 * 700, 0) + bytes(4 * 700)  # spans three 1280-byte frames
-    pid = fake.client().run_bytecode(code, "Mapper scan (700 px)")
+    pb = fake.client()
+    pb.info()  # (the client reads the firmware once, to know how to send)
+    fake.received.clear()
+    pid = pb.run_bytecode(code, "Mapper scan (700 px)")
     kinds = [(k, next(iter(v)) if k == "json" else v[0]) for k, v in fake.received]
     assert kinds == [("json", "pause"), ("bin", 3), ("bin", 3), ("bin", 3), ("json", "setControls"), ("json", "pause")]
     first = fake.received[0][1]
@@ -326,7 +340,7 @@ def test_run_bytecode_sends_the_save_and_run_sequence(fake):
 def test_damaged_bytecode_is_not_sent(fake):
     with pytest.raises(DeviceError, match="damaged"):
         fake.client().run_bytecode(b"\x01\x02\x03", "x")
-    assert fake.received == []
+    assert [v for k, v in fake.received if k == "bin" or "getConfig" not in v] == []  # only the firmware was read
 
 
 def test_play_and_pixel_count(fake):
@@ -1075,26 +1089,73 @@ def test_wifi_scan_lists_each_network_once_strongest_first(fake):
 
 @pytest.mark.parametrize(
     ("fw", "level"),
-    [("3.70", "full"), ("3.47", "basic"), ("2.23", "basic"), ("4.0", "newer"), ("4.12", "newer"), ("1.8", "none")],
+    [("3.70", "full"), ("3.47", "basic"), ("2.23", "basic"), ("4.0", "v4"), ("4.12", "v4"), ("1.8", "none")],
 )
 def test_what_the_app_can_do_with_each_firmware(fw, level):
     assert DeviceInfo("a", "n", 1, fw, None, None).level == level
 
 
-def test_firmware_4_is_left_alone_until_tested(fake, monkeypatch):
-    # Firmware 4 keeps patterns in a new form: compiling and saving patterns or maps refuse,
-    # pointing to its own page, rather than sending it patterns in the old form.
+V4_FIXTURES = Path(__file__).parent / "fixtures" / "v4"
+
+
+def _native(size=64):
+    """Firmware 4 native code as its compiler makes it: "BSM1", then words, the fourth being the length."""
+    return b"BSM1" + struct.pack("<III", 6, 1, size) + bytes(size - 16)
+
+
+def test_a_real_firmware_4_pattern_file_reads_and_rebuilds_byte_for_byte():
+    blob = (V4_FIXTURES / "program-file.bin").read_bytes()  # from a Pixelblaze on firmware 4.0
+    sp = decode_pbp("x", blob)
+    assert (sp.version, sp.name) == (3, "LED Mapping Scan")
+    assert "scan pattern for Pixelblaze" in sp.source
+    assert p.native_code_is_well_formed(sp.bytecode)
+    assert encode_pbp(sp.name, sp.source, sp.preview_jpeg, sp.bytecode, 3) == blob
+
+
+def test_native_code_check():
+    assert p.native_code_is_well_formed(_native()) and p.native_code_is_well_formed(b"BPM1" + _native()[4:])
+    assert not p.native_code_is_well_formed(_native()[:-4])  # length word disagrees
+    assert not p.native_code_is_well_formed(struct.pack("<II", 8, 0) + bytes(8))  # 3.x bytecode
+
+
+def test_firmware_4_saves_under_x_in_its_format_with_acknowledged_pieces(fake):
     fake.ver = "4.0"
-    monkeypatch.setattr("pbmapper.bridge.Pixelblaze", lambda addr: fake.client())
-    api = Api()
-    for call in (
-        lambda: api.device_compiler("x"),
-        lambda: api.device_send_map("x", [[0, 0], [1, 1]], "fill", "[[0,0],[1,1]]"),
-        lambda: api.device_save_pattern("x", "p", "export function render(i) {}", [1, 2], "", None),
-    ):
-        with pytest.raises(DeviceError, match="newer than this app knows"):
-            call()
-    assert "/pixelmap.dat" not in fake.files
+    pb = fake.client()
+    code = _native(20000)  # four 6144-byte pieces
+    pid = pb.save_pattern("Big", "export function render(i) {}", b"\xff\xd8jpg", code)
+    assert f"/x/{pid}" in fake.files and f"/p/{pid}" not in fake.files
+    back = pb.pattern(pid)
+    assert (back.version, back.name, back.bytecode) == (3, "Big", code)
+    pieces = [m for k, m in fake.received if k == "bin" and m[0] == p.PUT_SOURCE_CODE]
+    assert len(pieces) == 4 and max(len(m) for m in pieces) == 2 + p.FRAME_BODY_MAX_FW4
+    with pytest.raises(DeviceError, match="damaged"):
+        pb.save_pattern("Old", "x", b"", struct.pack("<II", 8, 0) + bytes(8))  # 3.x bytecode isn't sent to 4
+
+
+def test_firmware_4_plays_code_as_its_page_does(fake):
+    fake.ver = "4.0"
+    fake.client().run_bytecode(_native(), "Editor")
+    set_code = next(v for k, v in fake.received if k == "json" and "setCode" in v)
+    assert set_code["pause"] is True and "crc" not in set_code["setCode"]
+    assert set(set_code["setCode"]) == {"size", "name", "id"}
+
+
+def test_firmware_4_playlist_holds_64(fake):
+    fake.ver = "4.0"
+    items = [{"id": "prevPatternId1234", "ms": 10000}] * 65
+    with pytest.raises(DeviceError, match="at most 64"):
+        fake.client().set_playlist(items)
+    fake.ver = "3.70"
+    from pbmapper.device import client as dc
+
+    dc._SEEN.clear()
+    fake.client().set_playlist(items)  # 3.x takes more
+
+
+def test_compiler_comes_from_a_firmware_4_page():
+    page = '<script>x</script><script id="compiler">window.compile=function(s){return {program:{bytes:[1]}}}</script>'
+    env = p.compiler_env(page)
+    assert "window.compile=function" in env and "compilePattern" in env and "Array.from(r.program.bytes)" in env
 
 
 def test_firmware_2_has_a_shuffle_only_sequencer(fake):

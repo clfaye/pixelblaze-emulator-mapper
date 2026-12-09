@@ -32,7 +32,5 @@ export function whatWorks(d: DeviceInfo): string {
   if (d.error) return `It announced itself at ${d.address} but this app couldn't reach it (${d.error}).`
   if (d.level === 'basic')
     return `Firmware ${d.firmware}: its preview, patterns (play, edit, save, copy, delete), map, controls, settings and firmware update work here. A playlist, changing its WiFi and whole-device backups need firmware 3.5 or later (a Pixelblaze 3).`
-  if (d.level === 'newer')
-    return `Firmware ${d.firmware} is newer than this app knows. Firmware 4 keeps patterns in a new form, so this app leaves it alone for now: no preview, patterns, map or settings here. Use its own page at http://${d.address}.`
   return `Firmware ${d.firmware}: this app can't connect to it (it needs firmware 2.0 or later). Use its own page at http://${d.address}.`
 }
