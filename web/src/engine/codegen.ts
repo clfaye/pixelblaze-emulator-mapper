@@ -273,7 +273,7 @@ export class CodeGen {
         if (n.op === '+') return `(${a})`
         if (n.op === '!') return `((${a})!==0?0:1)`
         // "Bitwise operators work on the integer part, discarding the fractional value."
-        return `fr(~(${a}))`
+        return `R.bnot(${a})`
       }
     }
     return null
@@ -331,17 +331,21 @@ export class CodeGen {
       case '+':
       case '-':
       case '*':
-      case '/':
-      case '%':
-        // JavaScript's % on floats is C's fmodf (sign of the dividend); x/0 and x%0 give Infinity / NaN like float32.
         return `fr((${l})${op}(${r}))`
+      case '/':
+        // Measured on firmware 4.0: x/0 is 0 (not Infinity or NaN).
+        return `R.div(${l},${r})`
+      case '%':
+        // JavaScript's % on floats is C's fmodf (sign of the dividend); x%0 is 0 on firmware 4.0.
+        return `R.rem(${l},${r})`
       case '**':
         return `R.pow(${l},${r})`
       case '&':
+        return `R.band(${l},${r})`
       case '|':
+        return `R.bor(${l},${r})`
       case '^':
-        // JavaScript's bitwise operators truncate to an integer first, then fround keeps 24 bits exact.
-        return `fr((${l})${op}(${r}))`
+        return `R.bxor(${l},${r})`
       case '<<':
         return `R.shl(${l},${r})`
       case '>>':

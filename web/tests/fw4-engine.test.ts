@@ -32,10 +32,10 @@ test('firmware 4 numbers are float32: no 16.16 wrapping, rounding to float32', (
   assert.equal(ev('2 ** 3'), 8)
 })
 
-test('firmware 4 division by zero and overflow behave like float32', () => {
-  assert.equal(ev('1 / 0'), Infinity)
-  assert.equal(ev('-1 / 0'), -Infinity)
-  assert.ok(Number.isNaN(ev('0 / 0')))
+test('firmware 4 division by zero gives 0 (measured on 4.0); overflow goes to Infinity like float32', () => {
+  assert.equal(ev('1 / 0'), 0)
+  assert.equal(ev('-1 / 0'), 0)
+  assert.equal(ev('0 / 0'), 0)
   assert.equal(ev('1e20 * 1e20'), Infinity)
   assert.equal(ev('3e38 + 3e38'), Infinity)
 })

@@ -94,6 +94,8 @@ export const SPEED_MAX = 5
 /** Float32 conversion used at the edges in firmware 4 mode (values coming in from outside a pattern). */
 const toFloat = (v: number): number => Math.fround(v)
 const fromFloat = (v: unknown): number => (typeof v === 'number' ? v : 0)
+/** Firmware 4 bitwise operand: the integer part; NaN, infinities and values past 32-bit range give 0 (3e9 | 0 == 0 on 4.0). */
+const int32 = (v: number): number => (Number.isFinite(v) && Math.abs(v) < 2147483648 ? Math.trunc(v) : 0)
 
 /** Number conversions for a mode: pattern value <-> JavaScript number, and the pattern's 1. */
 function conv(mode: NumberMode) {
@@ -539,6 +541,15 @@ export class PixelblazeEmulator {
         return self.pixelCount
       },
       pow: (a: number, b: number) => fr(Math.pow(a, b)),
+      // Measured on firmware 4.0: dividing by zero gives 0, and so does x % 0.
+      div: (a: number, b: number) => (b === 0 ? 0 : fr(a / b)),
+      rem: (a: number, b: number) => (b === 0 ? 0 : fr(a % b)),
+      // Bitwise operators work on the integer part (exact to 24 bits); measured on 4.0, a value past 32-bit integer
+      // range (3e9 | 0) gives 0.
+      band: (a: number, b: number) => fr(int32(a) & int32(b)),
+      bor: (a: number, b: number) => fr(int32(a) | int32(b)),
+      bxor: (a: number, b: number) => fr(int32(a) ^ int32(b)),
+      bnot: (a: number) => fr(~int32(a)),
       // "Shifts multiply or divide by a power of two and keep the fractional value."
       shl: (a: number, b: number) => fr(a * Math.pow(2, Math.trunc(b))),
       shr: (a: number, b: number) => fr(a / Math.pow(2, Math.trunc(b))),
@@ -935,7 +946,8 @@ export class PixelblazeEmulator {
       trunc: (a = 0) => Math.trunc(a),
       frac: (a = 0) => fr(a - Math.trunc(a)), // frac(-5.5) == -0.5
       mod: (a = 0, b = 0) => {
-        const r = a % b // NaN when b is 0, as float32 fmodf
+        if (b === 0) return 0 // measured on firmware 4.0
+        const r = a % b
         return fr(r !== 0 && r < 0 !== b < 0 ? r + b : r)
       },
       sqrt: (a = 0) => fr(Math.sqrt(a)),
