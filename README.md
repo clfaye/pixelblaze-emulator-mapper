@@ -20,9 +20,10 @@ The mapping method builds on [led-mapping](https://github.com/Dot-Fun/led-mappin
 code at once, decoded with an error-correcting code, then solved in 3D from several views. This app brings that idea
 to the Pixelblaze and to video clips from one phone; see *How it works*.
 
-It's laid out like the Pixelblaze's own web page (the same Patterns, Edit, Mapper and Settings tabs, plus *Map from
-videos*), so it should feel familiar if you already use that; each tab has an emulator column and a Pixelblaze column,
-labelled as such. If you want a more advanced IDE, with **shows** that combine and remix
+It's laid out like the Pixelblaze's firmware 3 web page (the same Patterns, Edit, Mapper and Settings tabs, plus
+*Map from videos*), so it should feel familiar if you already use that; each tab has an emulator column and a
+Pixelblaze column, labelled as such. Firmware 4's own page, redesigned, now has its own playlist timeline timed to
+music and pattern previews on your map. If you want a more advanced IDE, with **shows** that combine and remix
 patterns on a timeline, plus extras like brightness, knobs and power limits added to any pattern, have a look at
 [PXLBLZ-IDE](https://pxlblz-ide.whiteroomsoftware.com/) by White Room Software. It does that beautifully, and we
 didn't try to copy it; this app's library borrows some of its stock patterns and example shapes.
@@ -49,6 +50,10 @@ See [AI connector](#ai-connector-mcp) below.
 > **Status: alpha.** Mapping is tested end to end on synthetic video (rendered with lens distortion, glow,
 > reflections, rolling shutter, noise and compression) and on one real 700-LED string filmed at night with a
 > hand-held iPhone (682 of 700 LEDs measured from 20 clips).
+> **Which Pixelblazes:** firmware 3.5 to 3.71 does everything; firmware 2.x gets the basics (see *Older
+> Pixelblazes*). [Firmware 4](https://electromage.com/docs/whats-new-v4), out December 2026, keeps patterns in a new
+> form and adds new language features; until this app is tested with it, it leaves a Pixelblaze on firmware 4 alone,
+> and the emulator speaks firmware 3's language. Support is on the [roadmap](CHANGELOG.md#roadmap).
 > **Windows first:** the packaged app is built and tested on Windows 10/11. Running from source may work on macOS and
 > Linux (pywebview supports them) but is untested.
 
@@ -159,7 +164,7 @@ you ask (plus a quick check of what's playing every 15 seconds), and reconnects 
   the same row as its counterpart: name, LED
   type and data speed, color order, brightness, sequencer and crossfade, auto-off timer, CPU speed, the web-page
   modes, the Output Expander's table, group sync (following a leader, followers, sensor board sources), the remote
-  server and firmware updates: everything its own Settings page has. Changes save to the device straight away; the
+  server and firmware updates: everything firmware 3's Settings page has. Changes save to the device straight away; the
   ones that need a restart say so, and the ones that take control away from this app ask first.
 - **Device backup.** *Back up this Pixelblaze* saves one file with its settings, map and every saved pattern (never
   WiFi details). *Restore from a backup* shows what's in it and lets you pick settings, map and/or patterns; it adds
