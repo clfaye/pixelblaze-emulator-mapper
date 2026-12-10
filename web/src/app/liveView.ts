@@ -5,6 +5,10 @@
 // is too much it pauses, tries again every few minutes, and Resume tries at once). The preview draws them as the
 // device's own page would: on the device's map with its pixel count and Fill / Contain, or as a strip when the
 // device has no map.
+//
+// The stream runs only while the Pixelblaze is picked in the header menu (target.ts): with the emulator picked it
+// stops, leaving the unit and the WiFi alone (the 15-second check in connection.ts still says what it plays), and its
+// WiFi warnings don't show. Its map is kept meanwhile, so switching back shows it on its map again at once.
 
 import { api, message, type DeviceStats, type LiveStatus } from './bridge.ts'
 import { connection } from './connection.ts'
@@ -13,6 +17,7 @@ import { el } from './dom.ts'
 import { parseMap } from './layouts.ts'
 import { PixelblazeEmulator } from '../engine/index.ts'
 import { startupNote, startupPhase, startupReached, startupUntil } from './deviceStartup.ts'
+import { onDevice, onTargetChange } from './target.ts'
 
 /** The device's geometry, as its own page draws it. normMap is null for a strip (no map). */
 export interface LiveGeometry {
@@ -48,11 +53,16 @@ try {
   /* storage blocked */
 }
 
-/** Should the live view run right now? Always while a Pixelblaze is connected: the top bar's Pixelblaze strip shows
- * on every tab. */
-function wanted(): string {
+/** The connected Pixelblaze the app can work with ('' for none): its map is read and kept while connected. */
+function connectedAddress(): string {
   const dev = connection.device()
   return dev && connection.usable() ? dev.address : ''
+}
+
+/** Should the live view run right now? While a Pixelblaze is connected and picked (the header's strip shows it on
+ * every tab then); not while the emulator is picked. */
+function wanted(): string {
+  return onDevice() ? connectedAddress() : ''
 }
 
 /** Smallest over largest span of the map's axes (how the preview box is shaped). */
@@ -122,9 +132,11 @@ export function reloadLiveMap(): void {
 }
 
 function sync(): void {
-  const want = wanted()
+  const have = connectedAddress()
   const dev = connection.device()
-  if (want && dev && geomFor !== `${want}|${dev.pixelCount}`) void loadGeometry(want, dev.pixelCount)
+  if (have && dev && geomFor !== `${have}|${dev.pixelCount}`) void loadGeometry(have, dev.pixelCount)
+  if (!have) geomFor = '' // read again when one connects
+  const want = wanted()
   // The live view is the last step after connecting: it starts once the previews and the map are in.
   const ready = want && startupPhase(want) === 'live' ? want : ''
   if (ready === streaming) return
@@ -249,8 +261,8 @@ export function updateLiveNotes(): void {
   }
 }
 
-/** The Pixelblaze's LED colours this frame (one RGB triple per device pixel) and its geometry; null when there is
- * no Pixelblaze preview on the open tab. */
+/** The Pixelblaze's LED colours this frame (one RGB triple per device pixel) and its geometry; null when no
+ * Pixelblaze is connected or the emulator is picked (no live view then). */
 export function liveFrame(): { colors: Float32Array; geom: LiveGeometry } | null {
   sync()
   if (!wanted()) return null
@@ -290,4 +302,5 @@ export function setupLiveView(): void {
     switches.push({ resume, note })
   }
   connection.onChange(() => sync())
+  onTargetChange(() => sync())
 }

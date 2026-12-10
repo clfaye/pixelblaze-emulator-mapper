@@ -13,6 +13,7 @@
 
 import { connection } from './connection.ts'
 import { $ } from './dom.ts'
+import { onDevice, onTargetChange } from './target.ts'
 
 export type Phase = 'idle' | 'previews' | 'map' | 'live'
 const ORDER: Phase[] = ['idle', 'previews', 'map', 'live']
@@ -69,11 +70,14 @@ export function startupNote(source: 'connect' | 'previews' | 'map' | 'live', tex
 function render(): void {
   const line = document.getElementById('devStatusLine')
   if (!line) return
-  // The first part with something to say, in start-up order; a slow link is mentioned once, up front.
-  const parts = (['connect', 'previews', 'map', 'live'] as const).map((k) => notes.get(k)).filter((n) => !!n)
+  // The first part with something to say, in start-up order; a slow link is mentioned once, up front. With the
+  // emulator picked only a reconnect in progress is mentioned: the Pixelblaze's loading and WiFi aren't in view.
+  const sources = onDevice() ? (['connect', 'previews', 'map', 'live'] as const) : (['connect'] as const)
+  const parts = sources.map((k) => notes.get(k)).filter((n) => !!n)
   const slow = parts.some((n) => n.slow)
   const text = parts.map((n) => n.text).join(' ')
-  line.textContent = text && slow && !/^Your WiFi/.test(text) ? `Your WiFi connection is slow. ${text}` : text
+  line.textContent =
+    text && slow && onDevice() && !/^Your WiFi/.test(text) ? `Your WiFi connection is slow. ${text}` : text
   line.className = 'devstatusline small ' + (slow ? 'warn' : 'muted')
   line.hidden = !text
 }
@@ -81,6 +85,7 @@ function render(): void {
 /** Call before the other device modules set up: start-up begins before they react to a connection. */
 export function setupDeviceStartup(): void {
   $('devStatusLine').hidden = true
+  onTargetChange(render)
   connection.onChange((dev) => {
     const address = dev && connection.usable() ? dev.address : ''
     if (address !== forAddress) startupBegin(address)

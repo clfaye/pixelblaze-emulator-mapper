@@ -14,6 +14,7 @@ import { reloadDevicePlaylist } from './devicePlaylist.ts'
 import { $, el } from './dom.ts'
 import { code, runEditor, setStatus, updateEditTitle, loadIntoEditor } from './editTab.ts'
 import { previewSource, liveFrame, reloadLiveMap, setSource } from './liveView.ts'
+import { setTarget } from './target.ts'
 import { type PaneTab, devicePreviewCanvas } from './devicePreviews.ts'
 import { MAP_EXAMPLES, mapText, refreshMapGutter, saveMap, setMapStatus } from './mapperTab.ts'
 import { kindsOf, libraryTags, renderPatternList } from './patternsTab.ts'
@@ -489,8 +490,9 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
     if (s !== 'emulator' && s !== 'pixelblaze') fail('source is emulator or pixelblaze.')
     if (s === 'pixelblaze' && !connection.usable()) fail('No usable Pixelblaze is connected.')
     setSource(s as 'emulator' | 'pixelblaze')
+    if (s === 'pixelblaze') setTarget('pixelblaze') // its live view runs only while it is picked
     return {
-      text: `capture_preview and get_pixel_colors now look at the ${s === 'pixelblaze' ? 'Pixelblaze preview (its live LEDs)' : 'Emulator preview'}; both previews show on screen.`,
+      text: `capture_preview and get_pixel_colors now look at the ${s === 'pixelblaze' ? 'Pixelblaze preview (its live LEDs); the app now works on the Pixelblaze' : 'Emulator preview'}.`,
     }
   },
 
@@ -504,9 +506,9 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
   async connect_device(a) {
     const address = str(a, 'address', true).trim()
     if (!/^[\w.:-]+$/.test(address)) fail('That doesn’t look like an IP address or host name.')
-    $<HTMLInputElement>('devAddress').value = address
     const dev = await connection.connect(address)
-    if (!dev) fail(`Couldn’t connect to ${address}: ${connection.error() || 'no answer'}`)
+    if (!dev) fail(`Couldn’t connect to ${address}: ${connection.connectError() || 'no answer'}`)
+    if (connection.usable()) setTarget('pixelblaze') // the app now works on it, as picking it in the menu does
     return {
       data: { name: dev!.name, address: dev!.address, pixelCount: dev!.pixelCount, playing: dev!.activeProgramName },
     }

@@ -1,6 +1,6 @@
 // The header, laid out like firmware 4's page: "Pixelblaze - <name>", where the name is a menu that picks what the
-// page works on (target.ts): the emulator or the connected Pixelblaze. The header strip, brightness, speed and palette
-// shown are the picked one's. The connect panel is in the same menu (deviceBar.ts).
+// page works on (target.ts): the emulator or a Pixelblaze. The header strip, brightness, speed and palette shown are
+// the picked one's. The menu's Pixelblazes (found, connected, last used) and the search are in deviceBar.ts.
 
 import { connection } from './connection.ts'
 import { $ } from './dom.ts'
@@ -9,7 +9,7 @@ import { onPalettesChange, paletteMenu } from './palettesTab.ts'
 import { deviceFw4, fw4Listeners, setDeviceFw4 } from './pbControls.ts'
 import { type Target, deviceChanged, onTargetChange, setTarget, target } from './target.ts'
 
-const pickerButtons = () => document.querySelectorAll<HTMLButtonElement>('#targetMenu .target')
+const pickerButtons = () => document.querySelectorAll<HTMLButtonElement>('#targetMenu .target[data-target]')
 
 /** Show the picked target's row and controls. */
 function show(t: Target): void {
@@ -65,7 +65,8 @@ export function setupHeader(): void {
     btn.setAttribute('aria-expanded', 'true')
   })
   document.addEventListener('click', (e) => {
-    if (!chip.contains(e.target as Node)) close()
+    // (The path, not the target: a click in the menu can rebuild its rows, taking the target out of the page.)
+    if (!e.composedPath().includes(chip)) close()
   })
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') close()
@@ -100,10 +101,6 @@ export function setupHeader(): void {
     const key = dev ? dev.chipId || dev.name : ''
     deviceChanged(usable, !!key && key !== lastKey)
     lastKey = usable ? key : ''
-    const item = document.querySelector<HTMLButtonElement>('#targetMenu [data-target="pixelblaze"]')!
-    item.hidden = !usable
-    $('targetDevName').textContent = dev?.name ?? 'Pixelblaze'
-    $('targetDevInfo').textContent = dev ? `${dev.address}, firmware ${dev.firmware}` : ''
     show(target())
   })
   onTargetChange(show)

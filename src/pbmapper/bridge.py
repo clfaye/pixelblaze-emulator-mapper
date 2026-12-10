@@ -140,6 +140,11 @@ def _blank_preview() -> bytes:
     return buf.tobytes() if ok else b""
 
 
+def _timed_out(e: DeviceError) -> bool:
+    """Did the device simply not answer in time (worth asking again), rather than refuse or answer wrongly?"""
+    return isinstance(e.__cause__, TimeoutError) or "timed out" in str(e).lower()
+
+
 def _supported(address: str, older_too: bool = False) -> DeviceInfo:
     """The device, if this app can do the job on its firmware: 3.5+, or with ``older_too`` also 2.x (compiling,
     saving patterns and maps work there; restoring a whole-device backup doesn't)."""
@@ -354,7 +359,14 @@ class Api:
 
         def probe(addr: str) -> None:
             try:
-                info = Pixelblaze(addr).info().as_dict()
+                try:
+                    info = Pixelblaze(addr).info().as_dict()
+                except DeviceError as e:
+                    if not _timed_out(e):
+                        raise
+                    # A busy unit sometimes misses one answer and replies quickly to the next: ask once more.
+                    log.info("%s didn't answer in time; asking once more", addr)
+                    info = Pixelblaze(addr).info().as_dict()
             except DeviceError as e:
                 log.info("found %s but couldn't read it: %s", addr, e)
                 # Still listed (a Pixelblaze announced itself there), with why it can't be used.
