@@ -149,6 +149,7 @@ class FakePixelblaze:
         self.saved_playlist = []
         self.ver = "3.70"
         self.expander_body = b""  # the Output Expander table as the device keeps it
+        self.config_frames: list[bytes] = []  # more binary frames sent after the settings (firmware 4's Controls)
         self.peers = []
         self.upgrade = {"code": 0}
         self._source_upload = b""
@@ -207,6 +208,8 @@ class FakePixelblaze:
                 conn.send(json.dumps({"activeProgram": self.active}))
                 if self.expander_body:
                     conn.send(bytes([expander.CONFIG_TYPE, p.FIRST | p.LAST]) + self.expander_body)
+                for frame in self.config_frames:
+                    conn.send(frame)
             elif "getPeers" in data:
                 conn.send(json.dumps({"peers": self.peers}))
             elif "getUpgradeState" in data:
@@ -543,6 +546,9 @@ def test_wifi_password_is_never_logged(fake, monkeypatch, caplog):
         Api().device_wifi("x", "AP", "Wilderness", "s3cret-pass")
     assert fake.wifi_posts[-1]["passphrase"] == "s3cret-pass"
     assert "s3cret-pass" not in caplog.text
+    assert fake.wifi_posts[-1]["discover"] == "true"  # the form's "Enable discovery service" is on by default
+    Api().device_wifi("x", "CLIENT", "Home", "", False, False, False)
+    assert fake.wifi_posts[-1] == {"mode": "CLIENT", "ssid": "Home", "passphrase": "", "discover": "false"}
 
 
 def test_backup_restores_onto_another_device(fake):
@@ -1224,3 +1230,71 @@ def test_firmware_4_keeps_controls_beside_its_patterns_with_a_null_palette(fake)
     fake.client().set_controls("prevPatternId1234", {"sliderSpeed": 0.5, "__speed": 2, "__palette": None})
     assert json.loads(fake.files["/x/prevPatternId1234.c"]) == {"sliderSpeed": 0.5, "__speed": 2, "__palette": None}
     assert "/p/prevPatternId1234.c" not in fake.files
+
+
+# -- firmware 4's Controls tab (read only) --------------------------------------------------------
+
+
+def _cfg(t: int, body: bytes) -> bytes:
+    return bytes([t, p.FIRST | p.LAST]) + body
+
+
+def test_controls_config_is_read_like_the_device_page(fake):
+    fake.ver = "4.0"
+    fake.config |= {"oscPort": 9000, "dmxProtocol": 2, "dmxUniverse": 7, "dmxStartChannel": 1, "dmxTimeout": 2000}
+    board = bytes([1, 0, 2, 30, 10, 128])  # the board button: pull-up, 30 ms debounce, 1 s hold
+    button = bytes([1, 4, 1, 20, 0, 0])
+    analog = bytes([2, 33, 0, 4, 3, 0]) + struct.pack("<HHh", 50, 4096, -16384)
+    rotary = bytes([1, 25, 26, 3])
+    inputs_body = (
+        bytes([1])
+        + bytes([1, 3, 6]) + board + bytes(6) + button
+        + bytes([2, 1, 12]) + analog
+        + bytes([4, 1, 4]) + rotary
+    )  # fmt: skip
+    sensors = bytes([3]) + struct.pack("<BBHHH", 1, 2, 16384, 49152, 0)
+    remotes = bytes([1]) + bytes.fromhex("a1b2c3d4e5f6") + bytes([1, 0]) + bytes(8)
+    row = bytes([1, 0, 0, 0, 9, 0, 0, 0, 0, 0]) + bytes(6)  # board button click -> seq/next
+    address = b"fader/1".ljust(32, b"\0") + b"F".ljust(4, b"\0")
+    routes = bytes([1, 1, 1, 16]) + row + bytes([2, 1, 36]) + address
+    fake.config_frames = [_cfg(11, sensors), _cfg(12, remotes), _cfg(13, routes), _cfg(14, inputs_body)]
+
+    got = fake.client().controls_config()
+    assert got["problems"] == []
+    assert got["settings"] == {
+        "oscPort": 9000,
+        "dmxProtocol": 2,
+        "dmxUniverse": 7,
+        "dmxStartChannel": 1,
+        "dmxTimeout": 2000,
+    }
+    ins = got["inputs"]
+    assert [b and b["pin"] for b in ins["buttons"]] == [0, None, 4]
+    assert ins["buttons"][0]["holdMs"] == 1000 and ins["buttons"][0]["pullUp"]
+    assert ins["buttons"][2]["invert"] and ins["buttons"][2]["debounceMs"] == 20
+    a = ins["analogs"][0]
+    assert (a["pin"], a["filterMs"], a["scale"], a["offset"], a["clamp"]) == (33, 50, 1.0, -0.5, True)
+    assert ins["rotaries"][0] == {"sourceType": 1, "pinA": 25, "pinB": 26, "swap": True, "pullUp": True}
+    assert got["placements"] == [{"inputType": 1, "slot": 2, "x": 0.25, "y": 0.75, "z": 0.0}]
+    assert got["remotes"] == [{"mac": "a1:b2:c3:d4:e5:f6", "type": 1, "flags": 0}]
+    assert got["routes"]["rows"][0]["method"]["kind"] == 9
+    assert got["routes"]["addresses"] == [{"address": "fader/1", "type": "F"}]
+    assert [k for k, v in fake.received if k == "bin"] == []  # reading sends nothing binary
+
+
+def test_controls_config_on_older_firmware_and_damaged_frames(fake):
+    got = fake.client().controls_config()  # 3.70 sends none of them
+    assert (got["inputs"], got["routes"], got["problems"]) == (None, None, [])
+    fake.ver = "4.0"
+    fake.config_frames = [_cfg(14, bytes([2])), _cfg(11, bytes([3, 1, 2]))]
+    got = fake.client().controls_config()
+    assert got["inputs"] is None and got["placements"] is None
+    assert len(got["problems"]) == 2 and any("version 2" in x for x in got["problems"])
+
+
+def test_osc_and_dmx_settings_are_checked(fake):
+    pb = fake.client()
+    assert pb.set_settings({"oscPort": "8000", "dmxProtocol": 1}) == {"oscPort": 8000, "dmxProtocol": 1}
+    for bad in ({"oscPort": 70000}, {"dmxProtocol": 3}, {"dmxStartChannel": 0}, {"dmxPersonality": 3}):
+        with pytest.raises(ValueError):
+            pb.set_settings(bad)

@@ -2,6 +2,7 @@
 // browser there is no bridge: isDesktop() is false and the desktop-only features stay hidden.
 
 import type { SoundSensors } from '../engine/emulator.ts'
+import type { DeviceControlsConfig } from './deviceControls.ts'
 
 export interface DeviceInfo {
   address: string
@@ -237,12 +238,16 @@ export interface PyApi {
     ssid: string,
     passphrase: string,
     remember?: boolean,
-    useSaved?: boolean
+    useSaved?: boolean,
+    /** Joining a network: keep its discovery service on (default true, as the device's own form). */
+    discover?: boolean
   ): Promise<void>
   /** Whether a WiFi password is remembered on this PC for ssid (never the password). */
   wifi_saved(ssid: string): Promise<{ available: boolean; saved: boolean }>
   wifi_forget(ssid: string): Promise<void>
   device_wifi_scan(address: string): Promise<{ ssid: string; rssi: number; secure: boolean }[]>
+  /** Firmware 4's Controls tab configuration, read only (device/inputs.py); see deviceControls.ts. */
+  device_controls_config(address: string): Promise<DeviceControlsConfig>
   device_expander(address: string): Promise<ExpanderChannel[]>
   device_set_expander(address: string, channels: ExpanderChannel[]): Promise<ExpanderChannel[]>
   device_peers(address: string): Promise<DevicePeer[]>

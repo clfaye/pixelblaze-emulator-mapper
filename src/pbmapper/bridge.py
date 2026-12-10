@@ -569,16 +569,25 @@ class Api:
         return Pixelblaze(address).wifi_status()
 
     def device_wifi(
-        self, address: str, mode: str, ssid: str, passphrase: str, remember: bool = False, use_saved: bool = False
+        self,
+        address: str,
+        mode: str,
+        ssid: str,
+        passphrase: str,
+        remember: bool = False,
+        use_saved: bool = False,
+        discover: bool = True,
     ) -> None:
         """Switch the device's WiFi. It leaves this network at once. The password is never logged; ``remember``
-        keeps it in Windows Credential Manager, and ``use_saved`` sends the one kept there (the page never sees it)."""
+        keeps it in Windows Credential Manager, and ``use_saved`` sends the one kept there (the page never sees it).
+        ``discover`` is the WiFi form's "Enable discovery service" box (sent with every mode, as the device page
+        does)."""
         Pixelblaze(address).info()  # it's there (any firmware: its WiFi page is the same)
         if use_saved and not passphrase:
             passphrase = credentials.load(ssid) or ""
             if not passphrase:
                 raise DeviceError(f'No password is saved for "{ssid}" on this PC; type it in.')
-        Pixelblaze(address).wifi_save(mode, ssid, passphrase)
+        Pixelblaze(address).wifi_save(mode, ssid, passphrase, bool(discover))
         if remember and passphrase and mode.upper() == "CLIENT":
             try:
                 credentials.save(ssid, passphrase)
@@ -596,6 +605,10 @@ class Api:
     def device_wifi_scan(self, address: str) -> list[dict[str, Any]]:
         """Networks the Pixelblaze can see, strongest first (ssid, rssi, secure)."""
         return Pixelblaze(address).wifi_scan()
+
+    def device_controls_config(self, address: str) -> dict[str, Any]:
+        """Firmware 4's Controls tab configuration, read only (device/inputs.py)."""
+        return Pixelblaze(address).controls_config()
 
     def device_expander(self, address: str) -> list[dict[str, Any]]:
         return Pixelblaze(address).expander()

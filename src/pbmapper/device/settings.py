@@ -113,6 +113,13 @@ WRITABLE: dict[str, Any] = {
     "crashReportEnable": bool,  # send a small crash record to ElectroMage after a crash (off by default)
     "paletteTimer": _num(0.5, 600),  # seconds each palette holds while the palette override cycles
     "paletteBlendMs": _num(0, 5000),  # how long a palette change crossfades
+    # firmware 4's Controls tab: the OSC server's UDP port (0 off) and DMX input, as its own page writes them
+    "oscPort": lambda v: int(_num(0, 65535)(v)),
+    "dmxProtocol": _int_in({0, 1, 2}),  # off, Art-Net, E1.31
+    "dmxUniverse": lambda v: int(_num(0, 63999)(v)),  # E1.31: 1-63999; Art-Net: the 15-bit port address
+    "dmxPersonality": _int_in({1, 2}),  # 8 bit, 16 bit
+    "dmxStartChannel": lambda v: int(_num(1, 512)(v)),
+    "dmxTimeout": lambda v: int(_num(0, 65535)(v)),  # ms without DMX before it plays its own patterns again
 }
 
 # Settings that take effect only after the Pixelblaze restarts.

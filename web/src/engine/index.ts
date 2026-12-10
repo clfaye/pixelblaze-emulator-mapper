@@ -32,3 +32,4 @@ export {
   type PixelMap,
 } from './emulator.ts'
 export { BUILTIN_PALETTES } from './palettes.ts'
+export { PlacedInputs, type InputKind, type PlacedInput } from './inputs.ts'

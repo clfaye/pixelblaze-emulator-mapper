@@ -26,6 +26,8 @@ import { setupMcpTools } from './mcpTools.ts'
 import { setupEmuFirmware, setupFirmwareFollow } from './emuFirmware.ts'
 import { setupPortPanel } from './portPanel.ts'
 import { setupHeader } from './header.ts'
+import { setupControlsTab } from './controlsTab.ts'
+import { setupWifiTab } from './wifiTab.ts'
 
 // Keep --pin-h equal to the pinned header's height, so sticky panels sit just below it.
 {
@@ -64,6 +66,8 @@ setupTips()
 setupSplitters()
 if (seedStockPatterns()) renderAll()
 setupMapFiles()
+setupControlsTab() // Controls: the emulator's placed inputs, or the Pixelblaze's controls
+setupWifiTab() // WiFi: the Pixelblaze's (a note on the emulator)
 showTab(startTab)
 requestAnimationFrame(frame)
 

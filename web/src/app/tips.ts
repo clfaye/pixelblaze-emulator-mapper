@@ -308,23 +308,20 @@ export const TIPS: Rule[] = [
   devTip('learningUiMode', 'Its web page hides editing, deleting, brightness, Mapper and Settings.'),
   { sel: '[data-dev="pixelCount"] button', tip: 'Set the Pixelblaze to the same pixel count as this app.' },
   {
+    sel: '#wifi-mode, label[for="wifi-mode"]',
+    tip: 'Join a network, make its own network, or restart in setup mode. Nothing is sent until you press Save.',
+  },
+  { sel: '#devWifiCard button', text: /Refresh$/, tip: 'The Pixelblaze lists the networks it can see (2.4 GHz only).' },
+  { sel: '.wifinets li button', tip: 'Use this network’s name.' },
+  { sel: '#devWifiCard button', text: /^(Show|Hide)$/, tip: 'Show or hide the password as you type it.' },
+  {
     sel: '#devWifiCard button',
-    text: /access point/,
-    tip: 'The Pixelblaze makes its own WiFi network. It leaves this one (asks first).',
+    text: /^Save$/,
+    tip: 'Change the Pixelblaze’s WiFi (asks first). It leaves this network.',
   },
   {
     sel: '#devWifiCard button',
-    text: /^Join a network/,
-    tip: 'The Pixelblaze joins another WiFi network (asks first).',
-  },
-  {
-    sel: '#devWifiCard button',
-    text: /^Restart in setup mode/,
-    tip: 'The Pixelblaze forgets its WiFi and opens its setup network (asks first).',
-  },
-  {
-    sel: '#devWifiCard button',
-    text: /^Switch now$/,
+    text: /^Save and switch$/,
     tip: 'Send the WiFi change. The Pixelblaze leaves this network.',
   },
   { sel: '#devWifiCard button', text: /^Cancel$/, tip: 'Leave the WiFi as it is.' },

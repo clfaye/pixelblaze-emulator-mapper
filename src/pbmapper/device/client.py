@@ -23,7 +23,7 @@ from typing import Any
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import ClientConnection, connect
 
-from pbmapper.device import connlog, expander
+from pbmapper.device import connlog, expander, inputs
 from pbmapper.device import protocol as p
 from pbmapper.device.pbp import VERSION, VERSION_FW4, SavedPattern, decode_pbp, encode_pbp
 from pbmapper.device.settings import validate
@@ -379,6 +379,28 @@ class Pixelblaze:
                 if isinstance(msg, bytes) and len(msg) >= 2 and msg[0] == expander.CONFIG_TYPE:
                     return expander.unpack(msg[2:])
         return []
+
+    def controls_config(self) -> dict[str, Any]:
+        """Firmware 4's Controls tab, read only (see inputs.py): inputs, placements, remotes, bindings, and the OSC
+        and DMX settings. Older firmware sends none of the binary parts; they come back as None."""
+        got: dict[int, bytes] = {}
+        settings: dict[str, Any] = {}
+        with self._ws("controls_config") as ws:
+            ws.send(json.dumps({"getConfig": True}))
+            for msg in self._read(ws, time.monotonic() + 3):
+                if isinstance(msg, bytes) and len(msg) >= 2 and msg[0] in inputs.TYPES:
+                    got[msg[0]] = msg[2:]
+                elif isinstance(msg, str):
+                    data = json.loads(msg)
+                    if "pixelCount" in data:
+                        settings = data
+                if settings and (len(got) == len(inputs.TYPES) or not str(settings.get("ver", "")).startswith("4")):
+                    break
+        if not settings:
+            raise DeviceError("The Pixelblaze didn't send its settings.")
+        out = inputs.parse(got)
+        out["settings"] = {k: v for k, v in settings.items() if k == "oscPort" or k.startswith("dmx")}
+        return out
 
     def set_expander(self, channels: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Store the Output Expander's table, and the pixel count it adds up to (as the Pixelblaze page does)."""
