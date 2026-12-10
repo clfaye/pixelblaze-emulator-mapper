@@ -4,7 +4,7 @@ import { sequencerLine } from './sequencerText.ts'
 import { $, el } from './dom.ts'
 import { controlKey, rebuildAllControls } from './controls.ts'
 import { code } from './editTab.ts'
-import { kindsOf, renderPatternList, renderPlaylist, renderSeq } from './patternsTab.ts'
+import { kindsOf, renderPatternList, renderPlaylist, renderSeq, sequencerRunning } from './patternsTab.ts'
 import { emu, rt } from './runtime.ts'
 import { patternById, state } from './state.ts'
 
@@ -61,7 +61,7 @@ export function renderAll(): void {
   const pos = state.playlist[rt.playlistPos]?.id === state.activeId ? rt.playlistPos : -1
   const seqText = sequencerLine({
     mode,
-    running: rt.running,
+    running: sequencerRunning(),
     playing: rt.editorLive ? '' : rt.liveName,
     entry: rt.editorLive ? -1 : pos >= 0 ? pos : state.playlist.findIndex((x) => x.id === state.activeId),
     entries: state.playlist.length,
