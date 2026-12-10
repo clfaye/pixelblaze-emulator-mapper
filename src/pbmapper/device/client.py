@@ -786,9 +786,11 @@ class Pixelblaze:
 def discover(seconds: float = 2.0) -> list[str]:
     """Addresses of Pixelblazes on the local network.
 
-    Listens for their discovery broadcasts and sends one probe, which every Pixelblaze answers.
+    Listens for their discovery broadcasts and sends one probe, which every Pixelblaze answers. This computer's own
+    addresses are left out: with two connections (WiFi and Ethernet) the probe comes back on the other one.
     """
     found: set[str] = set()
+    mine = _local_ips()
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -798,10 +800,12 @@ def discover(seconds: float = 2.0) -> list[str]:
         except OSError:
             sock.bind(("", 0))  # another program holds the port; replies to our probe still arrive
         sock.settimeout(0.2)
+        probe = b""
         me = _local_ip()
         if me:
+            probe = p.beacon_packet(me, int(time.time() * 1000))
             with suppress(OSError):  # no broadcast route: passive listening still finds them
-                sock.sendto(p.beacon_packet(me, int(time.time() * 1000)), ("255.255.255.255", p.BEACON_PORT))
+                sock.sendto(probe, ("255.255.255.255", p.BEACON_PORT))
         end = time.monotonic() + seconds
         while time.monotonic() < end:
             try:
@@ -810,7 +814,9 @@ def discover(seconds: float = 2.0) -> list[str]:
                 continue
             except OSError:
                 break
-            if ip != me and p.parse_discovery(data) is not None:
+            if ip in mine or ip.startswith("127.") or (probe and data == probe):
+                continue  # this computer, or our own probe come back
+            if p.parse_discovery(data) is not None:
                 found.add(ip)
     finally:
         sock.close()
@@ -818,6 +824,7 @@ def discover(seconds: float = 2.0) -> list[str]:
 
 
 def _local_ip() -> str:
+    """The address this computer uses for the local network ("" if it has none)."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         s.connect(("10.255.255.255", 1))  # no packet is sent; this picks the outgoing interface
@@ -826,3 +833,16 @@ def _local_ip() -> str:
         return ""
     finally:
         s.close()
+
+
+def _local_ips() -> set[str]:
+    """Every IPv4 address of this computer (WiFi, Ethernet, ...), as far as it can be told without extra tools."""
+    ips: set[str] = set()
+    host = socket.gethostname()
+    with suppress(OSError):
+        ips.update(str(a[4][0]) for a in socket.getaddrinfo(host, None, socket.AF_INET))
+    with suppress(OSError):
+        ips.update(socket.gethostbyname_ex(host)[2])
+    if me := _local_ip():
+        ips.add(me)
+    return ips

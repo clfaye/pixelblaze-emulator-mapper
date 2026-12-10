@@ -9,6 +9,7 @@ import urllib.parse
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 from hypothesis import given, settings
@@ -598,6 +599,117 @@ def test_backups_from_elsewhere_are_refused():
         check_backup({"patterns": []})
     with pytest.raises(ValueError, match="newer"):
         check_backup({"format": "pixelblaze-mapper/device-backup", "version": 99})
+
+
+# -- network search -----------------------------------------------------------------------------
+
+
+class _FakeUdp:
+    """Stands in for the search's UDP socket: records the probe sent and hands out prepared answers."""
+
+    answers: ClassVar[list] = []
+    sent: ClassVar[list] = []
+
+    def __init__(self, *_a):
+        pass
+
+    def setsockopt(self, *_a):
+        pass
+
+    def bind(self, _addr):
+        pass
+
+    def settimeout(self, _t):
+        pass
+
+    def sendto(self, data, _addr):
+        _FakeUdp.sent.append(data)
+
+    def recvfrom(self, _n):
+        if _FakeUdp.answers:
+            make, ip = _FakeUdp.answers.pop(0)
+            return make(), (ip, p.BEACON_PORT)
+        raise TimeoutError
+
+    def close(self):
+        pass
+
+
+def test_search_leaves_out_this_computer_and_its_own_probe(monkeypatch):
+    from pbmapper.device import client as dc
+
+    monkeypatch.setattr(dc, "_local_ip", lambda: "192.168.1.20")  # WiFi
+    monkeypatch.setattr(dc, "_local_ips", lambda: {"192.168.1.20", "192.168.1.30"})  # and Ethernet
+    monkeypatch.setattr(dc.socket, "socket", _FakeUdp)
+    sync = struct.pack("<III", p.TIME_SYNC, 1, 2)
+    _FakeUdp.sent = []
+    _FakeUdp.answers = [
+        (lambda: _FakeUdp.sent[0], "192.168.1.30"),  # our probe, back over the other connection
+        (lambda: _FakeUdp.sent[0], "192.168.1.99"),  # our probe again, relayed from elsewhere
+        (lambda: sync, "192.168.1.125"),  # a Pixelblaze
+        (lambda: sync, "192.168.1.20"),
+        (lambda: struct.pack("<III", p.BEACON, 0, 0), "192.168.1.7"),  # a Pixelblaze's own beacon
+        (lambda: b"junk", "192.168.1.8"),
+    ]
+    assert dc.discover(0.3) == ["192.168.1.7", "192.168.1.125"]
+    assert len(_FakeUdp.sent) == 1 and p.parse_discovery(_FakeUdp.sent[0]) == p.BEACON
+
+
+def test_local_addresses_include_the_outgoing_one(monkeypatch):
+    from pbmapper.device import client as dc
+
+    monkeypatch.setattr(dc, "_local_ip", lambda: "10.1.2.3")
+    monkeypatch.setattr(dc.socket, "getaddrinfo", lambda *_a: [(2, 2, 17, "", ("192.168.1.30", 0))])
+    monkeypatch.setattr(dc.socket, "gethostbyname_ex", lambda _h: ("pc", [], ["192.168.1.20"]))
+    assert dc._local_ips() == {"10.1.2.3", "192.168.1.20", "192.168.1.30"}
+
+
+class _SlowOnce:
+    """A unit that misses the first question (times out) and then answers, or never answers."""
+
+    tries = 0
+
+    def __init__(self, address, always=False):
+        self.address, self.always = address, always
+
+    def info(self):
+        _SlowOnce.tries += 1
+        if self.always or _SlowOnce.tries == 1:
+            raise DeviceError(f"Couldn't reach a Pixelblaze at {self.address} (timed out).") from TimeoutError()
+        return DeviceInfo(self.address, "Desk", 0, "2.29", None, None, "", "fill")
+
+
+def test_search_asks_a_slow_unit_twice(monkeypatch):
+    import pbmapper.bridge as bridge
+
+    monkeypatch.setattr(bridge, "discover", lambda: ["192.168.1.125"])
+    _SlowOnce.tries = 0
+    monkeypatch.setattr(bridge, "Pixelblaze", _SlowOnce)
+    got = Api().device_find()
+    assert _SlowOnce.tries == 2 and got[0]["name"] == "Desk" and "error" not in got[0]
+
+    _SlowOnce.tries = 0
+    monkeypatch.setattr(bridge, "Pixelblaze", lambda a: _SlowOnce(a, always=True))
+    got = Api().device_find()
+    assert _SlowOnce.tries == 2 and "timed out" in got[0]["error"] and got[0]["supported"] is False
+
+
+def test_search_does_not_ask_twice_when_refused(monkeypatch):
+    import pbmapper.bridge as bridge
+
+    tries = []
+
+    class Refuses:
+        def __init__(self, address):
+            self.address = address
+
+        def info(self):
+            tries.append(1)
+            raise DeviceError("Couldn't reach a Pixelblaze at x (refused).") from ConnectionRefusedError()
+
+    monkeypatch.setattr(bridge, "discover", lambda: ["192.168.1.5"])
+    monkeypatch.setattr(bridge, "Pixelblaze", Refuses)
+    assert "refused" in Api().device_find()[0]["error"] and len(tries) == 1
 
 
 # -- live view (fake device) ------------------------------------------------------------------
