@@ -257,7 +257,10 @@ export function createEditHistory(host: HistoryHost): EditHistory {
     remember,
     endSession,
     saved() {
-      if (current) current.saved = true
+      if (current) {
+        current.saved = true
+        current.patternId = host.patternId() // a new pattern now has its id
+      }
       endSession()
     },
     reload() {
