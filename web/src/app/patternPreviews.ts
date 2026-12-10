@@ -1,8 +1,8 @@
 // Saved Patterns' previews, as on firmware 4's page: each row shows its pattern running on the map. With no 2D/3D map
 // it is the stored strip preview (100 LEDs x 150 frames, a row per frame), stepped through by CSS. With a map, a
 // sprite sheet of the pattern drawn on the map (a 3D map turns once per loop) is made once and stepped through by
-// CSS, so a long list costs nothing per frame. Sheets are made only for rows on screen, one at a time, and kept for
-// the session. They come from the pattern's code run in the emulator (exact colours) when the code is known, else
+// CSS, so a long list costs nothing per frame. Sheets are made only for rows on screen, one at a time, and kept
+// between sessions in IndexedDB (previewStore.ts), so a list shows its pictures at once next time. They come from the pattern's code run in the emulator (exact colours) when the code is known, else
 // from the stored strip preview (approximate colours: a small yellow dot says so, as on the device). The playing
 // pattern's row shows its live colours instead.
 
@@ -10,6 +10,7 @@ import { PixelblazeEmulator } from '../engine/index.ts'
 import { applyFw4Extras } from './fw4Controls.ts'
 import { makeOrbitProjector } from './mapPreview.ts'
 import { previewColumn } from './patternFilter.ts'
+import { loadSheet, sheetStoreKey, storeSheet, storedInfo } from './previewStore.ts'
 
 /** Where the LEDs are: normalized 0..1 coordinates (3 per LED), as the emulator and the live view keep them. */
 export interface PreviewGeometry {
@@ -111,6 +112,7 @@ function drawFrame(
 interface Sheet {
   url: string
   approx: boolean
+  blob?: Blob
 }
 const sheets = new Map<string, Sheet>()
 const SHEETS_KEPT = 400
@@ -215,7 +217,7 @@ async function makeSheet(spec: ThumbSpec, g: PreviewGeometry, wanted: () => bool
     }
   }
   const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.85))
-  return blob ? { url: URL.createObjectURL(blob), approx: src.approx } : null
+  return blob ? { url: URL.createObjectURL(blob), approx: src.approx, blob } : null
 }
 
 // ── which rows are on screen, and the queue ──
@@ -238,13 +240,39 @@ const observer =
             if (en.isIntersecting) onScreen.add(host)
             else onScreen.delete(host)
           }
-          void work()
+          void showStored().then(work)
         },
         { rootMargin: '50% 0px' }
       )
     : null
 
-const sheetKey = (spec: ThumbSpec, g: PreviewGeometry) => `${spec.key}|${g.sig}`
+const sheetKey = (spec: ThumbSpec, g: PreviewGeometry) =>
+  sheetStoreKey({ pattern: spec.key, geometry: g.sig, numberMode: spec.numberMode, controls: spec.controls })
+
+/** Rows whose picture is being read back from the store (not made again meanwhile). */
+const loading = new Set<HTMLElement>()
+
+/** A row on screen whose picture was kept from an earlier session: show it straight away (no queue). */
+async function fromStore(w: Waiting): Promise<boolean> {
+  const key = sheetKey(w.spec, w.geometry)
+  if (!(await storedInfo()).has(key)) return false
+  loading.add(w.host)
+  try {
+    let sheet = sheets.get(key)
+    if (!sheet) {
+      const got = await loadSheet(key)
+      if (!got) return false
+      sheet = sheets.get(key) ?? { url: URL.createObjectURL(got.blob), approx: got.approx }
+      keep(key, sheet)
+    }
+    if (waiting.get(w.host) !== w) return true // redrawn meanwhile
+    showSheet(w.host, sheet)
+    dropHost(w.host)
+    return true
+  } finally {
+    loading.delete(w.host)
+  }
+}
 
 function showSheet(host: HTMLElement, sheet: Sheet): void {
   host.classList.remove('pending')
@@ -259,14 +287,25 @@ function showSheet(host: HTMLElement, sheet: Sheet): void {
   }
 }
 
+/** Rows on screen with a kept picture: read them back together (fast, unlike making one). */
+async function showStored(): Promise<void> {
+  const info = await storedInfo()
+  const jobs = [...waiting.values()].filter(
+    (w) => onScreen.has(w.host) && !loading.has(w.host) && info.has(sheetKey(w.spec, w.geometry))
+  )
+  await Promise.all(jobs.map(fromStore))
+}
+
 async function work(): Promise<void> {
   if (working) return
   working = true
   try {
     for (;;) {
       for (const host of [...waiting.keys()]) if (!host.isConnected) dropHost(host)
-      const job = [...waiting.values()].find((w) => onScreen.has(w.host))
+      const job = [...waiting.values()].find((w) => onScreen.has(w.host) && !loading.has(w.host))
       if (!job) break
+      if (await fromStore(job)) continue // kept from an earlier session after all
+      if (waiting.get(job.host) !== job) continue
       waiting.delete(job.host)
       const key = sheetKey(job.spec, job.geometry)
       let sheet = sheets.get(key)
@@ -284,6 +323,8 @@ async function work(): Promise<void> {
           continue
         }
         keep(key, made)
+        if (made.blob) void storeSheet(key, { blob: made.blob, approx: made.approx })
+        made.blob = undefined
         sheet = made
       }
       showSheet(job.host, sheet)
@@ -366,6 +407,7 @@ export function previewThumb(spec: ThumbSpec): HTMLElement {
   if (!observer) return host
   waiting.set(host, { host, spec, geometry: g })
   observer.observe(host)
+  void storedInfo() // start reading what is kept, so the first rows on screen find it
   return host
 }
 

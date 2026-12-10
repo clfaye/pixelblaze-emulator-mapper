@@ -29,6 +29,11 @@ const ICONS: Record<string, { s?: string; f?: string }> = {
   },
   // Into the library on this computer (a screen with an arrow coming down into it).
   toLibrary: { s: 'M2.3 4.5h11.4v7H2.3z M6 14h4 M8 11.5V14 M8 1.5v6M5.8 5.5L8 7.7l2.2-2.2' },
+  // Share (three joined dots, as on firmware 4's page).
+  share: {
+    s: 'M5.3 7.2l5.2-2.6M5.3 8.8l5.2 2.6',
+    f: 'M10.4 3.8a1.8 1.8 0 1 0 3.6 0 1.8 1.8 0 1 0-3.6 0M2 8a1.8 1.8 0 1 0 3.6 0 1.8 1.8 0 1 0-3.6 0M10.4 12.2a1.8 1.8 0 1 0 3.6 0 1.8 1.8 0 1 0-3.6 0',
+  },
   // Onto the Pixelblaze (an arrow going up out of a board).
   toDevice: { s: 'M3 9.5h10v4H3z M5.5 11.5h1 M8 7.8V1.8M5.8 4L8 1.8 10.2 4' },
 }
