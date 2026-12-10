@@ -28,6 +28,8 @@ import { setupPortPanel } from './portPanel.ts'
 import { setupHeader } from './header.ts'
 import { setupPixelWarnings } from './pixelWarning.ts'
 import { setupTargetLabels } from './targetLabels.ts'
+import { setupTargetLabels as setupHeadingLabels } from './targetLabel.ts'
+import { connection } from './connection.ts'
 import { setupPlaylistTab } from './playlistTab.ts'
 import { setupPalettesTab } from './palettesTab.ts'
 import { setupControlsTab } from './controlsTab.ts'
@@ -136,3 +138,8 @@ whenDesktop(() =>
 whenDesktop(setupDeviceBar)
 setupPlaylistTab() // the Playlist tab's timeline (the emulator's or the Pixelblaze's playlist)
 setupHeader() // after the connection's listeners: the header follows the picked target
+// "on Emulator" / "on <Pixelblaze name>" by the Patterns tab's headings ([data-on-target])
+setupHeadingLabels(
+  () => connection.device()?.name,
+  (fn) => void connection.onChange(fn)
+)

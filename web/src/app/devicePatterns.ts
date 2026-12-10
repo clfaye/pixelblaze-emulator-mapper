@@ -9,7 +9,12 @@ import {
   confirmDeleteParts,
   emptyNote,
   kindTags,
+  libraryListHooks,
   libraryMenuItems,
+  libraryRowActs,
+  libraryRowNotes,
+  librarySelect,
+  libraryShown,
   libraryTags,
   patternRow,
   renderKindChips,
@@ -18,6 +23,17 @@ import {
   searchListeners,
   shownBySearch,
 } from './patternsTab.ts'
+import {
+  type DeviceCopy,
+  type SendResult,
+  deviceCopy,
+  inOrder,
+  sameSource,
+  selectShown,
+  selectedLine,
+  sendSummary,
+  sendingLine,
+} from './librarySend.ts'
 import { type SavedPattern, save, state, uid } from './state.ts'
 import { hash, queuePreview } from './thumbs.ts'
 import { liveFrame, liveStreaming, liveThrottled } from './liveView.ts'
@@ -160,6 +176,7 @@ async function fetchPreviews(fresh = false): Promise<void> {
     }
     if (kept) {
       render()
+      redrawLibrarySoon() // the "on Pixelblaze" tags can now say same or different
       for (const hook of deviceListHooks) hook()
     }
   } catch {
@@ -180,6 +197,7 @@ async function fetchPreviews(fresh = false): Promise<void> {
         const got = await fetchOne(id)
         bytes = got ? Math.round(got.preview.length * 0.75) + got.source.length : 0 // about the file's size
         render()
+        redrawLibrarySoon()
         for (const hook of deviceListHooks) hook()
       } catch {
         failed.push(id)
@@ -278,7 +296,7 @@ function render(): void {
       tags.push(
         el('span', {
           cls: 'tag',
-          textContent: lib.source === full?.source || !full ? 'in library' : 'library copy differs',
+          textContent: !full || sameSource(lib.source, full.source) ? 'in library' : 'library copy differs',
         })
       )
     const thumb = previewThumb({
@@ -311,7 +329,7 @@ function render(): void {
         })
       const toLib = !lib
         ? rowButton('toLibrary', `Copy ${p.name} to your library on this computer`, () => void copyToLibrary(p.id))
-        : full && lib.source !== full.source
+        : full && !sameSource(lib.source, full.source)
           ? rowButton(
               'toLibrary',
               `Update the library copy: replace "${lib.name}" in the library with this version`,
@@ -460,28 +478,100 @@ async function playThere(p: SavedPattern): Promise<void> {
   }
 }
 
-/** Save a library pattern on the device (updating its copy there). Resolves to its id there, or null. */
-export async function saveThere(p: SavedPattern): Promise<string | null> {
+// ── Sending library patterns to the Pixelblaze: the send icon on each row, Select mode, the "on Pixelblaze" tag ──
+
+type Note = { text: string; kind: '' | 'ok' | 'err' }
+const rowNotes = new Map<string, Note>() // library id -> what its send is doing, or how it went
+let sendChain: Promise<unknown> = Promise.resolve() // one send at a time: a Pixelblaze copes badly with several
+let batch: { stop: boolean } | null = null // sending the ticked patterns
+let selectNote: Note = { text: '', kind: '' }
+let libRedraw = 0
+
+/** Draw the library's rows again soon (once, however often it's asked meanwhile). */
+function redrawLibrarySoon(): void {
+  if (libRedraw || target() !== 'emulator') return
+  libRedraw = window.setTimeout(() => {
+    libRedraw = 0
+    renderPatternList()
+  }, 300)
+}
+
+function rowSay(id: string, text: string, kind: Note['kind'] = ''): void {
+  const note = { text, kind }
+  rowNotes.set(id, note)
+  if (kind === 'ok')
+    window.setTimeout(() => {
+      if (rowNotes.get(id) === note) {
+        rowNotes.delete(id)
+        renderPatternList()
+      }
+    }, 8000)
+  renderPatternList()
+}
+const sending = (id: string): boolean => {
+  const n = rowNotes.get(id)
+  return !!n?.text && !n.kind
+}
+
+/** How a library pattern stands on the connected Pixelblaze (not there, same code, different code, not known yet). */
+function copyOnDevice(p: SavedPattern): DeviceCopy {
   const dev = connection.device()
-  if (!dev) return null
+  if (!dev || !connection.usable()) return 'none'
+  const pid = p.devices?.[deviceKey(dev)]
+  const on = !!pid && list.some((x) => x.id === pid)
+  return deviceCopy(p.source, on, pid ? details.get(pid)?.source : undefined)
+}
+
+/** Run sends one after another. */
+function queued<T>(fn: () => Promise<T>): Promise<T> {
+  const run = sendChain.then(fn)
+  sendChain = run.catch(() => undefined)
+  return run
+}
+
+/** Compile a library pattern with the device's compiler and save it there (updating its copy). Shows how it goes in
+ * the pattern's row; doesn't read the device's list again (the caller does, once). */
+async function saveOne(p: SavedPattern): Promise<{ pid: string } | { error: string }> {
+  const dev = connection.device()
+  if (!dev || !connection.usable()) {
+    const error = 'No Pixelblaze is connected any more.'
+    rowSay(p.id, error, 'err')
+    return { error }
+  }
   const key = deviceKey(dev)
   const existing = p.devices?.[key]
   const replace = existing && list.some((x) => x.id === existing) ? existing : null
   try {
-    libSay(`Compiling "${p.name}" with ${dev.name}'s compiler…`)
+    rowSay(p.id, `Compiling with ${dev.name}'s compiler…`)
     const code = await connection.compile(p.source)
-    libSay(`Saving "${p.name}" on ${dev.name}…`)
+    rowSay(p.id, `${replace ? 'Updating it' : 'Saving it'} on ${dev.name}…`)
     const pid = await api().device_save_pattern(dev.address, p.name, p.source, code, p.preview ?? '', replace)
     p.devices = { ...(p.devices ?? {}), [key]: pid }
     save()
-    details.delete(pid)
-    libSay(`${replace ? 'Updated' : 'Saved'} "${p.name}" on ${dev.name}.`, 'ok')
-    await loadList()
-    return pid
+    // What the device has now is what was just sent: the tags can say "same" without downloading it again.
+    details.set(pid, { id: pid, name: p.name, source: p.source, preview: p.preview ?? '' })
+    const at = list.findIndex((x) => x.id === pid)
+    if (at >= 0) list[at] = { id: pid, name: p.name }
+    else list.push({ id: pid, name: p.name })
+    rowSay(p.id, `${replace ? 'Updated' : 'Saved'} on ${dev.name}.`, 'ok')
+    return { pid }
   } catch (e) {
-    libSay(message(e), 'err')
-    return null
+    const error = message(e)
+    rowSay(p.id, `Not saved on ${dev.name}: ${error}`, 'err')
+    return { error }
   }
+}
+
+/** Save a library pattern on the device (updating its copy there). Resolves to its id there, or null. */
+export async function saveThere(p: SavedPattern): Promise<string | null> {
+  const dev = connection.device()
+  if (!dev) return null
+  if (sending(p.id)) return null // already on its way
+  rowSay(p.id, 'Waiting to send…')
+  const r = await queued(() => saveOne(p)) // the row says how it went
+  if ('error' in r) return null
+  if (!batch) await loadList()
+  return r.pid
 }
 
 /** Port to firmware 4's "Send to Pixelblaze": save each firmware 4 copy on the connected Pixelblaze. */
@@ -490,24 +580,196 @@ async function sendPorted(patterns: SavedPattern[]): Promise<string> {
   if (!dev) throw new Error('Connect to a Pixelblaze first.')
   if (dev.level !== 'v4')
     throw new Error(`${dev.name} runs firmware ${dev.firmware}; these copies are for firmware 4. Send the originals.`)
-  let ok = 0
-  const failed: string[] = []
+  const results: SendResult[] = []
   for (const p of patterns) {
-    if (await saveThere(p)) ok++
-    else failed.push(p.name)
+    const r = await queued(() => saveOne(p))
+    results.push('error' in r ? { name: p.name, error: r.error } : { name: p.name })
   }
-  return (
-    `Saved ${ok} of ${patterns.length} on ${dev.name}.` + (failed.length ? ` Not saved: ${failed.join(', ')}.` : '')
+  await loadList()
+  return sendSummary(results, patterns.length, dev.name)
+}
+
+/** Adds saved patterns to the end of the device's playlist (devicePlaylist.ts sets it); resolves to a line saying
+ * what it did. ``can`` says whether the device has a playlist to add to. */
+let playlistAdder: { can: () => boolean; add: (items: { id: string; name: string }[]) => Promise<string> } | null = null
+export function setPlaylistAdder(a: typeof playlistAdder): void {
+  playlistAdder = a
+}
+
+/** Select mode's "Send selected": save the ticked patterns on the device one at a time, carrying on past failures. */
+async function sendSelected(andPlaylist: boolean): Promise<void> {
+  const dev = connection.device()
+  if (!dev || !connection.usable() || batch) return
+  const todo = inOrder(state.patterns, librarySelect.ids)
+  if (!todo.length) return
+  batch = { stop: false }
+  const results: SendResult[] = []
+  const saved: { id: string; name: string }[] = []
+  let lost = false
+  for (const p of todo) rowNotes.set(p.id, { text: 'Waiting to send…', kind: '' })
+  for (const [k, p] of todo.entries()) {
+    if (batch.stop) break
+    if (!connection.usable() || connection.device()?.address !== dev.address) {
+      lost = true
+      break
+    }
+    selectNote = { text: sendingLine(k + 1, todo.length, p.name), kind: '' }
+    renderSelectBar()
+    const r = await queued(() => saveOne(p))
+    if ('error' in r) results.push({ name: p.name, error: r.error })
+    else {
+      results.push({ name: p.name })
+      saved.push({ id: r.pid, name: p.name })
+      librarySelect.ids.delete(p.id) // what's left ticked is what still needs sending
+    }
+  }
+  for (const p of todo) if (rowNotes.get(p.id)?.text === 'Waiting to send…') rowNotes.delete(p.id) // stopped
+  let tail = ''
+  if (andPlaylist && saved.length && playlistAdder && !lost) {
+    selectNote = { text: `Adding ${saved.length} to ${dev.name}'s playlist…`, kind: '' }
+    renderSelectBar()
+    tail = ' ' + (await playlistAdder.add(saved))
+  }
+  batch = null
+  const failed = results.some((r) => r.error !== undefined)
+  selectNote = {
+    text:
+      sendSummary(results, todo.length, dev.name) +
+      (lost ? ` Lost the connection to ${dev.name}.` : '') +
+      tail +
+      (failed ? ' The ones not saved stay ticked: send them again once the problem is fixed.' : ''),
+    kind: failed || lost ? 'err' : 'ok',
+  }
+  renderPatternList()
+  if (!lost) await loadList()
+}
+
+function setSelectMode(on: boolean): void {
+  librarySelect.on = on
+  if (!on) {
+    librarySelect.ids = new Set()
+    librarySelect.last = null
+    selectNote = { text: '', kind: '' }
+  }
+  renderPatternList()
+}
+
+/** The Select button in the Saved Patterns heading and, in Select mode, the bar under the filters. */
+function renderSelectBar(): void {
+  const btn = document.getElementById('libSelectBtn') as HTMLButtonElement | null
+  const bar = document.getElementById('libSelectBar')
+  if (!btn || !bar) return
+  const dev = connection.device()
+  const can = !!dev && connection.usable()
+  btn.hidden = !can
+  btn.disabled = !!batch
+  btn.textContent = librarySelect.on ? 'Done' : 'Select'
+  btn.title = librarySelect.on
+    ? 'Leave Select mode (clicking a pattern plays it again)'
+    : `Tick several library patterns to save them on ${dev?.name ?? 'the Pixelblaze'} in one go`
+  btn.setAttribute('aria-pressed', String(librarySelect.on))
+  bar.hidden = !(dev && (batch || (can && librarySelect.on)))
+  bar.textContent = ''
+  if (bar.hidden || !dev) return
+  const shownTicked = libraryShown.filter((id) => librarySelect.ids.has(id)).length
+  const allShown = libraryShown.length > 0 && shownTicked === libraryShown.length
+  const button = (text: string, title: string, fn: () => void, opts: { disabled?: boolean; cls?: string } = {}) => {
+    const b = el('button', { cls: 'btn xs' + (opts.cls ? ' ' + opts.cls : ''), type: 'button', textContent: text })
+    b.title = title
+    b.disabled = !!opts.disabled
+    b.addEventListener('click', fn)
+    return b
+  }
+  const busy = !!batch
+  const count = el('span', {
+    cls: 'small pt-selcount',
+    textContent: selectedLine(librarySelect.ids.size, shownTicked),
+  })
+  bar.append(
+    count,
+    button(
+      `Select all shown (${libraryShown.length})`,
+      'Tick every pattern the search and the filter show now',
+      () => {
+        librarySelect.ids = selectShown(librarySelect.ids, libraryShown, true)
+        renderPatternList()
+      },
+      { disabled: busy || allShown }
+    ),
+    button(
+      'Select none',
+      'Untick every pattern',
+      () => {
+        librarySelect.ids = new Set()
+        renderPatternList()
+      },
+      { disabled: busy || !librarySelect.ids.size }
+    ),
+    button(
+      `Send selected to ${dev.name}`,
+      `Save the ticked patterns on ${dev.name}, one at a time (patterns already there are updated)`,
+      () => void sendSelected(false),
+      { disabled: busy || !librarySelect.ids.size, cls: 'primary' }
+    )
   )
+  if (playlistAdder?.can())
+    bar.append(
+      button(
+        'Send and add to its playlist',
+        `Save the ticked patterns on ${dev.name}, then add them to the end of its playlist (ones already in it stay where they are)`,
+        () => void sendSelected(true),
+        { disabled: busy || !librarySelect.ids.size }
+      )
+    )
+  if (batch) {
+    const stop = batch
+    bar.append(
+      button('Stop', 'Stop after the pattern being sent now', () => {
+        stop.stop = true
+        selectNote = { text: 'Stopping after this one…', kind: '' }
+        renderSelectBar()
+      })
+    )
+  }
+  if (selectNote.text)
+    bar.append(el('div', { cls: 'small pt-selmsg ' + (selectNote.kind || 'muted'), textContent: selectNote.text }))
 }
 
 export function setupDevicePatterns(): void {
   setSendPortedToPixelblaze(sendPorted)
   libraryTags.push((p) => {
     const dev = connection.device()
-    const pid = dev ? p.devices?.[deviceKey(dev)] : undefined
-    return pid && list.some((x) => x.id === pid) ? 'on Pixelblaze' : null
+    const copy = copyOnDevice(p)
+    if (!dev || copy === 'none') return null
+    if (copy === 'unknown')
+      return { text: 'on Pixelblaze', title: `${dev.name} has a copy; still checking whether it is the same as this.` }
+    if (copy === 'same') return { text: 'on Pixelblaze, same', title: `${dev.name}'s copy is the same as this one.` }
+    return {
+      text: 'on Pixelblaze, different',
+      cls: 'differs',
+      title: `${dev.name}'s copy has different code from this one in your library.`,
+      action: {
+        label: 'Update it there',
+        title: `Replace ${dev.name}'s copy with this version`,
+        fn: () => void saveThere(p),
+      },
+    }
   })
+  libraryRowActs.push((p) => {
+    const dev = connection.device()
+    if (!dev || !connection.usable()) return []
+    const copy = copyOnDevice(p)
+    const label =
+      copy === 'none'
+        ? `Save ${p.name} on ${dev.name}`
+        : copy === 'same'
+          ? `${dev.name} has this same version; click to save it there again`
+          : `Update ${p.name} on ${dev.name} (replace its copy there)`
+    return [rowButton('toDevice', label, () => void saveThere(p), { disabled: sending(p.id) })]
+  })
+  libraryRowNotes.push((p) => rowNotes.get(p.id) ?? null)
+  libraryListHooks.push(renderSelectBar)
+  $('libSelectBtn').addEventListener('click', () => setSelectMode(!librarySelect.on))
   libraryMenuItems.push((p) => {
     const dev = connection.device()
     if (!dev || !connection.usable()) return []
@@ -545,7 +807,11 @@ export function setupDevicePatterns(): void {
       loadedFor = ''
     }
     render() // the periodic check only moves the "playing" tag
-    if (wasLoaded && !dev) renderPatternList() // drop the "on Pixelblaze" tags and menus
+    if (librarySelect.on && !batch && !(dev && connection.usable()))
+      setSelectMode(false) // nothing to send to
+    else if (wasLoaded && !dev)
+      renderPatternList() // drop the "on Pixelblaze" tags and menus
+    else renderSelectBar() // a renamed Pixelblaze: "Send selected to <name>"
   })
   onTargetChange(() => render())
   watchMap()

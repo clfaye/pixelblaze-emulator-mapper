@@ -1920,6 +1920,20 @@
         gap: 4px;
         margin-bottom: 8px;
       }
+      /* The kind chips, and Select at the right end of their row. */
+      .pt-chiprow {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+      }
+      .pt-chiprow > .pt-chips {
+        flex: 1;
+      }
+      .pt-chiprow > .pt-chip[aria-pressed='true'] {
+        border-color: var(--primary);
+        color: var(--bc);
+        background: rgba(96, 93, 255, 0.2);
+      }
       .pt-chip {
         border: 1px solid var(--line);
         background: none;
@@ -1936,6 +1950,57 @@
         border-color: var(--primary);
         color: var(--bc);
         background: rgba(96, 93, 255, 0.2);
+      }
+      /* "on Emulator" / "on <Pixelblaze name>" by the headings (targetLabel.ts). */
+      .pt-on {
+        font-size: 12px;
+        font-weight: 400;
+        color: var(--muted);
+      }
+      .pt-plh .pt-on {
+        margin-right: 6px;
+      }
+      /* Select mode: the bar under the filters, the tick box on each row, and a row's send status. */
+      .pt-selbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 8px;
+        margin-bottom: 8px;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+      }
+      .pt-selbar .pt-selcount {
+        margin-right: auto;
+      }
+      .pt-selbar .pt-selmsg {
+        flex-basis: 100%;
+      }
+      .pt-check {
+        flex: none;
+        width: 16px;
+        height: 16px;
+        margin: 0;
+        accent-color: var(--primary);
+        cursor: pointer;
+      }
+      .pt-row.picked {
+        background: rgba(96, 93, 255, 0.12);
+      }
+      .pt-name .tag.differs {
+        opacity: 1;
+        color: var(--warning);
+        border-color: currentColor;
+      }
+      .pt-acts .pt-update {
+        flex: none;
+        padding: 0 6px;
+        height: 18px;
+        font-size: 10px;
+      }
+      .pt-note:empty {
+        display: none;
       }
       .pt-notes {
         display: flex;
@@ -3919,7 +3984,7 @@
       <div class="pt-wrap">
         <div class="pt-main">
           <div class="pt-seq">
-            <h2 class="pt-h">Patterns Sequencer <span class="muted small dev-only" id="devSeqName"></span></h2>
+            <h2 class="pt-h">Patterns Sequencer <span class="pt-on" data-on-target></span></h2>
             <div class="pt-seqrow emu-only">
               <div class="pt-join" id="seqMode" role="group" aria-label="Sequencer mode">
                 <button class="btn" data-mode="off" type="button">Off</button>
@@ -3994,7 +4059,7 @@
           <div class="pt-cols">
             <div class="pt-left">
               <h2 class="pt-h">
-                Saved Patterns
+                Saved Patterns <span class="pt-on" data-on-target></span>
                 <button class="btn pt-soft" id="newPattern" type="button">
                   <span data-icon="plus"></span>New Pattern
                 </button>
@@ -4059,7 +4124,21 @@
                   aria-label="Search patterns by name or code"
                 />
               </label>
-              <div class="pt-chips" id="libFilter" role="group" aria-label="Show patterns of a kind"></div>
+              <div class="pt-chiprow">
+                <div class="pt-chips" id="libFilter" role="group" aria-label="Show patterns of a kind"></div>
+                <button
+                  class="pt-chip emu-only"
+                  id="libSelectBtn"
+                  type="button"
+                  title="Tick several library patterns to save them on the Pixelblaze in one go"
+                  aria-pressed="false"
+                  hidden
+                >
+                  Select
+                </button>
+              </div>
+              <!-- Select mode (devicePatterns.ts): tick library patterns, then send them to the Pixelblaze. -->
+              <div class="pt-selbar emu-only" id="libSelectBar" hidden></div>
               <div class="pt-notes">
                 <span id="importMsg" class="small muted"></span>
                 <span id="libSize" class="small muted emu-only"></span>
@@ -4077,7 +4156,7 @@
             <div class="pt-right">
               <h2 class="pt-h pt-plh">
                 <span
-                  >Playlist
+                  >Playlist <span class="pt-on" data-on-target></span>
                   <span class="muted pt-plnote"
                     ><span id="plCount"></span> | Add patterns to this playlist from Saved Patterns and drag to reorder
                     them.</span

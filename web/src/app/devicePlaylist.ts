@@ -18,6 +18,7 @@ import {
   libraryMenuExtras,
   redrawDevicePatterns,
   saveThere,
+  setPlaylistAdder,
 } from './devicePatterns.ts'
 import { duration, sequencerLine } from './sequencerText.ts'
 
@@ -108,6 +109,34 @@ function write(items: { id: string; ms: number }[], done: string, position?: num
   })
   writing = run.catch(() => undefined)
   return run
+}
+
+/**
+ * Add several device patterns at the end of the playlist in one write (Select mode's "Send and add to its
+ * playlist"). Ones already in it stay where they are. Resolves to a line saying what happened.
+ */
+async function addManyToPlaylist(items: { id: string; name: string }[]): Promise<string> {
+  if (!pl) await load()
+  if (!pl) return 'Couldn’t read its playlist, so they weren’t added to it.'
+  if (pl.noPlaylist) return 'Its firmware has no playlist (it shuffles all its patterns).'
+  const have = new Set(pl.items.map((x) => x.id))
+  const fresh = items.filter((x, k) => !have.has(x.id) && items.findIndex((y) => y.id === x.id) === k)
+  const already = items.length - fresh.length
+  const room = Math.max(0, PLAYLIST_MAX - pl.items.length)
+  const adding = fresh.slice(0, room)
+  const parts: string[] = []
+  if (adding.length) {
+    const ms = pl.items.at(-1)?.ms ?? DEFAULT_SECONDS * 1000 // as long as the last entry, as on firmware 4
+    const n = `${adding.length} pattern${adding.length === 1 ? '' : 's'}`
+    await write([...pl.items, ...adding.map((x) => ({ id: x.id, ms }))], `Added ${n} to the playlist.`)
+    const now = new Set(pl?.items.map((x) => x.id) ?? [])
+    if (!adding.every((x) => now.has(x.id))) return 'Couldn’t add them to its playlist; see the message there.'
+    parts.push(`Added ${n} to its playlist.`)
+  }
+  if (already) parts.push(`${already} ${already === 1 ? 'was' : 'were'} in it already.`)
+  if (fresh.length > adding.length)
+    parts.push(`${fresh.length - adding.length} didn’t fit: the playlist is full (${PLAYLIST_MAX}).`)
+  return parts.join(' ')
 }
 
 /** Add a device pattern at the end of the playlist. */
@@ -217,9 +246,8 @@ function currentIndex(p: DevicePlaylist, active: string | null | undefined): num
 }
 
 function renderSequencer(): void {
-  if (!document.getElementById('devSeqName')) return
-  const dev = connection.device()
-  $('devSeqName').textContent = dev ? `on ${dev.name}` : ''
+  if (!document.getElementById('devSeqMode')) return
+  const dev = connection.device() // the heading's "on <name>" is targetLabel.ts's
   for (const b of document.querySelectorAll<HTMLButtonElement>('#devSeqMode button')) {
     const on = !!pl && Number(b.dataset.mode) === pl.mode
     b.classList.toggle('active', on)
@@ -377,6 +405,7 @@ export function setupDevicePlaylist(): void {
       })(),
     'Save it among the Pixelblaze’s patterns, then add it to the end of its playlist',
   ])
+  setPlaylistAdder({ can: () => !!pl && !pl.noPlaylist, add: addManyToPlaylist })
   // A deleted pattern leaves the playlist too.
   deviceDeleteHooks.push((id) => {
     if (pl?.items.some((x) => x.id === id))
