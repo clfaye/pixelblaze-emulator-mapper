@@ -27,6 +27,7 @@ import { setupEmuFirmware, setupFirmwareFollow } from './emuFirmware.ts'
 import { setupPortPanel } from './portPanel.ts'
 import { setupHeader } from './header.ts'
 import { setupPixelWarnings } from './pixelWarning.ts'
+import { setupTargetLabels } from './targetLabels.ts'
 import { setupPlaylistTab } from './playlistTab.ts'
 import { setupPalettesTab } from './palettesTab.ts'
 import { setupControlsTab } from './controlsTab.ts'
@@ -71,6 +72,7 @@ setupTips()
 setupSplitters()
 if (seedStockPatterns()) renderAll()
 setupMapFiles()
+setupTargetLabels() // "on Emulator" / "on <name>" at the top of each tab
 setupPixelWarnings() // the emulator's pixel count against its map (Mapper, Edit)
 setupEditMapperV4() // firmware 4's Edit and Mapper layouts: side panels, autosave history, Layout / Coordinates
 setupControlsTab() // Controls: the emulator's placed inputs, or the Pixelblaze's controls
