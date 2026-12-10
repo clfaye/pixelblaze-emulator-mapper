@@ -26,9 +26,17 @@ export function refreshGutter(): void {
   codeEditor.resize()
 }
 
-export function setStatus(ok: boolean, text: string, line = 0): void {
+/** Things other modules do when the editor's pattern is loaded, replaced or saved (editHistory.ts). */
+export const editorEvents = {
+  loaded: [] as (() => void)[], // a pattern, a new one or a file was put in the editor
+  saved: [] as (() => void)[],
+}
+const emit = (list: (() => void)[]) => list.forEach((fn) => fn())
+
+/** The status band over the editor (firmware 4's: blue while live, red for an error, green once saved). */
+export function setStatus(ok: boolean, text: string, line = 0, tone: '' | 'muted' | 'saved' = ''): void {
   const st = $('status')
-  st.className = 'status' + (ok ? '' : ' err')
+  st.className = 'status' + (ok ? (tone ? ' ' + tone : '') : ' err')
   st.textContent = text
   st.title = line ? 'Click to jump to the line' : ''
   errorLine = line
@@ -53,8 +61,10 @@ export function loadIntoEditor(p: SavedPattern | undefined): void {
   $<HTMLInputElement>('patternName').value = p?.name ?? ''
   rt.editDirty = false
   editorError = null
-  setStatus(true, p ? 'Looks ok, pattern is live!' : 'Enter code above. Everything you type is compiled on the fly.')
+  if (p) setStatus(true, 'Looks ok, the pattern is live!')
+  else setStatus(true, 'Enter a pattern below.', 0, 'muted')
   updateEditTitle()
+  emit(editorEvents.loaded)
 }
 
 export function newEditorBuffer(): void {
@@ -73,6 +83,7 @@ export function render(index) {
   $<HTMLInputElement>('patternName').value = ''
   rt.editDirty = true
   updateEditTitle()
+  emit(editorEvents.loaded)
   runEditor()
 }
 
@@ -87,7 +98,8 @@ export function runEditor(): void {
   editorError = null
   rt.editorLive = true
   rt.liveName = `Editor: ${$<HTMLInputElement>('patternName').value || 'new pattern'}`
-  setStatus(true, 'Looks ok, pattern is live!')
+  if (code.value.trim()) setStatus(true, 'Looks ok, the pattern is live!')
+  else setStatus(true, 'Enter a pattern below.', 0, 'muted')
   renderAll()
 }
 
@@ -128,7 +140,8 @@ export function savePattern(asNew: boolean): void {
   }
   save()
   updateEditTitle()
-  setStatus(true, `Saved "${name}".`)
+  setStatus(true, `Saved "${name}".`, 0, 'saved')
+  emit(editorEvents.saved)
   renderAll()
 }
 $('saveBtn').addEventListener('click', () => savePattern(false))
@@ -154,5 +167,6 @@ $<HTMLInputElement>('fileInput').addEventListener('change', async (e) => {
   $<HTMLInputElement>('patternName').value = file.name
   rt.editDirty = true
   updateEditTitle()
+  emit(editorEvents.loaded)
   runEditor()
 })

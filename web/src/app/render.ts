@@ -20,27 +20,22 @@ export const MAP_SHOW_HELP = {
   pattern:
     'Pattern: the pattern that is playing right now, drawn on this map, so you can see how it will look on your layout. Use the controls below to adjust it.',
 }
+// Firmware 4's "Current Pattern / Rainbow" switch under the Mapper preview: on is Rainbow.
 export function renderMapShow(): void {
-  for (const b of document.querySelectorAll<HTMLButtonElement>('#mapShow button')) {
-    const on = b.dataset.show === rt.mapShow
-    b.classList.toggle('active', on)
-    b.setAttribute('aria-checked', String(on))
-  }
+  $<HTMLInputElement>('mapShowRainbow').checked = rt.mapShow === 'rainbow'
   $('mapShowHelp').textContent = MAP_SHOW_HELP[rt.mapShow]
   $('mapShowName').textContent = rt.mapShow === 'pattern' ? rt.liveName || 'Nothing playing' : ''
   $('mapControlsBox').hidden = rt.mapShow !== 'pattern'
 }
-for (const b of document.querySelectorAll<HTMLButtonElement>('#mapShow button')) {
-  b.addEventListener('click', () => {
-    rt.mapShow = b.dataset.show as typeof rt.mapShow
-    try {
-      localStorage.setItem('pbemu:mapShow', rt.mapShow)
-    } catch {
-      /* ignore */
-    }
-    renderMapShow()
-  })
-}
+$<HTMLInputElement>('mapShowRainbow').addEventListener('change', (e) => {
+  rt.mapShow = (e.target as HTMLInputElement).checked ? 'rainbow' : 'pattern'
+  try {
+    localStorage.setItem('pbemu:mapShow', rt.mapShow)
+  } catch {
+    /* ignore */
+  }
+  renderMapShow()
+})
 
 let lastControlsSig = ''
 export function renderAll(): void {

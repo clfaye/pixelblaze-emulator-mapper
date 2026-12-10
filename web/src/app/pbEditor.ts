@@ -21,6 +21,7 @@ import { renderPatternList } from './patternsTab.ts'
 import { activate, rt } from './runtime.ts'
 import { type SavedPattern, patternById, save, state, uid } from './state.ts'
 import { showTab } from './tabs.ts'
+import { setTarget } from './target.ts'
 import { queuePreview } from './thumbs.ts'
 
 const editor = createCodeEditor($('pbCode'), { pixelblaze: true })
@@ -204,6 +205,17 @@ export function playEditorPattern(): void {
 /** The code open in the Pixelblaze editor (for the controls of a live edit, which isn't saved anywhere yet). */
 export const editorSource = (): string => editor.getValue()
 
+/** Re-measure the Pixelblaze editor (after its box changed size or was shown). */
+export const resizePbEditor = (): void => editor.resize()
+
+/** Open a Pixelblaze pattern in this editor and play it there, like the Patterns tab's Edit. */
+export function editOnDevice(id: string): void {
+  void (async () => {
+    await openOnDevice(id, true)
+    await playOnDevice(id) // like the emulator's Edit: what you edit is what plays
+  })()
+}
+
 export function setupPbEditor(): void {
   editor.onChange(() => {
     if (editor.getValue() === loaded) return // not typed: the text was set, or typed back to what it was
@@ -224,11 +236,9 @@ export function setupPbEditor(): void {
     add(
       'Edit',
       () => {
+        setTarget('pixelblaze') // the Edit tab shows the Pixelblaze's editor
         showTab('edit')
-        void (async () => {
-          await openOnDevice(id, true)
-          await playOnDevice(id) // like the emulator's Edit: what you edit is what plays
-        })()
+        editOnDevice(id)
       },
       'Open it in the Pixelblaze editor (Edit tab)'
     )

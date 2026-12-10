@@ -7,11 +7,26 @@
 
 const VIEW = 266
 const FOCAL = 384
-const DOT_2D = 425
-const DOT_3D = 512
-const SCALE_POW = 1.5
-const MID_2D: [number, number] = [0.4, 0.8]
-const MID_3D: [number, number] = [0.15, 0.25]
+
+/** The preview's look, as firmware 4's "Preview settings" adjust it (previewSettings.ts); the defaults are the
+ * device's own. Shared by every map preview in the app. */
+export const PREVIEW_DEFAULTS = {
+  huePeriodMs: 3600, // the rainbow's hue cycle
+  dotScale2d: 425,
+  dotMid2dStop: 0.4,
+  dotMid2dAlpha: 0.8,
+  modelScale: 0.8,
+  dotScale3d: 512,
+  dotMid3dStop: 0.15,
+  dotMid3dAlpha: 0.25,
+  focalLength: FOCAL,
+  scalePow: 1.5,
+  spinPeriodMs: 25000, // a full turn about the vertical axis
+  nodPeriodMs: 20000, // the slow nod while it spins
+  dragRadPerPx: 0.01,
+}
+export type PreviewSettings = typeof PREVIEW_DEFAULTS
+export const PREVIEW: PreviewSettings = { ...PREVIEW_DEFAULTS }
 
 type Mat = number[] // 16 values; a point maps as x*m0 + y*m4 + z*m8 + m12 (translation in m12..m14)
 
@@ -82,7 +97,9 @@ export function makeProjector(
  */
 export function makeOrbitProjector(
   yaw: number,
-  pitch: number
+  pitch: number,
+  modelScale = 0.8,
+  focal = FOCAL
 ): (x: number, y: number, z: number) => [number, number, number] {
   const cy = Math.cos(yaw),
     sy = Math.sin(yaw),
@@ -98,10 +115,10 @@ export function makeOrbitProjector(
     const by = vy * cp - az * sp,
       bz = vy * sp + az * cp
     // screen: x right, y down; depth grows away from the viewer
-    const e0 = 128 + 0.8 * ax,
-      e1 = 128 - 0.8 * by,
-      e2 = 128 - 0.8 * bz
-    const t = FOCAL / (e2 + FOCAL)
+    const e0 = 128 + modelScale * ax,
+      e1 = 128 - modelScale * by,
+      e2 = 128 - modelScale * bz
+    const t = focal / (e2 + focal)
     return [(e0 - 128) * t + 128, (e1 - 128) * t + 128, t]
   }
 }
@@ -184,8 +201,9 @@ export class MapPreview {
     canvas.addEventListener('pointermove', (e) => {
       if (!this.dragging) return
       if (e.clientX !== this.lastX || e.clientY !== this.lastY) this.view = null
-      this.yaw += 0.01 * (e.clientX - this.lastX)
-      this.pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, this.pitch + 0.01 * (e.clientY - this.lastY)))
+      const k = PREVIEW.dragRadPerPx
+      this.yaw += k * (e.clientX - this.lastX)
+      this.pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, this.pitch + k * (e.clientY - this.lastY)))
       this.lastX = e.clientX
       this.lastY = e.clientY
     })
@@ -198,8 +216,10 @@ export class MapPreview {
   /** Auto-spin: a full turn about the vertical axis every 25 s, with a slow nod (20 s period). */
   private updateSpin(now: number): void {
     if (!this.autoSpin) return
-    this.yaw = (2 * Math.PI * (now % 25000)) / 25000
-    this.pitch = 0.3 + Math.sin((2 * Math.PI * (now % 20000)) / 20000) / 6
+    const spin = PREVIEW.spinPeriodMs,
+      nod = PREVIEW.nodPeriodMs
+    this.yaw = (2 * Math.PI * (now % spin)) / spin
+    this.pitch = 0.3 + Math.sin((2 * Math.PI * (now % nod)) / nod) / 6
   }
 
   /**
@@ -229,13 +249,13 @@ export class MapPreview {
             ? `rgba(${g8(pattern[i * 3])},${g8(pattern[i * 3 + 1])},${g8(pattern[i * 3 + 2])},${alpha})`
             : `rgba(64,64,64,${alpha})`
       : (i: number, alpha: number) => {
-          const [r, g, b] = hsv(now / 3600 + i / count, 1, 1)
+          const [r, g, b] = hsv(now / PREVIEW.huePeriodMs + i / count, 1, 1)
           return `rgba(${GAMMA[Math.round(r * 255)]},${GAMMA[Math.round(g * 255)]},${GAMMA[Math.round(b * 255)]},${alpha})`
         }
     const pulseOn = !pattern
     const raw = (i: number, d: number) => Math.round(world[i * 3 + d] * 65536) / 256 // 0..256
     if (dims === 2) {
-      const p = (Math.sqrt(ratio) * DOT_2D) / Math.sqrt(count)
+      const p = (Math.sqrt(ratio) * PREVIEW.dotScale2d) / Math.sqrt(count)
       for (let i = 0; i < count; i++) {
         const x = raw(i, 0) + 5,
           y = raw(i, 1) + 5
@@ -244,7 +264,7 @@ export class MapPreview {
           : Math.pow((1 + Math.sin(now / (count + 500) - (i / count) * Math.PI * 2)) / 2, count)
         const grad = ctx.createRadialGradient(x, y, (pulse * p) / 4, x, y, p / 2)
         grad.addColorStop(0, color(i, 1))
-        grad.addColorStop(MID_2D[0], color(i, MID_2D[1]))
+        grad.addColorStop(PREVIEW.dotMid2dStop, color(i, PREVIEW.dotMid2dAlpha))
         grad.addColorStop(1, 'rgba(0,0,0,0)')
         ctx.fillStyle = grad
         ctx.fillRect(x - p / 2, y - p / 2, p, p)
@@ -252,9 +272,9 @@ export class MapPreview {
       if (this.labels) this.drawLabels(count, (i) => [raw(i, 0) + 5, raw(i, 1) + 5])
       return
     }
-    const p = ((Math.sqrt(ratio) * DOT_3D) / Math.sqrt(count)) * 1.5
+    const p = ((Math.sqrt(ratio) * PREVIEW.dotScale3d) / Math.sqrt(count)) * 1.5
     this.updateSpin(now)
-    const project = makeOrbitProjector(this.yaw, this.pitch)
+    const project = makeOrbitProjector(this.yaw, this.pitch, PREVIEW.modelScale, PREVIEW.focalLength)
     const line = (a: [number, number, number], b: [number, number, number], style: string, label?: string) => {
       const pa = project(...a),
         pb = project(...b)
@@ -284,13 +304,13 @@ export class MapPreview {
     ctx.globalCompositeOperation = 'lighter'
     for (let i = 0; i < count; i++) {
       const [x, y, tRaw] = project(raw(i, 0), raw(i, 1), raw(i, 2))
-      const t = Math.pow(tRaw, SCALE_POW)
+      const t = Math.pow(tRaw, PREVIEW.scalePow)
       const pulse = !pulseOn
         ? 0
         : Math.pow((1 + Math.sin(now / (10 * count + 1500) - (i / count) * Math.PI * 2)) / 2, count)
       const grad = ctx.createRadialGradient(x, y, ((pulse * p) / 4) * t, x, y, (p / 2) * t)
       grad.addColorStop(0, color(i, 1))
-      grad.addColorStop(MID_3D[0], color(i, MID_3D[1]))
+      grad.addColorStop(PREVIEW.dotMid3dStop, color(i, PREVIEW.dotMid3dAlpha))
       grad.addColorStop(1, 'rgba(0,0,0,0)')
       ctx.fillStyle = grad
       ctx.fillRect(x - (p / 2) * t, y - (p / 2) * t, p * t, p * t)
