@@ -508,6 +508,8 @@ function rowSay(id: string, text: string, kind: Note['kind'] = ''): void {
     }, 8000)
   renderPatternList()
 }
+/** What the last send of a library pattern said in its row (how it went), if anything. */
+export const sendNote = (id: string): string => rowNotes.get(id)?.text ?? ''
 const sending = (id: string): boolean => {
   const n = rowNotes.get(id)
   return !!n?.text && !n.kind

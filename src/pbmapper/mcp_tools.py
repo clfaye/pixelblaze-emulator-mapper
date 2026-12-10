@@ -7,21 +7,27 @@ from typing import Any
 
 INSTRUCTIONS = """\
 You are connected to Pixelblaze Emulator Mapper, a desktop app with a Pixelblaze LED-controller emulator, a pattern
-library, a 3D map editor and (optionally) a connected Pixelblaze. The user is watching the same window.
+library, a 3D map editor and (optionally) connected Pixelblazes. The user is watching the same window.
 
 Start with get_status. Before writing pattern code, read pixelblaze_guide once: Pixelblaze code looks like
 JavaScript but runs in 16.16 fixed point on firmware 2.x/3.x (32-bit floats on firmware 4), which breaks common
-JavaScript tricks. get_status says which firmware the connected Pixelblaze runs.
+JavaScript tricks. get_status says which firmware the connected Pixelblaze runs and which the emulator runs as.
+
+The window is laid out like a firmware 4 Pixelblaze's own page. The menu in the upper left picks the target, the
+Emulator or a Pixelblaze, and every tab shows that one. get_status says which is picked and lists the Pixelblazes
+the app knows; set_target picks one (connecting if needed), as clicking its row in that menu does. The previews
+capture_preview and get_pixel_colors look at, list_palettes and set_speed_palette follow the target. Library
+patterns play in the emulator, so try_pattern, play_pattern and save_pattern switch the app to the Emulator.
 
 A good loop for a new or changed pattern: check_pattern (compiles it in the emulator, and with the
 Pixelblaze's own compiler when one is connected) -> try_pattern (plays it in the Edit tab, not saved) ->
 capture_preview (look at it) -> save_pattern.
 
 Tools that change the Pixelblaze itself (play_on_device, save_to_device, set_device_playlist,
-send_map_to_device) ask the user to allow them in the app window first, unless the user turned that off; if the
-user declines, the tool says so: don't retry it unasked. Its settings, WiFi and firmware (set_device_settings,
-set_device_wifi, device_firmware update) always ask, every time. For WiFi the user types the password in the
-app's window: never ask them for it in the chat."""
+send_map_to_device, set_speed_palette on a Pixelblaze) ask the user to allow them in the app window first, unless
+the user turned that off; if the user declines, the tool says so: don't retry it unasked. Its settings, WiFi and
+firmware (set_device_settings, set_device_wifi, device_firmware update) always ask, every time. For WiFi the user
+types the password in the app's window: never ask them for it in the chat."""
 
 GUIDE = """\
 # Writing Pixelblaze patterns (for this app and a real Pixelblaze)
@@ -31,8 +37,10 @@ GUIDE = """\
   32767, finer steps; bitwise operators use the integer part (exact to 24 bits) and << / >> multiply or divide.
   A pattern written for fixed point (the rules below) runs on both; firmware 4 adds built-ins (end of this guide)
   that 2.x/3.x reject.
-- get_status gives the connected Pixelblaze's firmware. The Pixelblaze's own compiler (check_pattern, when
-  one is connected) is the final word on what compiles there.
+- get_status gives the connected Pixelblaze's firmware and the emulator's mode. The emulator runs as Firmware 3
+  (fixed point, also right for 2.x) or Firmware 4 (floats and firmware 4's functions): set_emulator_firmware
+  switches it, as the menu in the top bar does; it follows a connected Pixelblaze's firmware by itself. The
+  Pixelblaze's own compiler (check_pattern, when one is connected) is the final word on what compiles there.
 
 ## Numbers on firmware 2.x/3.x: 16.16 fixed point
 - Every number is fixed point: range -32768 .. +32767.99998, steps of 1/65536 (about 0.000015).
@@ -80,20 +88,29 @@ GUIDE = """\
 
 ## Firmware 4 only
 - Time: phasorHz(rate), phasorBpm(bpm), phasorSec(s), phasorMin(m), phasorHr(h): 0..1 sawtooths, each with
-  optional (scale, phase); they follow the Pixelblaze's Speed control smoothly (better than time() for that).
-- Palettes: setPalette([pos, r, g, b, ...]) then paint(v, brightness); setPaletteFrom(i) / paletteCount() for its
-  built-in palettes. The Pixelblaze's palette override recolours patterns that use paint() or hsv().
+  optional (scale, phase); they follow the Speed control smoothly (better than time() for that).
+- Speed: each pattern has a Speed, 0.2x to 5x (1x normal), kept with its controls; it scales time for phasors,
+  time() and delta. set_speed_palette sets it for the playing pattern on the target.
+- Palettes: setPalette([pos, r, g, b, ...]) then paint(v, brightness); setPaletteFrom(i) / paletteCount() for the
+  enabled palettes. The device keeps a palette list: eleven built-ins (each can be switched off) and the user's own
+  (ids 1000 and up); list_palettes shows the target's. The palette override (set_speed_palette palette: a palette,
+  "cycle" or "off") recolours the playing pattern when it uses paint() or hsv().
 - Particles: particlesCreate(maxCount, dims), particlesX/Y/Z(p) and particlesRadius(p) to write positions,
   particlesBuild(p) once a frame, then particlesProximity(p, x, y, z) or particlesQuery(p, fn, x, y, z) per pixel.
 - Sound: agc(), tempo(), beatConfidence(), and `export var spectralFlux` (32 onset strengths).
-- Placed inputs (Controls tab on the device): buttonCount(), buttonIsDown(i), rotary(i), touch(i), analog(i)
-  and their X/Y positions on the map.
+- Placed inputs (the Controls tab): buttonCount(), buttonIsDown(i), rotary(i), touch(i), analog(i) and their X/Y
+  positions on the map. In the emulator the user places them on the Controls tab; a Pixelblaze's are read-only
+  there.
 
 ## In this app
+- Tabs, as on a firmware 4 Pixelblaze: Patterns (the library, or the Pixelblaze's saved patterns; send icons
+  save library patterns there), Playlist (a timeline of patterns and seconds), Palettes, Edit, Mapper, Controls
+  (placed inputs; OSC/DMX on a Pixelblaze), Settings, WiFi; plus Map from videos (videos). show_tab opens one.
+  Each shows the target picked in the upper-left menu (set_target).
 - check_pattern runs the code in a scratch emulator on the current map and, when a Pixelblaze is connected,
   through that Pixelblaze's own compiler (the final word on what compiles).
-- The emulator reproduces the device's maths (fixed point for 2.x/3.x, floats for firmware 4, following the
-  connected Pixelblaze), so capture_preview shows what the LEDs would show
+- The emulator reproduces the device's maths (fixed point in Firmware 3 mode, floats in Firmware 4 mode), so
+  capture_preview shows what the LEDs would show
   (screens and LEDs render brightness differently, so judge dim colours on the real LEDs when it matters).
 """
 
@@ -127,6 +144,9 @@ def _tool(
     }
 
 
+# The window's tabs, as web/src/app/tabs.ts lists them (a test checks they match).
+TABS = ("patterns", "playlist", "palettes", "edit", "mapper", "controls", "settings", "wifi", "videos")
+
 _ID = {"type": "string", "description": "The pattern's id (from list_patterns)."}
 _SOURCE = {"type": "string", "description": "Pixelblaze pattern code."}
 
@@ -134,8 +154,10 @@ TOOLS: list[dict[str, Any]] = [
     _tool(
         "get_status",
         "App status",
-        "What the app is doing: the playing pattern, pixel count, map, open tab, preview source, frame rate, any"
-        " pattern error, and the connected Pixelblaze (name, address, pixel count, what it plays).",
+        "What the app is doing: the target (Emulator or a Pixelblaze, picked in the upper-left menu), the playing"
+        " pattern, pixel count, map, open tab, frame rate, any pattern error, the emulator's firmware mode, speed and"
+        " palette, the connected Pixelblaze (name, address, firmware, pixel count, what it plays, speed and palette)"
+        " and the Pixelblazes the app knows.",
         read_only=True,
     ),
     _tool(
@@ -178,15 +200,16 @@ TOOLS: list[dict[str, Any]] = [
     _tool(
         "capture_preview",
         "Look at the preview",
-        "A PNG picture of the preview as it is now: the pattern on the map (2D/3D) or as a strip. The Emulator"
-        " preview, or the Pixelblaze preview (its live LEDs) after set_preview_source pixelblaze. Switches to the"
-        " Patterns tab first when the open tab has no preview.",
+        "A PNG picture of the target's preview as it is now: the pattern on the map (2D/3D) or as a strip. The"
+        " Emulator preview, or the Pixelblaze preview (its live LEDs) when a Pixelblaze is the target (set_target)."
+        " Switches to the Patterns tab first when the open tab has no preview.",
         read_only=True,
     ),
     _tool(
         "get_pixel_colors",
         "Read pixel colours",
-        "The colour of each pixel in the current frame, as [r, g, b] 0..255, in pixel order.",
+        "The colour of each pixel in the current frame, as [r, g, b] 0..255, in pixel order: the emulator's, or"
+        " the Pixelblaze's live LEDs when it is the target.",
         {"limit": {"type": "integer", "minimum": 1, "maximum": 10000, "description": "Only the first N pixels."}},
         read_only=True,
     ),
@@ -203,15 +226,15 @@ TOOLS: list[dict[str, Any]] = [
     _tool(
         "try_pattern",
         "Try code in the emulator",
-        "Put code in the Edit tab and play it (not saved), so capture_preview shows it. Refuses when the user"
-        " has unsaved edits in the editor.",
+        "Put code in the emulator's Edit tab and play it (not saved), so capture_preview shows it; switches the"
+        " app to the Emulator. Refuses when the user has unsaved edits in the editor.",
         {"source": _SOURCE, "name": {"type": "string", "description": "A name to show while it plays."}},
         ["source"],
     ),
     _tool(
         "play_pattern",
         "Play a library pattern",
-        "Play a saved pattern in the emulator.",
+        "Play a saved pattern in the emulator (switches the app to the Emulator).",
         {"id": _ID},
         ["id"],
     ),
@@ -219,7 +242,7 @@ TOOLS: list[dict[str, Any]] = [
         "save_pattern",
         "Save a pattern",
         "Save code to the library: a new pattern, or, with id, replace that pattern's code and/or name."
-        " Plays it afterwards.",
+        " Plays it in the emulator afterwards.",
         {
             "name": {"type": "string", "description": "The pattern's name."},
             "source": _SOURCE,
@@ -238,7 +261,7 @@ TOOLS: list[dict[str, Any]] = [
     _tool(
         "set_control",
         "Set a pattern control",
-        "Move a control (slider, picker, toggle) of the playing pattern. get_status lists them.",
+        "Move a control (slider, picker, toggle) of the pattern playing in the emulator. get_status lists them.",
         {
             "name": {"type": "string", "description": "The control's function name, e.g. sliderSpeed."},
             "values": {
@@ -271,22 +294,40 @@ TOOLS: list[dict[str, Any]] = [
         "set_preview_source",
         "Look at the emulator or the Pixelblaze",
         "Which preview capture_preview and get_pixel_colors look at: the Emulator preview, or the Pixelblaze"
-        " preview (the connected Pixelblaze's live LEDs on its own map). Picking pixelblaze also switches the app"
-        " to the Pixelblaze (its live view runs only while it is picked).",
+        " preview (the connected Pixelblaze's live LEDs on its own map). The previews follow the target, so this"
+        " also switches the app to that one, like set_target without connecting.",
         {"source": {"type": "string", "enum": ["emulator", "pixelblaze"]}},
         ["source"],
     ),
     _tool(
         "show_tab",
         "Open a tab",
-        "Switch the window to a tab so the user sees it.",
-        {"tab": {"type": "string", "enum": ["patterns", "edit", "mapper", "settings", "videos"]}},
+        "Switch the window to a tab so the user sees it (videos is Map from videos). Each tab shows the target.",
+        {"tab": {"type": "string", "enum": list(TABS)}},
         ["tab"],
+    ),
+    _tool(
+        "set_target",
+        "Work on the emulator or a Pixelblaze",
+        "Pick what the app works on, as clicking a row in the upper-left menu does: the Emulator, or a Pixelblaze"
+        " (connected first if needed, which disconnects another; reads it, changes nothing on it). Every tab, the"
+        " header's speed and palette, and the previews the tools look at follow it. Without an address, pixelblaze"
+        " means the connected one, or else the one used last.",
+        {
+            "target": {"type": "string", "enum": ["emulator", "pixelblaze"]},
+            "address": {
+                "type": "string",
+                "description": "The Pixelblaze's IP address (get_status lists the ones the app knows).",
+            },
+        },
+        ["target"],
+        device=True,
     ),
     _tool(
         "connect_device",
         "Connect a Pixelblaze",
-        "Connect the app to a Pixelblaze on the network by IP address (reads it; changes nothing on it).",
+        "Connect the app to a Pixelblaze on the network by IP address (reads it; changes nothing on it) and"
+        " make it the target.",
         {"address": {"type": "string", "description": "e.g. 192.168.1.50"}},
         ["address"],
         device=True,
@@ -312,8 +353,8 @@ TOOLS: list[dict[str, Any]] = [
     _tool(
         "save_to_device",
         "Save to the Pixelblaze",
-        "Save a library pattern among the connected Pixelblaze's patterns (updates its earlier copy). Asks the user"
-        " in the window first.",
+        "Save a library pattern among the connected Pixelblaze's patterns (updates its earlier copy), as the"
+        " Patterns tab's send icon does. Asks the user in the window first.",
         {"id": _ID},
         ["id"],
         device=True,
@@ -363,6 +404,40 @@ TOOLS: list[dict[str, Any]] = [
         device=True,
     ),
     _tool(
+        "set_emulator_firmware",
+        "Emulator firmware mode",
+        "Run the emulator as Firmware 3 (fw3: 16.16 fixed point, as Pixelblaze 2.x and 3.x) or Firmware 4 (fw4:"
+        " 32-bit floats, firmware 4's functions, Speed and Palette), as the top bar's menu does. Saved; what plays"
+        " starts again in the new mode.",
+        {"mode": {"type": "string", "enum": ["fw3", "fw4"]}},
+        ["mode"],
+    ),
+    _tool(
+        "set_speed_palette",
+        "Set speed and palette",
+        "Firmware 4's Speed and palette override for the pattern playing on the target, as the header's Speed and"
+        " Palette do (kept with that pattern's controls). The emulator needs Firmware 4 mode; a Pixelblaze needs"
+        " firmware 4 and asks the user in the window first.",
+        {
+            "speed": {"type": "number", "minimum": 0.2, "maximum": 5, "description": "0.2 to 5; 1 is normal."},
+            "palette": {
+                "type": ["string", "integer"],
+                "description": 'A palette id or name from list_palettes, "cycle" (through the enabled ones) or "off"'
+                " (the pattern's own colours).",
+            },
+        },
+        device=True,
+    ),
+    _tool(
+        "list_palettes",
+        "List palettes",
+        "The target's palettes (the Palettes tab): firmware 4's eleven built-ins and the user's own (ids 1000 and"
+        " up), whether each is enabled (only enabled ones are offered and cycled), and the playing pattern's speed and"
+        " palette.",
+        read_only=True,
+        device=True,
+    ),
+    _tool(
         "get_device_settings",
         "Read the Pixelblaze's settings",
         "All settings the connected Pixelblaze reports (name, LEDs, sequencer, sync, auto-off…), which of them can be"
@@ -409,6 +484,7 @@ _DEVICE_WRITES = {
     "play_on_device",
     "save_to_device",
     "send_map_to_device",
+    "set_speed_palette",
     "set_device_playlist",
     "delete_pattern",
     "set_device_settings",
@@ -421,6 +497,13 @@ def timeout_for(name: str) -> float:
     """Seconds to wait for the page: long for tools that wait for the user's OK or a device."""
     if name in _DEVICE_WRITES:
         return 300.0
-    if name in ("check_pattern", "connect_device", "list_device_patterns", "get_device_playlist"):
+    if name in (
+        "check_pattern",
+        "connect_device",
+        "set_target",
+        "list_device_patterns",
+        "get_device_playlist",
+        "list_palettes",
+    ):
         return 90.0
     return 30.0

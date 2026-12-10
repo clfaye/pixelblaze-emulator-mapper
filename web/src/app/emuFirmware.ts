@@ -203,6 +203,12 @@ function fillEmuPalettes(): void {
 
 const speedText = (v: number) => `${v < 1 ? v.toFixed(2) : v.toFixed(1)}×`
 
+/** Set the playing pattern's speed or palette override in the emulator, as the top bar's Speed and Palette do (saved
+ * with its controls). Firmware 4 mode only: the caller checks emuMode(). */
+export function setEmuFw4(key: 'speed' | 'palette', value: number | null): void {
+  setExtra(key === 'speed' ? SPEED_KEY : PALETTE_KEY, value)
+}
+
 function setExtra(k: typeof SPEED_KEY | typeof PALETTE_KEY, value: number | null): void {
   const key = controlKey()
   const ctl = (state.controls[key] ??= {})

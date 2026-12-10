@@ -215,3 +215,40 @@ def test_every_tool_has_a_page_handler():
     for t in TOOLS:
         if t["name"] != "pixelblaze_guide":
             assert re.search(rf"\n  (async )?{t['name']}\(", ts), t["name"]
+
+
+def test_show_tab_knows_every_tab_of_the_window():
+    """show_tab offers exactly the tabs web/src/app/tabs.ts has (firmware 4's layout plus Map from videos)."""
+    from pathlib import Path
+
+    from pbmapper.mcp_tools import TABS
+
+    ts = (Path(__file__).resolve().parents[1] / "web" / "src" / "app" / "tabs.ts").read_text(encoding="utf-8")
+    block = re.search(r"export const TABS = \[(.*?)\] as const", ts, re.S)
+    assert block is not None
+    assert tuple(re.findall(r"'(\w+)'", block.group(1))) == TABS
+    show = next(t for t in TOOLS if t["name"] == "show_tab")
+    assert show["inputSchema"]["properties"]["tab"]["enum"] == list(TABS)
+    for tab in ("playlist", "palettes", "controls", "wifi"):
+        assert tab in TABS
+
+
+def test_target_and_firmware_4_tools():
+    """The target (Emulator or a Pixelblaze) can be seen and picked; firmware 4's speed, palette and mode have tools,
+    and the one that can change a Pixelblaze waits for the user's answer in the window."""
+    from pbmapper.mcp_tools import GUIDE, INSTRUCTIONS, timeout_for
+
+    by_name = {t["name"]: t for t in TOOLS}
+    target = by_name["set_target"]["inputSchema"]
+    assert target["properties"]["target"]["enum"] == ["emulator", "pixelblaze"] and target["required"] == ["target"]
+    assert "target" in by_name["get_status"]["description"]
+    assert by_name["set_emulator_firmware"]["inputSchema"]["properties"]["mode"]["enum"] == ["fw3", "fw4"]
+    assert by_name["list_palettes"]["annotations"]["readOnlyHint"]
+    assert "asks the user" in by_name["set_speed_palette"]["description"]
+    assert timeout_for("set_speed_palette") == 300.0  # may wait for the user's OK
+    assert timeout_for("set_target") == 90.0  # may connect
+    assert not any("wifi" in n and n != "set_device_wifi" for n in by_name)  # no new WiFi tool
+    for word in ("set_target", "upper left", "set_speed_palette"):
+        assert word in INSTRUCTIONS
+    for word in ("set_emulator_firmware", "list_palettes", "Palettes", "Controls", "Playlist"):
+        assert word in GUIDE
