@@ -66,7 +66,11 @@ export function setEmuMode(mode: NumberMode): void {
 export function showMode(): void {
   const m = emuMode()
   select().value = m
-  $('emuFw4Ctl').hidden = m !== 'fw4'
+  // Always shown, so switching modes doesn't move the row; greyed out and off in Firmware 3 mode.
+  const box = $('emuFw4Ctl')
+  box.classList.toggle('off', m !== 'fw4')
+  box.title = m === 'fw4' ? '' : 'Speed and Palette come with firmware 4: pick Firmware 4 to use them'
+  speedInput().disabled = paletteSelect().disabled = m !== 'fw4'
   lastExtras = ''
   updateFw4Controls()
   renderLine()
@@ -90,17 +94,19 @@ function renderLine(): void {
   const dm = deviceMode()
   if (note) line.append(el('span', { textContent: note }))
   else if (dm && dm !== emuMode()) {
+    // Plain text with a small, clearly labelled button: a whole-line button reading like the mode menu got clicked
+    // by mistake and switched the mode back.
     const b = el('button', {
       cls: 'btn xs',
       type: 'button',
-      textContent: mismatchText(emuMode(), dm),
+      textContent: `Switch to ${modeName(dm)}`,
       title: `Switch the emulator to ${modeName(dm)}, like your Pixelblaze`,
     })
     b.addEventListener('click', () => {
       storeMemory(null)
       setEmuMode(dm)
     })
-    line.append(b)
+    line.append(el('span', { cls: 'muted', textContent: `${mismatchText(emuMode(), dm)} ` }), b)
   }
   line.hidden = !line.childElementCount
 }
@@ -220,9 +226,15 @@ export function setupEmuFirmware(): void {
     updateFw4Controls()
   })
   select().addEventListener('change', () => {
-    storeMemory(null) // the user chose: don't keep an old "no thanks"
+    const chosen: NumberMode = select().value === 'fw4' ? 'fw4' : 'fw3'
+    // The user chose. A mode other than the connected Pixelblaze's is kept as their decision, so the emulator no
+    // longer follows that Pixelblaze back (also after it reconnects); choosing its mode drops that again.
+    const dev = connection.device()
+    const dm = deviceMode()
+    if (dev && dm && dm !== chosen) storeMemory({ device: deviceKey(dev), deviceMode: dm, declined: true })
+    else storeMemory(null)
     note = ''
-    setEmuMode(select().value === 'fw4' ? 'fw4' : 'fw3')
+    setEmuMode(chosen)
   })
   speedInput().addEventListener('input', () => setExtra(SPEED_KEY, speedFromSlider(Number(speedInput().value))))
   speedInput().addEventListener('dblclick', () => setExtra(SPEED_KEY, 1))

@@ -45,6 +45,7 @@ import {
   starts,
   totalMs,
 } from './playlistModel.ts'
+import { sequencerRunning, setSequencerPaused } from './patternsTab.ts'
 import { renderAll } from './render.ts'
 import { activate, emu, rt } from './runtime.ts'
 import { patternById, save, state } from './state.ts'
@@ -255,7 +256,7 @@ function sequencing(): boolean {
     const pl = devicePl()
     return !!pl && pl.mode === 2 && pl.running
   }
-  return state.seqMode === 'playlist' && rt.running && !rt.editorLive && state.playlist.length > 0
+  return state.seqMode === 'playlist' && sequencerRunning() && !rt.editorLive && state.playlist.length > 0
 }
 
 const minMs = () => (onDevice() ? MIN_DEVICE_MS : MIN_MS)
@@ -346,7 +347,7 @@ function playEntry(index: number, offsetMs: number): void {
     return
   }
   state.seqMode = 'playlist'
-  rt.running = true
+  setSequencerPaused(false)
   rt.playlistPos = index
   if (state.activeId !== c.id || rt.editorLive) activate(c.id)
   rt.seqStartedAt = performance.now() - offsetMs
@@ -358,10 +359,8 @@ function togglePlay(): void {
   if (sequencing() || song.playing) {
     song.pause()
     if (onDevice()) void runDevicePlaylist(false)
-    else if (sequencing()) {
-      rt.running = false
-      renderAll()
-    }
+    // Firmware 4's pause: the sequencer stays on this entry, the pattern keeps running.
+    else if (sequencing()) setSequencerPaused(true)
     headMs = currentHead()
     return
   }

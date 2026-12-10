@@ -618,6 +618,13 @@ $('plClear').addEventListener('click', () => {
 let seqPaused = false
 /** Is the emulator's sequencer moving on by itself (not paused)? */
 export const sequencerRunning = (): boolean => rt.running && !seqPaused
+/** Pause or carry on the emulator's sequencer (the Playlist tab's play button uses this too). */
+export function setSequencerPaused(paused: boolean): void {
+  if (paused === seqPaused) return
+  seqPaused = paused
+  if (!paused) rt.seqStartedAt = performance.now()
+  renderAll()
+}
 
 export function renderSeq(): void {
   for (const b of document.querySelectorAll<HTMLButtonElement>('#seqMode button')) {

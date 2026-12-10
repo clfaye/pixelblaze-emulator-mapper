@@ -1656,6 +1656,30 @@
       .iconbtn.danger:hover {
         color: var(--danger);
       }
+      /* The emulator's Firmware menu (a pill like the device page's controls) and Speed / Palette greyed out in
+         Firmware 3 mode. */
+      .hrow2 #emuFwSelect {
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        padding: 1px 8px;
+        background: var(--b2);
+        cursor: pointer;
+      }
+      .hrow2 .emufw4.off label {
+        opacity: 0.4;
+      }
+      /* The emulator's pixel count against its map (pixelWarning.ts), on the Mapper and Edit tabs. */
+      .pixelwarn {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        margin: 6px 0;
+        padding: 6px 8px;
+        border: 1px solid rgba(252, 183, 0, 0.4);
+        border-radius: 6px;
+        background: rgba(252, 183, 0, 0.08);
+      }
       /* ── Patterns tab (firmware 4 look) ── */
       /* One target's parts at a time: the emulator's, or the Pixelblaze's when it is picked in the header. */
       body:not([data-target='pixelblaze']) #tab-patterns .dev-only,
@@ -3800,8 +3824,18 @@
       </div>
       <div class="hrow2">
         <!-- Speed and palette of what plays: the emulator's (emuFirmware.ts) or the Pixelblaze's (header.ts). -->
+        <!-- The emulator's mode first, then Speed and Palette: always in place (greyed out in Firmware 3 mode), so
+             switching modes doesn't move anything. -->
         <span class="emufw" id="emuFwBox">
-          <span id="emuFw4Ctl" class="emufw4" hidden>
+          <select
+            id="emuFwSelect"
+            aria-label="Emulator firmware"
+            title="How the emulator runs patterns: Firmware 3 uses 16.16 fixed point (Pixelblaze 2.x and 3.x), Firmware 4 uses 32-bit floats and firmware 4’s new functions"
+          >
+            <option value="fw3">Firmware 3</option>
+            <option value="fw4">Firmware 4</option>
+          </select>
+          <span id="emuFw4Ctl" class="emufw4">
             <label title="Firmware 4’s speed for this pattern: scales time() and the phasors (double-click for 1×)"
               >Speed
               <input id="emuFwSpeed" type="range" min="0" max="1" step="0.005" value="0.5" aria-label="Speed" />
@@ -3816,14 +3850,6 @@
               ></select
             ></label>
           </span>
-          <select
-            id="emuFwSelect"
-            aria-label="Emulator firmware"
-            title="How the emulator runs patterns: Firmware 3 uses 16.16 fixed point (Pixelblaze 2.x and 3.x), Firmware 4 uses 32-bit floats and firmware 4’s new functions"
-          >
-            <option value="fw3">Firmware 3</option>
-            <option value="fw4">Firmware 4</option>
-          </select>
         </span>
         <span class="emufw4" id="pbHdrFw4" hidden>
           <label title="The Pixelblaze's speed for this pattern: scales time() and the phasors"
