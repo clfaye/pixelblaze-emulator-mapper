@@ -1657,6 +1657,366 @@
       /* ── Playlist tab (firmware 4 look) ── */
       /* ── end Playlist tab ── */
       /* ── Palettes tab (firmware 4 look) ── */
+      #tab-palettes {
+        padding-top: 12px;
+      }
+      #tab-palettes .pal-col {
+        max-width: 576px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        border-radius: 4px;
+      }
+      #tab-palettes .pal-col.over {
+        outline: 2px dashed var(--primary);
+        outline-offset: 4px;
+      }
+      #tab-palettes #palBody {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      #tab-palettes #palBody[hidden],
+      #tab-palettes .pal-field[hidden] {
+        display: none;
+      }
+      #tab-palettes .pal-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      #tab-palettes .btn.soft,
+      #tab-palettes .btn.ghost {
+        height: 32px;
+        padding: 0 12px;
+        font: 600 12px var(--sans);
+        border-radius: 4px;
+        gap: 6px;
+      }
+      #tab-palettes .btn.soft {
+        background: rgba(236, 249, 255, 0.08);
+        border: 1px solid rgba(236, 249, 255, 0.05);
+        color: var(--bc);
+      }
+      #tab-palettes .btn.soft:hover {
+        background: rgba(236, 249, 255, 0.14);
+      }
+      #tab-palettes .btn.ghost {
+        background: none;
+        border: 1px solid transparent;
+        color: var(--bc);
+      }
+      #tab-palettes .btn.ghost:hover {
+        background: rgba(236, 249, 255, 0.08);
+      }
+      #tab-palettes .pal-hint,
+      #tab-palettes .pal-help,
+      #tab-palettes .pal-note {
+        color: rgba(236, 249, 255, 0.6);
+        font-size: 13px;
+        margin: 0;
+        line-height: 1.45;
+      }
+      #tab-palettes .pal-hint a {
+        color: inherit;
+        text-decoration: none;
+      }
+      #tab-palettes .pal-hint a:hover {
+        text-decoration: underline;
+      }
+      #tab-palettes .pal-hint a svg {
+        margin-left: 3px;
+        vertical-align: -1px;
+      }
+      #tab-palettes .pal-err,
+      #tab-palettes .pal-note.err {
+        color: var(--danger);
+        font-size: 13px;
+        margin: 0;
+      }
+      #tab-palettes .pal-field {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      #tab-palettes .pal-field label {
+        font-size: 13px;
+        color: var(--bc);
+      }
+      #tab-palettes .pal-field input,
+      #tab-palettes .pal-stop input[type='number'],
+      #tab-palettes .pal-stop .pal-hex {
+        height: 32px;
+        padding: 0 10px;
+        font-size: 13px;
+        border: 1px solid rgba(236, 249, 255, 0.2);
+        border-radius: 4px;
+        background: var(--b1);
+        color: var(--bc);
+        box-sizing: border-box;
+      }
+      #tab-palettes .pal-field input {
+        width: 100%;
+      }
+      #tab-palettes .pal-field input.bad {
+        border-color: var(--danger);
+      }
+      #tab-palettes .pal-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      #tab-palettes .pal-list.sorting {
+        user-select: none;
+      }
+      #tab-palettes .pal-row {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 8px;
+        border: 1px solid rgba(236, 249, 255, 0.2);
+        border-radius: 4px;
+        background: var(--b1);
+      }
+      #tab-palettes .pal-row.dragging {
+        z-index: 1;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+        cursor: grabbing;
+      }
+      #tab-palettes .pal-bar {
+        flex: none;
+        width: 192px;
+        height: 24px;
+        border-radius: 2px;
+      }
+      #tab-palettes .pal-row.user .pal-bar,
+      #tab-palettes .pal-row.user .pal-name {
+        cursor: pointer;
+      }
+      #tab-palettes .pal-name {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 14px;
+      }
+      #tab-palettes .pal-row input.toggle {
+        width: 36px;
+        height: 20px;
+        border: 1px solid rgba(236, 249, 255, 0.3);
+        background: transparent;
+      }
+      #tab-palettes .pal-row input.toggle::after {
+        top: 3px;
+        left: 3px;
+        width: 12px;
+        height: 12px;
+        background: rgba(236, 249, 255, 0.5);
+      }
+      #tab-palettes .pal-row input.toggle:checked {
+        border-color: var(--primary);
+        background: transparent;
+      }
+      #tab-palettes .pal-row input.toggle:checked::after {
+        left: 19px;
+        background: var(--primary);
+      }
+      #tab-palettes .pal-grip {
+        display: flex;
+        align-items: center;
+        color: rgba(236, 249, 255, 0.5);
+        cursor: grab;
+        touch-action: none;
+        border-radius: 4px;
+      }
+      #tab-palettes .pal-grip:focus-visible {
+        outline: 2px solid var(--bc);
+        outline-offset: 2px;
+      }
+      #tab-palettes .iconbtn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+      }
+      #tab-palettes .pal-confirm {
+        position: absolute;
+        right: 0;
+        top: calc(100% + 4px);
+        z-index: 5;
+        background: var(--b1);
+        border: 1px solid rgba(236, 249, 255, 0.2);
+        border-radius: 8px;
+        padding: 12px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+        font-size: 13px;
+      }
+      #tab-palettes .pal-confirm p {
+        margin: 0;
+      }
+      #tab-palettes .pal-confirm-btns {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      #tab-palettes .pal-confirm .btn {
+        height: 32px;
+        padding: 0 12px;
+        font: 600 12px var(--sans);
+        background: none;
+        border: 1px solid transparent;
+        color: var(--bc);
+      }
+      #tab-palettes .pal-confirm .btn.danger-solid {
+        background: var(--danger);
+        border-color: var(--danger);
+        color: #fff;
+      }
+      /* The gradient editor (a modal, like the device's). */
+      #tab-palettes .pal-editor {
+        width: min(672px, calc(100vw - 32px));
+        height: 90vh;
+        max-height: 90vh;
+        padding: 0;
+        border: 1px solid rgba(236, 249, 255, 0.1);
+        border-radius: 16px;
+        background: var(--b1);
+        color: var(--bc);
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+      }
+      #tab-palettes .pal-editor::backdrop {
+        background: rgba(0, 0, 0, 0.5);
+      }
+      #tab-palettes .pal-ed-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 20px 24px 0;
+      }
+      #tab-palettes .pal-ed-head h3 {
+        margin: 0;
+        font: 700 18px var(--sans);
+      }
+      #tab-palettes .pal-ed-body {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        padding: 16px 24px 24px;
+      }
+      #tab-palettes .pal-ed-strip {
+        position: relative;
+        height: 40px;
+        width: 100%;
+      }
+      #tab-palettes .pal-ed-strip[hidden] {
+        display: none;
+      }
+      #tab-palettes .pal-ed-bar {
+        height: 40px;
+        width: 100%;
+        border-radius: 2px;
+      }
+      #tab-palettes .pal-handle {
+        position: absolute;
+        top: 0;
+        height: 100%;
+        width: 20px;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: ew-resize;
+        touch-action: none;
+      }
+      #tab-palettes .pal-handle:focus-visible {
+        outline: 2px solid var(--bc);
+      }
+      #tab-palettes .pal-line {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 2px;
+        background: #fff;
+        mix-blend-mode: difference;
+      }
+      #tab-palettes .pal-dot {
+        position: relative;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        border: 2px solid #000;
+        box-sizing: border-box;
+      }
+      #tab-palettes .pal-stops {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      #tab-palettes .pal-stop {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      #tab-palettes .pal-stop input[type='number'],
+      #tab-palettes .pal-stop .pal-hex,
+      #tab-palettes .pal-solid {
+        width: 96px;
+      }
+      #tab-palettes .pal-stop .pal-hex {
+        font-family: var(--mono, monospace);
+      }
+      #tab-palettes .pal-solid {
+        font-size: 13px;
+        color: rgba(236, 249, 255, 0.6);
+      }
+      #tab-palettes .pal-stop input[type='color'] {
+        width: 40px;
+        height: 32px;
+        padding: 2px;
+        border: 1px solid rgba(236, 249, 255, 0.2);
+        border-radius: 4px;
+        background: var(--b1);
+        cursor: pointer;
+      }
+      #tab-palettes .pal-addstop {
+        align-self: flex-start;
+      }
+      #tab-palettes .pal-ed-foot {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 4px;
+      }
+      #tab-palettes .pal-problems {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        text-align: right;
+        font-size: 13px;
+        color: rgba(236, 249, 255, 0.6);
+      }
+      #tab-palettes .pal-ed-btns {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+      #tab-palettes .pal-ed-btns .btn.primary {
+        height: 32px;
+        padding: 0 12px;
+        font: 600 12px var(--sans);
+      }
       /* ── end Palettes tab ── */
       /* ── Edit and Mapper tab (firmware 4 look) ── */
       /* ── end Edit and Mapper tab ── */
@@ -2022,7 +2382,75 @@
     <section id="tab-playlist" class="page wide" hidden></section>
 
     <!-- ───────────── Palettes (firmware 4) ───────────── -->
-    <section id="tab-palettes" class="page" hidden></section>
+    <section id="tab-palettes" class="page narrow" hidden>
+      <div id="palDrop" class="pal-col">
+        <div class="pal-actions">
+          <button id="palAdd" class="btn soft" type="button">
+            <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true">
+              <path
+                d="M8 1.5a.75.75 0 0 1 .75.75v5h5a.75.75 0 0 1 0 1.5h-5v5a.75.75 0 0 1-1.5 0v-5h-5a.75.75 0 0 1 0-1.5h5v-5A.75.75 0 0 1 8 1.5"
+              />
+            </svg>
+            Add palette
+          </button>
+          <button id="palImport" class="btn soft" type="button">Import SVG gradient</button>
+          <input id="palFile" type="file" accept=".svg,image/svg+xml" aria-label="Import an SVG gradient" hidden />
+          <span class="pal-hint"
+            >or drag an SVG gradient file here - from
+            <a href="https://phillips.shef.ac.uk/pub/cpt-city/" target="_blank" rel="noopener noreferrer"
+              >cpt-city<svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor" aria-hidden="true">
+                <path
+                  d="M8.6 1.5h5.9v5.9h-1.5V4.06L7.53 9.53 6.47 8.47 11.94 3H8.6zM2.5 3.5h4V5H4v7h7V9.5h1.5v4h-10z"
+                /></svg
+            ></a>
+            or a similar site.</span
+          >
+        </div>
+        <p id="palMsg" class="pal-err" hidden></p>
+        <p id="palNote" class="pal-note" hidden></p>
+        <div id="palBody">
+          <div id="palTimerField" class="pal-field">
+            <label for="palTimer">Palette cycle interval (seconds)</label>
+            <input id="palTimer" type="number" min="0.5" max="600" step="any" />
+            <p class="pal-help">
+              How long each palette holds while the override cycles. The device clamps this to 0.5 to 600 seconds.
+            </p>
+          </div>
+          <div id="palBlendField" class="pal-field">
+            <label for="palBlend">Palette blend duration (ms)</label>
+            <input id="palBlend" type="number" min="0" max="5000" step="1" />
+            <p class="pal-help">
+              How long a palette change takes to crossfade. 0 snaps instantly. The device clamps this to 0 to 5000 ms.
+            </p>
+          </div>
+          <ul id="palBuiltins" class="pal-list"></ul>
+          <p id="palReorderHint" class="pal-hint" hidden>Drag to reorder your palettes.</p>
+          <ul id="palUser" class="pal-list"></ul>
+        </div>
+      </div>
+      <dialog id="palEditor" class="pal-editor" aria-labelledby="palEdTitle">
+        <div class="pal-ed-head">
+          <h3 id="palEdTitle">Edit palette</h3>
+          <button id="palEdClose" class="iconbtn" type="button" aria-label="Close">✕</button>
+        </div>
+        <div class="pal-ed-body">
+          <div class="pal-field">
+            <label for="palEdName">Name</label>
+            <input id="palEdName" type="text" maxlength="31" required />
+          </div>
+          <div id="palEdStrip" class="pal-ed-strip"></div>
+          <ul id="palEdStops" class="pal-stops"></ul>
+          <button id="palEdAddStop" class="btn soft pal-addstop" type="button">Add a color stop</button>
+          <div class="pal-ed-foot">
+            <ul id="palEdProblems" class="pal-problems"></ul>
+            <div class="pal-ed-btns">
+              <button id="palEdCancel" class="btn ghost" type="button">Cancel</button>
+              <button id="palEdSave" class="btn primary" type="button">Save</button>
+            </div>
+          </div>
+        </div>
+      </dialog>
+    </section>
 
     <!-- ───────────── Edit ───────────── -->
     <section id="tab-edit" class="page wide" hidden>

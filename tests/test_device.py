@@ -16,7 +16,7 @@ from hypothesis import strategies as st
 from websockets.sync.server import serve
 
 from pbmapper.bridge import Api
-from pbmapper.device import DeviceError, Pixelblaze, expander
+from pbmapper.device import DeviceError, Pixelblaze, expander, palettes
 from pbmapper.device import protocol as p
 from pbmapper.device.client import DeviceInfo
 from pbmapper.device.pbp import decode_pbp, encode_pbp
@@ -149,6 +149,8 @@ class FakePixelblaze:
         self.saved_playlist = []
         self.ver = "3.70"
         self.expander_body = b""  # the Output Expander table as the device keeps it
+        self.palette_body = b""  # firmware 4's palette list as the device keeps it (none: never changed)
+        self._palette_upload = b""
         self.peers = []
         self.upgrade = {"code": 0}
         self._source_upload = b""
@@ -184,6 +186,11 @@ class FakePixelblaze:
                     conn.send(json.dumps({"ack": 1}))  # firmware 4 acknowledges every piece
                 if msg[0] == expander.CONFIG_TYPE:
                     self.expander_body = msg[2:]
+                if msg[0] == palettes.CONFIG_TYPE:  # its page sends the list's length first
+                    self._palette_upload = (b"" if msg[1] & p.FIRST else self._palette_upload) + msg[2:]
+                    if msg[1] & p.LAST:
+                        size = int.from_bytes(self._palette_upload[:4], "little")
+                        self.palette_body = self._palette_upload[4 : 4 + size]
                 if msg[0] == p.PUT_PIXEL_MAP:
                     self._live_map = (b"" if msg[1] & p.FIRST else getattr(self, "_live_map", b"")) + msg[2:]
                 if msg[1] & p.LAST:
@@ -207,6 +214,9 @@ class FakePixelblaze:
                 conn.send(json.dumps({"activeProgram": self.active}))
                 if self.expander_body:
                     conn.send(bytes([expander.CONFIG_TYPE, p.FIRST | p.LAST]) + self.expander_body)
+                if self.fw4 and self.palette_body:
+                    for f in p.frames(palettes.CONFIG_TYPE, self.palette_body, 100):  # in pieces, to join them
+                        conn.send(f)
             elif "getPeers" in data:
                 conn.send(json.dumps({"peers": self.peers}))
             elif "getUpgradeState" in data:
@@ -1054,6 +1064,61 @@ def test_output_expander_table_with_a_gap_is_refused(fake):
             ]
         )
     assert fake.expander_body == b""
+
+
+def test_firmware_4_palette_list_round_trips(fake):
+    fake.ver = "4.0"
+    pb = fake.client()
+    assert pb.palettes() == palettes.empty()  # never changed: all built-ins on
+    sent = pb.set_palettes(
+        {
+            "disabled": [2, 9],
+            "nextUserId": 0,
+            "user": [
+                {"id": 0, "name": "  Mine  ", "stops": [0, 1, 0, 0, 1, 0, 0, 1]},
+                {"id": 3, "name": "Ä" * 20, "stops": [0.5, 0.25, 0.5, 0.75]},  # 40 bytes: cut to whole characters
+            ],
+        }
+    )
+    assert sent["nextUserId"] == 4 and sent["user"][0]["name"] == "Mine"
+    assert len(fake.palette_body) == 20 + (40 + 32) + (40 + 16)
+    got = pb.palettes()
+    assert got["disabled"] == [2, 9] and got["nextUserId"] == 4
+    assert [u["id"] for u in got["user"]] == [0, 3]
+    assert got["user"][1]["name"] == "Ä" * 15
+    assert got["user"][1]["stops"] == [0.5, 0.25, 0.5, 0.75]
+
+
+def test_palette_list_matches_the_device_pages_bytes():
+    one = {"disabled": [0, 10], "user": [{"id": 7, "name": "A", "stops": [0, 1, 1, 1]}]}
+    body = palettes.pack(palettes.validate(one))
+    assert body[:4] == bytes([1, 0, 0, 0]) and body[4:6] == bytes([1, 4])  # ids 0 and 10 off
+    assert body[12:20] == bytes([8, 0, 0, 0, 1, 0, 0, 0])
+    assert body[20:24] == bytes([7, 0, 0, 0]) and body[24:26] == b"A\0" and body[56:60] == bytes([1, 0, 0, 0])
+    assert palettes.pack_for_sending(palettes.validate({}))[:4] == bytes([20, 0, 0, 0])
+    assert palettes.unpack(body[:-3])["user"] == []  # cut off: read as far as it goes
+    assert palettes.unpack(b"short") == palettes.empty()
+
+
+@pytest.mark.parametrize(
+    ("bad", "words"),
+    [
+        ({"user": [{"id": 0, "name": "", "stops": [0, 0, 0, 0]}]}, "name"),
+        ({"user": [{"id": 0, "name": "x", "stops": []}]}, "one or more"),
+        ({"user": [{"id": 0, "name": "x", "stops": [0, 0, 0, 0] * 17}]}, "at most 16"),
+        ({"user": [{"id": 0, "name": "x", "stops": [0, 2, 0, 0]}]}, "0 to 1"),
+        ({"user": [{"id": 1, "name": "x", "stops": [0, 0, 0, 0]}] * 2}, "Two palettes"),
+        ({"disabled": [64]}, "no built-in"),
+    ],
+)
+def test_bad_palette_lists_are_refused(bad, words):
+    with pytest.raises(ValueError, match=words):
+        palettes.validate(bad)
+
+
+def test_older_firmware_has_no_palette_list(fake):
+    with pytest.raises(DeviceError, match="Only firmware 4"):
+        fake.client().palettes()
 
 
 def test_sync_settings_are_checked():

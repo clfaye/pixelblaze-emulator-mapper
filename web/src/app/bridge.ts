@@ -2,6 +2,7 @@
 // browser there is no bridge: isDesktop() is false and the desktop-only features stay hidden.
 
 import type { SoundSensors } from '../engine/emulator.ts'
+import type { PaletteList } from './paletteList.ts'
 
 export interface DeviceInfo {
   address: string
@@ -245,6 +246,10 @@ export interface PyApi {
   device_wifi_scan(address: string): Promise<{ ssid: string; rssi: number; secure: boolean }[]>
   device_expander(address: string): Promise<ExpanderChannel[]>
   device_set_expander(address: string, channels: ExpanderChannel[]): Promise<ExpanderChannel[]>
+  /** Firmware 4's palette list (device/palettes.py). */
+  device_palettes(address: string): Promise<PaletteList>
+  /** Store a whole new palette list; returns what was sent. */
+  device_set_palettes(address: string, list: PaletteList): Promise<PaletteList>
   device_peers(address: string): Promise<DevicePeer[]>
   device_set_leader(followerAddress: string, leaderId: number): Promise<void>
   device_upgrade(address: string, action: 'state' | 'check' | 'update'): Promise<UpgradeState>

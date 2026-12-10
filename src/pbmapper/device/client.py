@@ -23,7 +23,7 @@ from typing import Any
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import ClientConnection, connect
 
-from pbmapper.device import connlog, expander
+from pbmapper.device import connlog, expander, palettes
 from pbmapper.device import protocol as p
 from pbmapper.device.pbp import VERSION, VERSION_FW4, SavedPattern, decode_pbp, encode_pbp
 from pbmapper.device.settings import validate
@@ -397,6 +397,31 @@ class Pixelblaze:
             if total:
                 ws.send(json.dumps({"pixelCount": total, "save": True}))
                 self._wait_json(ws, "ack", 1.0)
+        return clean
+
+    # -- firmware 4's palettes ----------------------------------------------------------------
+    def palettes(self) -> dict[str, Any]:
+        """Firmware 4's palette list (see palettes.py): built-ins switched off and the user's palettes. A device
+        that never changed them may send none: that reads as all built-ins on and no palettes of its own."""
+        if not self._fw4():
+            raise DeviceError("Only firmware 4 has a palette list.")
+        with self._ws("palettes") as ws:
+            ws.send(json.dumps({"getConfig": True}))
+            body = b""
+            for msg in self._read(ws, time.monotonic() + 3):
+                if isinstance(msg, bytes) and len(msg) >= 2 and msg[0] == palettes.CONFIG_TYPE:
+                    body = (b"" if msg[1] & p.FIRST else body) + msg[2:]
+                    if msg[1] & p.LAST:
+                        return palettes.unpack(body)
+        return palettes.empty()
+
+    def set_palettes(self, config: dict[str, Any]) -> dict[str, Any]:
+        """Store a whole new palette list, as firmware 4's Palettes tab does on every change. Returns what was sent."""
+        clean = palettes.validate(config)
+        if not self._fw4():
+            raise DeviceError("Only firmware 4 has a palette list.")
+        with self._ws("set_palettes") as ws:
+            self._send_frames(ws, palettes.CONFIG_TYPE, palettes.pack_for_sending(clean))
         return clean
 
     def peers(self) -> list[dict[str, Any]]:

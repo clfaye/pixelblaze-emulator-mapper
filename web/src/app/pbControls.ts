@@ -13,9 +13,9 @@ import { devicePlaylistNow, reloadDevicePlaylist } from './devicePlaylist.ts'
 import { readoutListeners, varsListeners } from './liveView.ts'
 import { editorOpen, editorSource, playEditorPattern } from './pbEditor.ts'
 import { type Control, patternControls } from './pbControlList.ts'
+import { paletteMenu } from './palettesTab.ts'
 import { rt } from './runtime.ts'
 import {
-  BUILTIN_PALETTES,
   PALETTE,
   SPEED,
   paletteChoice,
@@ -146,7 +146,8 @@ function fw4Rows(box: HTMLElement): void {
     el('option', { value: 'off', textContent: 'Off' }),
     el('option', { value: 'cycle', textContent: 'Cycle' })
   )
-  for (const [id, name] of BUILTIN_PALETTES) menu.append(el('option', { value: String(id), textContent: name }))
+  for (const [id, name] of paletteMenu('pixelblaze'))
+    menu.append(el('option', { value: String(id), textContent: name }))
   const now = paletteChoice((values as Record<string, unknown>)[PALETTE])
   if (![...menu.options].some((o) => o.value === now))
     menu.append(el('option', { value: now, textContent: `Palette ${now}` })) // one made on the device
