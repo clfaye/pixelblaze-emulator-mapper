@@ -16,7 +16,7 @@ import { code, runEditor, setStatus, updateEditTitle, loadIntoEditor } from './e
 import { previewSource, liveFrame, reloadLiveMap, setSource } from './liveView.ts'
 import { type PaneTab, devicePreviewCanvas } from './devicePreviews.ts'
 import { MAP_EXAMPLES, mapText, refreshMapGutter, saveMap, setMapStatus } from './mapperTab.ts'
-import { kindsOf, libraryTags, renderPatternList } from './patternsTab.ts'
+import { kindsOf, libraryTags, renderPatternList, tagText } from './patternsTab.ts'
 import { renderAll } from './render.ts'
 import { activate, applyMapText, emu, rt } from './runtime.ts'
 import { type SavedPattern, patternById, save, state, uid } from './state.ts'
@@ -51,7 +51,7 @@ function patternInfo(p: SavedPattern): Record<string, unknown> {
   const tags: string[] = []
   for (const t of libraryTags) {
     const x = t(p)
-    if (x) tags.push(x)
+    if (x) tags.push(tagText(x))
   }
   return {
     id: p.id,

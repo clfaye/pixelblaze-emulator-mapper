@@ -18,6 +18,7 @@ import { type IconName, fillIcons, iconButton, moreMenu, setIcon } from './patte
 import { PLAYLIST_MAX, dropIndex, matchesSearch, moveItem } from './patternFilter.ts'
 import { type PreviewGeometry, previewThumb } from './patternPreviews.ts'
 import { onTargetChange, target } from './target.ts'
+import { keepExisting, selectRange, toggleSelected } from './librarySend.ts'
 
 /** Opens the Port to firmware 4 panel with these patterns ticked (portPanel.ts sets it; avoids an import cycle). */
 export let openPortPanel: (ids: string[]) => void = () => {}
@@ -27,10 +28,37 @@ export function setOpenPortPanel(fn: (ids: string[]) => void): void {
 
 export const pendingDelete = new Set<string>()
 
+/** A short tag after a library pattern's name, with an optional small button right after it. */
+export interface LibraryTag {
+  text: string
+  title?: string
+  cls?: string
+  action?: { label: string; title: string; fn: () => void }
+}
+
 /** Other modules' additions to each library pattern: entries for its ⋯ menu (the desktop app adds the Pixelblaze
- * actions), and short tags after its name. */
+ * actions), short tags after its name, icon buttons after Export, and a status line under its buttons. */
 export const libraryMenuItems: ((p: SavedPattern) => [string, () => void, string][])[] = []
-export const libraryTags: ((p: SavedPattern) => string | null)[] = []
+export const libraryTags: ((p: SavedPattern) => LibraryTag | string | null)[] = []
+export const libraryRowActs: ((p: SavedPattern) => HTMLElement[])[] = []
+export const libraryRowNotes: ((p: SavedPattern) => { text: string; kind: '' | 'ok' | 'err' } | null)[] = []
+
+/** The text of a library tag (the AI connector lists them). */
+export const tagText = (t: LibraryTag | string): string => (typeof t === 'string' ? t : t.text)
+
+/**
+ * Select mode (devicePatterns.ts turns it on to send several patterns to the Pixelblaze): each library row shows a
+ * tick box, and clicking a row ticks it instead of playing it (shift-click ticks a run of rows).
+ */
+export const librarySelect: { on: boolean; ids: Set<string>; last: string | null } = {
+  on: false,
+  ids: new Set(),
+  last: null,
+}
+/** Ids of the library patterns the search and filter show now, in order. */
+export let libraryShown: string[] = []
+/** Called after the library's rows are drawn (the Select bar counts them). */
+export const libraryListHooks: (() => void)[] = []
 
 /** The Playing now panel's heading: the pattern the emulator plays. */
 export function renderPreviewPanel(): void {
@@ -134,31 +162,65 @@ export interface RowParts {
   active: boolean
   /** Asked to play, not playing yet (firmware 4 shows a dashed border). */
   busy?: boolean
-  onPlay: () => void
+  onPlay: (e: MouseEvent | KeyboardEvent) => void
   playLabel?: string
+  /** Before the preview (Select mode's tick box). */
+  lead?: HTMLElement
+  /** Ticked in Select mode. */
+  picked?: boolean
+  /** A status line under the buttons ("Saving on …", an error). */
+  note?: { text: string; kind: '' | 'ok' | 'err' } | null
 }
 
 /** A Saved Patterns row, as on firmware 4: preview, then the name above its icon buttons; click it to play. */
 export function patternRow(o: RowParts): HTMLElement {
-  const row = el('div', { cls: 'pt-row' + (o.active ? ' active' : o.busy ? ' busy' : '') })
+  const row = el('div', {
+    cls: 'pt-row' + (o.active ? ' active' : o.busy ? ' busy' : '') + (o.picked ? ' picked' : ''),
+  })
   row.setAttribute('role', 'button')
   row.tabIndex = 0
   row.setAttribute('aria-label', o.playLabel ?? `Play ${o.name}`)
   if (o.active) row.setAttribute('aria-current', 'true')
-  row.addEventListener('click', o.onPlay)
+  row.addEventListener('click', (e) => o.onPlay(e))
   row.addEventListener('keydown', (e) => {
     if ((e.key === 'Enter' || e.key === ' ') && e.target === row) {
       e.preventDefault()
-      o.onPlay()
+      o.onPlay(e)
     }
   })
   const title = el('span', { cls: 'pt-title', textContent: o.name, title: o.name })
   const nameLine = el('div', { cls: 'pt-name' }, title, ...(o.tags ?? []))
   const acts = el('div', { cls: 'pt-acts' }, ...o.acts)
   const body = el('div', { cls: 'pt-body' }, nameLine, acts)
+  if (o.note?.text) {
+    const note = el('div', { cls: 'pt-note small ' + (o.note.kind || 'muted'), textContent: o.note.text })
+    note.setAttribute('role', 'status')
+    body.append(note)
+  }
+  if (o.lead) row.append(o.lead)
   if (o.thumb) row.append(o.thumb)
   row.append(body)
   return row
+}
+
+/** A library tag as drawn after the name. */
+function tagEl(t: LibraryTag | string): HTMLElement {
+  if (typeof t === 'string') return el('span', { cls: 'tag', textContent: t })
+  const tag = el('span', { cls: 'tag' + (t.cls ? ' ' + t.cls : ''), textContent: t.text })
+  if (t.title) tag.title = t.title
+  return tag
+}
+
+/** A tag's small text button, drawn at the end of the row's buttons ("Update it there"). */
+function tagAction(t: LibraryTag | string): HTMLElement[] {
+  if (typeof t === 'string' || !t.action) return []
+  const { label, title, fn } = t.action
+  const b = el('button', { cls: 'btn xs pt-update', type: 'button', textContent: label, title })
+  b.addEventListener('click', (e) => {
+    e.stopPropagation()
+    fn()
+  })
+  return [b]
 }
 
 /** An icon button for a row (see patternIcons.ts). */
@@ -387,8 +449,15 @@ export function renderPatternList(): void {
   if (target() === 'emulator') renderKindChips(state.patterns)
   renderPreviewPanel()
   const shown = state.patterns.filter((p) => shownBySearch(p.name, p.source))
+  libraryShown = shown.map((p) => p.id)
+  if (librarySelect.ids.size)
+    librarySelect.ids = keepExisting(
+      librarySelect.ids,
+      state.patterns.map((p) => p.id)
+    )
   if (!shown.length) {
     box.append(emptyNote(state.patterns.length))
+    for (const fn of libraryListHooks) fn()
     return
   }
   const g = emulatorGeometry()
@@ -403,10 +472,8 @@ export function renderPatternList(): void {
       tags.push(
         el('span', { cls: 'tag fw4', textContent: 'for fw4', title: 'Marked as written for Pixelblaze firmware 4' })
       )
-    for (const tag of libraryTags) {
-      const t = tag(p)
-      if (t) tags.push(el('span', { cls: 'tag', textContent: t }))
-    }
+    const extraTags = libraryTags.flatMap((tag) => tag(p) ?? [])
+    tags.push(...extraTags.map(tagEl))
     let acts: HTMLElement[]
     if (pendingDelete.has(p.id)) {
       acts = confirmDeleteParts(
@@ -437,6 +504,7 @@ export function renderPatternList(): void {
           `Export ${p.name} (.epe, opens on a Pixelblaze's page)`,
           () => void download(`${safeFile(p.name)}.epe`, toEpe(p), 'application/json')
         ),
+        ...libraryRowActs.flatMap((acts) => acts(p)),
         moreMenu(`More for ${p.name}`, [
           [
             'Export code (.js)',
@@ -458,8 +526,19 @@ export function renderPatternList(): void {
             renderPatternList()
           },
           { cls: 'danger' }
-        )
+        ),
+        ...extraTags.flatMap(tagAction)
       )
+    }
+    const picking = librarySelect.on
+    const picked = picking && librarySelect.ids.has(p.id)
+    let lead: HTMLElement | undefined
+    if (picking) {
+      const tick = el('input', { cls: 'pt-check', type: 'checkbox' })
+      tick.checked = picked
+      tick.setAttribute('aria-label', `Select ${p.name}`)
+      tick.tabIndex = -1 // the row itself takes the keyboard (Enter / Space tick it)
+      lead = tick
     }
     box.append(
       patternRow({
@@ -468,10 +547,24 @@ export function renderPatternList(): void {
         tags,
         acts,
         active: isActive,
-        onPlay: () => activate(p.id),
+        lead,
+        picked,
+        note: libraryRowNotes.map((n) => n(p)).find((n) => n?.text) ?? null,
+        playLabel: picking ? `${picked ? 'Untick' : 'Tick'} ${p.name}` : undefined,
+        onPlay: (e) => (picking ? pick(p.id, e.shiftKey) : activate(p.id)),
       })
     )
   }
+  for (const fn of libraryListHooks) fn()
+}
+
+/** Select mode: tick or untick a row (shift: every row from the last one clicked). */
+function pick(id: string, range: boolean): void {
+  librarySelect.ids = range
+    ? selectRange(librarySelect.ids, libraryShown, librarySelect.last, id)
+    : toggleSelected(librarySelect.ids, id)
+  librarySelect.last = id
+  renderPatternList()
 }
 
 // ── The emulator's playlist ──
