@@ -90,6 +90,27 @@ export function applyMapFromState(): string | null {
   return applyMapText(state.mapText)
 }
 
+let wholeMap: { map: number[][]; mode: string; world: Float64Array } | null = null
+/**
+ * The emulator's map for a map preview: its first ``pixelCount`` points as the emulator renders them, or, for a map
+ * longer than the strip, every point (normalized over the whole map, as the device's preview draws its stored map),
+ * so the points the colour frame doesn't reach show at the Unlit level (Preview settings). ``count`` 0: no map.
+ */
+export function previewMap(): { world: Float64Array; count: number } {
+  const map = rt.map
+  const pixels = state.settings.pixelCount
+  if (!map) return { world: emu.normMap, count: 0 }
+  if (map.length <= pixels) return { world: emu.normMap, count: map.length }
+  if (!wholeMap || wholeMap.map !== map || wholeMap.mode !== state.mapMode) {
+    const scratch = new PixelblazeEmulator() // normalizes exactly as the emulator does
+    scratch.setPixelCount(map.length)
+    scratch.setMapMode(state.mapMode)
+    scratch.setMap(map)
+    wholeMap = { map, mode: state.mapMode, world: scratch.normMap }
+  }
+  return { world: wholeMap.world, count: map.length }
+}
+
 /** Install a map (JSON or mapper function) for playback without saving it. Returns an error or null. */
 export function applyMapText(source: string): string | null {
   const text = source.trim()

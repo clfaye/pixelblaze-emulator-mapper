@@ -6,7 +6,7 @@
 import { deviceList } from './devicePatterns.ts'
 import { $, el } from './dom.ts'
 import { codeEditor, loadIntoEditor } from './editTab.ts'
-import { editOnDevice, resizePbEditor } from './pbEditor.ts'
+import { editOnDevice, pbEditorPreview, resizePbEditor } from './pbEditor.ts'
 import { activate, rt } from './runtime.ts'
 import { patternById, state } from './state.ts'
 import { onDevice, onTargetChange } from './target.ts'
@@ -87,15 +87,17 @@ function setupSearch(): void {
   })
 }
 
-let swatchUrl = ''
-/** The Preview swatch and the Name box's empty mark (a few times a second, cheap). */
+const swatchUrls: Record<string, string> = {}
+function setSwatch(id: string, url: string): void {
+  if (swatchUrls[id] === url) return
+  swatchUrls[id] = url
+  $(id).style.backgroundImage = url ? `url("${url}")` : ''
+}
+
+/** The Preview swatches and the Name boxes' empty mark, on both targets' toolbars (a few times a second, cheap). */
 function updateBar(): void {
-  const p = patternById(rt.editingId)
-  const url = p?.preview ?? ''
-  if (url !== swatchUrl) {
-    swatchUrl = url
-    $('editSwatch').style.backgroundImage = url ? `url("${url}")` : ''
-  }
+  setSwatch('editSwatch', patternById(rt.editingId)?.preview ?? '')
+  setSwatch('pbEditSwatch', pbEditorPreview())
   for (const id of ['patternName', 'pbEditName']) {
     const box = $<HTMLInputElement>(id)
     box.classList.toggle('empty', !box.value.trim())

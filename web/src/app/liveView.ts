@@ -25,6 +25,9 @@ export interface LiveGeometry {
   normMap: Float64Array | null
   dims: number
   ratio: number
+  /** A map longer than the strip: every point (normalized over the whole map), for the map preview, which draws
+   * the points past the strip's end at the Unlit level (Preview settings). */
+  whole?: { world: Float64Array; count: number }
 }
 
 type Source = 'emulator' | 'pixelblaze'
@@ -113,6 +116,13 @@ async function loadGeometry(address: string, pixels: number, attempt = 0): Promi
     scratch.setMapMode(m.fit)
     scratch.setMap(raw)
     geom = { pixels, normMap: scratch.normMap, dims, ratio: spanRatio(raw.slice(0, pixels), dims) }
+    if (raw.length > pixels) {
+      const all = new PixelblazeEmulator()
+      all.setPixelCount(raw.length)
+      all.setMapMode(m.fit)
+      all.setMap(raw)
+      geom.whole = { world: all.normMap, count: raw.length }
+    }
   } catch (e) {
     if (geomFor !== key) return
     geom = { pixels, normMap: null, dims: 1, ratio: 1 } // a strip until the map arrives

@@ -4465,8 +4465,8 @@
               class="iconbtn"
               id="exportBtn"
               type="button"
-              title="Download the pattern (.js)"
-              aria-label="Download"
+              title="Export the pattern (.epe, opens on a Pixelblaze's page)"
+              aria-label="Export the pattern"
             >
               <svg viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M7 1h2v7.6l2.6-2.6 1.4 1.4L8 12.4 3 7.4 4.4 6 7 8.6zM2 13h12v2H2z" />
@@ -4507,10 +4507,10 @@
 
           <!-- The Pixelblaze's editor (its own patterns, compiled with its own compiler): pbEditor.ts -->
           <div class="edbar pb-only">
-            <h2 class="edtitle" id="pbEditTitle">Pixelblaze pattern</h2>
-            <button class="btn" id="pbEditReload" type="button" title="Open the pattern the Pixelblaze plays now">
-              Open what it plays
-            </button>
+            <h2 class="edtitle" id="pbEditTitle">New Pattern</h2>
+            <button class="btn" id="pbOpenFile" type="button">Open file</button>
+            <input id="pbFileInput" type="file" accept=".js,.txt,.epe" hidden />
+            <button class="btn" id="pbEditNew" type="button">+ New Pattern</button>
             <button
               class="iconbtn"
               id="pbEditSearch"
@@ -4523,16 +4523,51 @@
               </svg>
             </button>
             <input id="pbEditName" class="edname" type="text" placeholder="Name" aria-label="Pattern name" />
-            <button class="btn primary" id="pbEditSave" type="button">Save</button>
+            <span class="muted small">Preview</span>
+            <span class="edswatch" id="pbEditSwatch" title="The pattern's preview (made when it is saved)"></span>
+            <button class="btn primary" id="pbEditSave" type="button">Save New</button>
+            <button
+              class="iconbtn"
+              id="pbExportBtn"
+              type="button"
+              title="Export the pattern (.epe, opens on a Pixelblaze's page)"
+              aria-label="Export the pattern"
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M7 1h2v7.6l2.6-2.6 1.4 1.4L8 12.4 3 7.4 4.4 6 7 8.6zM2 13h12v2H2z" />
+              </svg>
+            </button>
+            <button
+              class="iconbtn"
+              id="pbEditHistoryBtn"
+              type="button"
+              title="History: the editor's autosaved drafts"
+              aria-label="History"
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path
+                  d="M8 1a7 7 0 1 1-7 7h1.6A5.4 5.4 0 1 0 8 2.6zm-.8 3h1.6v3.7l2.7 1.6-.8 1.4-3.5-2.1zM1 2.5l3 3H1z"
+                />
+              </svg>
+            </button>
+            <button class="btn" id="pbEditReload" type="button" title="Open the pattern the Pixelblaze plays now">
+              Open what it plays
+            </button>
             <button class="btn" id="pbEditSendEmu" type="button">Send to emulator</button>
             <span class="small muted" id="pbEditMsg"></span>
           </div>
+          <div class="edrestore pb-only" id="pbEditRestore" hidden></div>
+          <div class="edhistory card pb-only" id="pbEditHistory" hidden></div>
           <div id="pbEditOff" class="card small muted pb-only" hidden>
             Connect a Pixelblaze (the menu next to the name at the top) to edit its patterns here.
           </div>
           <div id="pbEditBox" class="edcode pb-only" hidden>
-            <div id="pbStatus" class="status muted">
-              Empty. Click Edit on a Pixelblaze pattern (Patterns tab), search (the magnifier), or Open what it plays.
+            <div
+              id="pbStatus"
+              class="status muted"
+              title="Open one of its patterns (the magnifier, or Edit in the Patterns tab), or start a + New Pattern."
+            >
+              Enter a pattern below.
             </div>
             <div id="pbCode" class="ace-host" aria-label="Pixelblaze pattern code"></div>
           </div>

@@ -1,31 +1,38 @@
-// Edit tab, desktop app: the "Pixelblaze editor" next to the emulator's. It holds only what you load into it: Edit on
-// a Pixelblaze pattern (which also plays it there), Open what it plays, or Send to Pixelblaze from the emulator editor;
-// opening the Edit tab loads nothing by itself. Your edits play on the Pixelblaze as you type, like its own web editor
-// (compiled with its own compiler, not saved), and Save keeps them there. Send to emulator / Send to Pixelblaze move
-// the code between the two editors.
+// Edit tab, desktop app: the "Pixelblaze editor" next to the emulator's, with the same toolbar (firmware 4's: Open
+// file, + New Pattern, Switch pattern, Name, Preview, Save, Export, History). It holds only what you load into it:
+// Edit on a Pixelblaze pattern (which also plays it there), Open what it plays, a file, + New Pattern (firmware 4's
+// example, playing at once as on its page), or Send to Pixelblaze from the emulator editor; opening the Edit tab
+// loads nothing by itself. Your edits play on the Pixelblaze as you type, like its own web editor (compiled with its
+// own compiler, not saved), and Save keeps them there. What you type is autosaved as drafts kept per Pixelblaze
+// (editHistory.ts), offered back like the emulator editor's. Send to emulator / Send to Pixelblaze move the code
+// between the two editors.
 
 import { api, message } from './bridge.ts'
 import { createCodeEditor } from './codeEditor.ts'
 import { connection, deviceKey } from './connection.ts'
-import { $ } from './dom.ts'
+import { $, download, safeFile } from './dom.ts'
 import {
   deviceList,
   devicePattern,
+  devicePreview,
   deviceRowExtras,
   forgetDevicePattern,
   linked,
   reloadDevicePatterns,
 } from './devicePatterns.ts'
+import { type EditHistory, createEditHistory } from './editHistory.ts'
+import { NEW_PATTERN_SOURCE } from './editHistoryText.ts'
 import { code, loadIntoEditor } from './editTab.ts'
+import { readPatternFile, toEpe } from './patternFiles.ts'
 import { renderPatternList } from './patternsTab.ts'
 import { activate, rt } from './runtime.ts'
 import { type SavedPattern, patternById, save, state, uid } from './state.ts'
 import { showTab } from './tabs.ts'
-import { setTarget } from './target.ts'
+import { onDevice, setTarget } from './target.ts'
 import { queuePreview } from './thumbs.ts'
 
 const editor = createCodeEditor($('pbCode'), { pixelblaze: true })
-let pid: string | null = null // the device pattern in the editor
+let pid: string | null = null // the device pattern in the editor (null: a new one, or nothing)
 let preview = '' // its preview picture (kept when saving)
 let dirty = false
 let loading = false
@@ -35,10 +42,14 @@ let loaded = ''
 let runId: string | null = null // the id the Pixelblaze plays the last live run under
 let runTimer = 0
 let runs = Promise.resolve()
+let history: EditHistory | null = null
+// The saved code of the device patterns opened or saved here (a draft equal to it isn't offered back).
+const savedSources = new Map<string, string>()
+let sourcesFor = ''
 
-function status(ok: boolean, text: string): void {
+function status(ok: boolean, text: string, tone: '' | 'muted' = ''): void {
   const st = $('pbStatus')
-  st.className = 'status' + (ok ? '' : ' err')
+  st.className = 'status' + (ok ? (tone ? ' ' + tone : '') : ' err')
   st.textContent = text
 }
 
@@ -49,6 +60,28 @@ function say(text: string, kind: '' | 'ok' | 'err' = ''): void {
 }
 
 const nameOf = (id: string): string => deviceList().find((x) => x.id === id)?.name ?? 'pattern'
+const nameBox = () => $<HTMLInputElement>('pbEditName')
+
+/** The title (the pattern's name, or New Pattern; "(unsaved)" after an edit) and the Save button's label. */
+function updateTitle(): void {
+  const saved = pid ? nameOf(pid) : ''
+  $('pbEditTitle').textContent = `${pid ? nameBox().value.trim() || saved : 'New Pattern'}${dirty ? ' (unsaved)' : ''}`
+  $('pbEditSave').textContent = pid ? 'Save' : 'Save New'
+}
+
+/** Put code in the editor as a fresh editing session. */
+function setEditor(source: string, opts: { id: string | null; name: string; preview: string; edited: boolean }): void {
+  pid = opts.id
+  preview = opts.preview
+  editor.setValue(source)
+  // As the editor holds it (it may tidy line endings): only real typing differs. An edited buffer (a file, a draft)
+  // compares with nothing, so it counts as an edit at once.
+  loaded = opts.edited ? '' : editor.getValue()
+  dirty = opts.edited
+  nameBox().value = opts.name
+  updateTitle()
+  history?.endSession()
+}
 
 /** Open a device pattern in the Pixelblaze editor. */
 export async function openOnDevice(id: string, force = false): Promise<void> {
@@ -59,13 +92,8 @@ export async function openOnDevice(id: string, force = false): Promise<void> {
     status(true, `Opening "${nameOf(id)}" from ${dev.name}…`)
     const full = await devicePattern(id) // the copy kept on this computer, or downloaded
     if (!full) throw new Error(`Couldn’t read "${nameOf(id)}" from ${dev.name}.`)
-    pid = id
-    preview = full.preview
-    editor.setValue(full.source)
-    loaded = editor.getValue() // as the editor holds it (it may tidy line endings): only real typing differs
-    dirty = false
-    $<HTMLInputElement>('pbEditName').value = full.name
-    $('pbEditTitle').textContent = full.name
+    setEditor(full.source, { id, name: full.name, preview: full.preview, edited: false })
+    savedSources.set(id, editor.getValue())
     status(true, `"${full.name}" from ${dev.name}. Edits play on the Pixelblaze as you type; Save keeps them there.`)
   } catch (e) {
     status(false, message(e))
@@ -74,27 +102,68 @@ export async function openOnDevice(id: string, force = false): Promise<void> {
   }
 }
 
-/** Play the editor's code on the Pixelblaze without saving it (one run at a time, the latest wins). */
-function runLive(): void {
+/** Play the editor's code on the Pixelblaze without saving it (one run at a time, the latest wins). ``force``: play
+ * it although it wasn't typed in (+ New Pattern's example, as firmware 4 plays it at once). */
+function runLive(force = false): void {
   runs = runs.then(async () => {
     const dev = connection.device()
     const source = editor.getValue()
-    if (!dev || !dirty || source === loaded) return // nothing edited: never run anything on the Pixelblaze
+    if (!dev || (!force && (!dirty || source === loaded))) return // nothing edited: never run anything on the Pixelblaze
+    if (!source.trim()) {
+      status(true, 'Enter a pattern below.', 'muted')
+      return
+    }
     try {
       const bytecode = await connection.compile(source)
       if (editor.getValue() !== source) return // more typing came in: the next run plays that
-      runId = await api().device_run(dev.address, bytecode, $<HTMLInputElement>('pbEditName').value || 'Edited pattern')
-      status(true, `Playing your edit on ${dev.name} (not saved). Save keeps it.`)
+      runId = await api().device_run(dev.address, bytecode, nameBox().value || 'Edited pattern')
+      status(
+        true,
+        force && !dirty
+          ? `Looks ok, the pattern is live on ${dev.name}! (Not saved: name it and Save New.)`
+          : `Playing your edit on ${dev.name} (not saved). Save keeps it.`
+      )
     } catch (e) {
       status(false, message(e))
     }
   })
 }
 
+/** "+ New Pattern", as firmware 4's: its example program, playing on the Pixelblaze, not saved, the Name box empty. */
+function newPattern(): void {
+  if (!connection.device()) return
+  clearTimeout(runTimer)
+  setEditor(NEW_PATTERN_SOURCE, { id: null, name: '', preview: '', edited: false })
+  runLive(true)
+}
+
+async function openFile(f: File): Promise<void> {
+  let file
+  try {
+    file = await readPatternFile(f)
+  } catch (err) {
+    status(false, (err as Error).message)
+    return
+  }
+  setEditor(file.source, { id: null, name: file.name, preview: file.preview ?? '', edited: true })
+  history?.remember()
+  runLive()
+}
+
+/** As firmware 4's download button: an .epe (name, id, code, preview) named after the pattern. */
+function exportPattern(): void {
+  const name = nameBox().value.trim()
+  void download(
+    `${safeFile(name || 'pattern')}.epe`,
+    toEpe({ name, id: pid ?? '', source: editor.getValue(), preview }),
+    'application/json'
+  )
+}
+
 async function saveOnDevice(): Promise<void> {
   const dev = connection.device()
   if (!dev) return
-  const name = $<HTMLInputElement>('pbEditName').value.trim() || 'Untitled pattern'
+  const name = nameBox().value.trim() || 'Untitled pattern'
   try {
     status(true, `Saving "${name}" on ${dev.name}…`)
     const bytecode = await connection.compile(editor.getValue())
@@ -102,11 +171,14 @@ async function saveOnDevice(): Promise<void> {
     forgetDevicePattern(id)
     pid = id
     loaded = editor.getValue()
+    savedSources.set(id, loaded)
     dirty = false
-    $('pbEditTitle').textContent = name
+    nameBox().value = name
+    history?.saved()
     await api().device_play(dev.address, id) // the saved version, not the last live run
     status(true, `Saved "${name}" on ${dev.name}.`)
     await reloadDevicePatterns()
+    updateTitle()
     await connection.refresh()
   } catch (e) {
     status(false, message(e))
@@ -118,7 +190,7 @@ async function saveOnDevice(): Promise<void> {
 function sendToEmulator(): void {
   const dev = connection.device()
   if (!dev) return
-  const name = $<HTMLInputElement>('pbEditName').value.trim() || 'Untitled pattern'
+  const name = nameBox().value.trim() || 'Untitled pattern'
   const source = editor.getValue()
   const key = deviceKey(dev)
   let p: SavedPattern | undefined = (pid ? linked(pid) : undefined) ?? state.patterns.find((x) => x.name === name)
@@ -192,7 +264,7 @@ async function playOnDevice(id: string): Promise<void> {
 /** What the Pixelblaze editor has open, for the notice on the Pixelblaze preview. */
 export function editorOpen(): { pid: string; name: string; runId: string | null; dirty: boolean } | null {
   if (!pid || !connection.usable()) return null
-  return { pid, name: $<HTMLInputElement>('pbEditName').value || nameOf(pid), runId, dirty }
+  return { pid, name: nameBox().value || nameOf(pid), runId, dirty }
 }
 
 /** Play what the Pixelblaze editor has open: the unsaved edit if there is one, else the saved pattern. */
@@ -205,6 +277,9 @@ export function playEditorPattern(): void {
 /** The code open in the Pixelblaze editor (for the controls of a live edit, which isn't saved anywhere yet). */
 export const editorSource = (): string => editor.getValue()
 
+/** The preview picture of the pattern in the Pixelblaze editor ('' for none), for the toolbar's Preview swatch. */
+export const pbEditorPreview = (): string => preview || (pid ? devicePreview(pid) : '')
+
 /** Re-measure the Pixelblaze editor (after its box changed size or was shown). */
 export const resizePbEditor = (): void => editor.resize()
 
@@ -216,15 +291,60 @@ export function editOnDevice(id: string): void {
   })()
 }
 
+/** This Pixelblaze's drafts are kept under its own key; null while none is connected. */
+function historyKey(): string | null {
+  const dev = connection.device()
+  return dev && connection.usable() ? `pbemu:editHistory:pb:${deviceKey(dev)}` : null
+}
+
+function setupHistory(): void {
+  history = createEditHistory({
+    storageKey: historyKey,
+    ids: { bar: 'pbEditRestore', list: 'pbEditHistory', button: 'pbEditHistoryBtn' },
+    showing: () => onDevice() && connection.usable(),
+    source: () => editor.getValue(),
+    name: () => nameBox().value.trim() || (pid ? nameOf(pid) : '') || 'New Pattern',
+    patternId: () => pid,
+    dirty: () => dirty,
+    savedSource: (id) => savedSources.get(id),
+    restore(d) {
+      const id = d.patternId && deviceList().some((x) => x.id === d.patternId) ? d.patternId : null
+      pid = id
+      preview = id ? devicePreview(id) : ''
+      editor.setValue(d.source)
+      loaded = id ? (savedSources.get(id) ?? '') : ''
+      dirty = true
+      nameBox().value = d.name === 'New Pattern' ? '' : d.name
+      updateTitle()
+      runLive()
+    },
+  })
+}
+
 export function setupPbEditor(): void {
   editor.onChange(() => {
     if (editor.getValue() === loaded) return // not typed: the text was set, or typed back to what it was
     dirty = true
+    updateTitle()
+    history?.remember()
     clearTimeout(runTimer)
     runTimer = window.setTimeout(runLive, 800)
   })
   editor.onSave(() => void saveOnDevice())
+  nameBox().addEventListener('input', () => {
+    updateTitle()
+    history?.remember()
+  })
   $('pbEditSave').addEventListener('click', () => void saveOnDevice())
+  $('pbEditNew').addEventListener('click', newPattern)
+  $('pbOpenFile').addEventListener('click', () => $<HTMLInputElement>('pbFileInput').click())
+  $<HTMLInputElement>('pbFileInput').addEventListener('change', (e) => {
+    const input = e.target as HTMLInputElement
+    const f = input.files?.[0]
+    input.value = ''
+    if (f) void openFile(f)
+  })
+  $('pbExportBtn').addEventListener('click', exportPattern)
   $('pbEditReload').addEventListener('click', () => {
     const id = connection.device()?.activeProgramId
     if (id && deviceList().some((x) => x.id === id)) void openOnDevice(id, true)
@@ -243,15 +363,28 @@ export function setupPbEditor(): void {
       'Open it in the Pixelblaze editor (Edit tab)'
     )
   )
+  setupHistory()
   const show = () => {
     const usable = connection.usable() // its own compiler, on firmware 2.x too
     $('pbEditBox').hidden = !usable
     $('pbEditOff').hidden = usable
     $<HTMLButtonElement>('editSendPb').hidden = !usable
+    const key = historyKey()
     if (!usable) {
       pid = null
       dirty = false
+    } else if (key && key !== sourcesFor) {
+      // Another Pixelblaze: the editor starts empty, as firmware 4's page opens (the last one's drafts stay in its
+      // own History).
+      history?.endSession()
+      sourcesFor = key
+      savedSources.clear()
+      clearTimeout(runTimer)
+      history?.reload()
+      setEditor('', { id: null, name: '', preview: '', edited: false })
+      status(true, 'Enter a pattern below.', 'muted')
     }
+    history?.reload()
   }
   connection.onChange(show)
   show()

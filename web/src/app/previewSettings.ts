@@ -1,5 +1,5 @@
 // "Preview settings": the collapsible under the map preview on the Edit and Mapper tabs, as on firmware 4's page.
-// Sliders for how the preview draws (dot sizes and fades, perspective, the spin), grouped General / 2D / 3D, with a
+// Sliders for how the preview draws (the unlit grey, dot sizes and fades, perspective, the spin), grouped General / 2D / 3D, with a
 // reset button; kept in this computer's storage and shared by every map preview (mapPreview.ts's PREVIEW).
 
 import { el } from './dom.ts'
@@ -26,6 +26,14 @@ const GROUPS: [string, Spec[]][] = [
         min: 200,
         max: 20000,
         step: 100,
+      },
+      {
+        key: 'unlit',
+        label: 'Unlit level',
+        help: "Brightness shown for a pixel the color frame doesn't reach, such as a map longer than the strip.",
+        min: 0,
+        max: 255,
+        step: 1,
       },
     ],
   ],
@@ -96,8 +104,16 @@ const GROUPS: [string, Spec[]][] = [
         step: 0.1,
       },
       {
-        key: 'spinPeriodMs',
-        label: 'Spin period (ms)',
+        key: 'spinXPeriodMs',
+        label: 'Spin X period (ms)',
+        help: 'How long the automatic tilt takes to complete one back-and-forth cycle.',
+        min: 1000,
+        max: 60000,
+        step: 500,
+      },
+      {
+        key: 'spinZPeriodMs',
+        label: 'Spin Z period (ms)',
         help: 'How long the automatic turntable spin takes to complete one full rotation.',
         min: 1000,
         max: 60000,
@@ -124,6 +140,10 @@ function load(): void {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(KEY) ?? '{}')
     if (!saved || typeof saved !== 'object') return
+    // Names before firmware 4's: the turntable spin and the nod.
+    const old = saved as Record<string, unknown>
+    if (old.spinZPeriodMs === undefined) old.spinZPeriodMs = old.spinPeriodMs
+    if (old.spinXPeriodMs === undefined) old.spinXPeriodMs = old.nodPeriodMs
     for (const k of Object.keys(PREVIEW_DEFAULTS) as (keyof PreviewSettings)[]) {
       const v = (saved as Record<string, unknown>)[k]
       if (typeof v === 'number' && Number.isFinite(v)) PREVIEW[k] = v
