@@ -32,6 +32,35 @@ export const PALETTE_TIMER_S = 10
 export const PALETTE_BLEND_MS = 0
 
 /**
+ * The palettes the emulator has, like a device's palette list: ``all`` (built-ins, then the user's with ids 1000 and
+ * up) for the override by id, ``enabled`` for cycling, setPaletteFrom and paletteCount, and the cycling times.
+ * Shared by every emulator in the page (palettes are a device setting, not a pattern's); set with setPaletteSet.
+ */
+export interface PaletteSet {
+  all: NamedPalette[]
+  enabled: NamedPalette[]
+  timerS: number
+  blendMs: number
+}
+
+export const paletteSet: PaletteSet = {
+  all: BUILTIN_PALETTES,
+  enabled: BUILTIN_PALETTES,
+  timerS: PALETTE_TIMER_S,
+  blendMs: PALETTE_BLEND_MS,
+}
+
+/** Change the emulator's palettes (omitted parts stay). With none enabled, cycling and setPaletteFrom paint black,
+ * as nothing is there to pick. The device clamps the times to 0.5..600 s and 0..5000 ms; so does this. */
+export function setPaletteSet(next: Partial<PaletteSet>): void {
+  Object.assign(paletteSet, next)
+  const t = Number(paletteSet.timerS)
+  paletteSet.timerS = Number.isFinite(t) ? Math.max(0.5, Math.min(600, t)) : PALETTE_TIMER_S
+  const b = Number(paletteSet.blendMs)
+  paletteSet.blendMs = Number.isFinite(b) ? Math.max(0, Math.min(5000, b)) : PALETTE_BLEND_MS
+}
+
+/**
  * The colour at position v (0..1, already wrapped) of a palette given as position, r, g, b quadruples: linear
  * between the stops around v, the first stop's colour before it and the last one's after. Same rule as the
  * emulator's paint() in firmware 3 mode.
@@ -54,31 +83,36 @@ export function paletteAt(p: number[], v: number, out: number[]): number[] {
 
 const tmp = [0, 0, 0]
 /**
- * The palette override's colour at v. ``override``: null off (returns null), -1 cycling through every built-in
- * palette (one every timerS seconds of ``ms``, blending into the next over the last blendMs), n a palette id.
+ * The palette override's colour at v. ``override``: null off (returns null), -1 cycling through the enabled
+ * palettes (one every timerS seconds of ``ms``, blending into the next over the last blendMs), n a palette id.
  */
 export function overrideColor(
   override: number | null,
   ms: number,
   v: number,
   out: number[],
-  timerS = PALETTE_TIMER_S,
-  blendMs = PALETTE_BLEND_MS
+  set: PaletteSet = paletteSet
 ): number[] | null {
   if (override === null) return null
-  const n = BUILTIN_PALETTES.length
   if (override >= 0) {
-    const p = BUILTIN_PALETTES.find((x) => x.id === override)
+    const p = set.all.find((x) => x.id === override)
     return p ? paletteAt(p.stops, v, out) : null
   }
-  const period = timerS * 1000
+  const list = set.enabled
+  const n = list.length
+  if (!n) {
+    out[0] = out[1] = out[2] = 0
+    return out
+  }
+  const period = set.timerS * 1000
+  const blendMs = Math.min(set.blendMs, period)
   const step = Math.floor(ms / period)
   const i = ((step % n) + n) % n
-  paletteAt(BUILTIN_PALETTES[i].stops, v, out)
+  paletteAt(list[i].stops, v, out)
   const into = ms - step * period - (period - blendMs)
-  if (blendMs > 0 && into > 0) {
+  if (blendMs > 0 && into > 0 && n > 1) {
     const t = into / blendMs
-    paletteAt(BUILTIN_PALETTES[(i + 1) % n].stops, v, tmp)
+    paletteAt(list[(i + 1) % n].stops, v, tmp)
     for (let c = 0; c < 3; c++) out[c] += (tmp[c] - out[c]) * t
   }
   return out

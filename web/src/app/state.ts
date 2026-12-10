@@ -1,6 +1,7 @@
 // Saved patterns, playlist, map and settings, kept in this browser's localStorage.
 
 import { EXAMPLES } from './examples.ts'
+import { type EmuPalettes, defaultEmuPalettes } from './paletteList.ts'
 
 export interface SavedPattern {
   id: string
@@ -59,6 +60,9 @@ export interface State {
   controls: Record<string, Record<string, number[]>>
   /** Pattern sets already added to the library once (see seedPatterns.ts). */
   seeded?: string[]
+  /** The emulator's palette list (Palettes tab): built-ins switched off, the user's palettes, cycle interval and
+   * blend, like firmware 4's. Missing in old saves = the defaults. */
+  palettes?: EmuPalettes
 }
 
 export const STORE_KEY = 'pbemu:state:v2'
@@ -91,6 +95,7 @@ export function defaultState(): State {
       hoverTips: true,
     },
     controls: {},
+    palettes: defaultEmuPalettes(),
   }
 }
 

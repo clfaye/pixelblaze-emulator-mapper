@@ -608,6 +608,20 @@ class Api:
         log.info("set the output expander table on %s: %d outputs", address, len(clean))
         return clean
 
+    def device_palettes(self, address: str) -> dict[str, Any]:
+        """Firmware 4's palette list: {fileVersion, disabled: built-in ids switched off, nextUserId, user: [...]}."""
+        return Pixelblaze(address).palettes()
+
+    def device_set_palettes(self, address: str, config: dict[str, Any]) -> dict[str, Any]:
+        try:
+            clean = Pixelblaze(address).set_palettes(config)
+        except (ValueError, KeyError, TypeError) as e:
+            raise DeviceError(str(e)) from e
+        log.info(
+            "set the palette list on %s: %d own, %d built-ins off", address, len(clean["user"]), len(clean["disabled"])
+        )
+        return clean
+
     def device_peers(self, address: str) -> list[dict[str, Any]]:
         return Pixelblaze(address).peers()
 

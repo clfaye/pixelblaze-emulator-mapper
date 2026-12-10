@@ -31,4 +31,11 @@ export {
   type EmulatorOptions,
   type PixelMap,
 } from './emulator.ts'
-export { BUILTIN_PALETTES } from './palettes.ts'
+export {
+  BUILTIN_PALETTES,
+  type NamedPalette,
+  type PaletteSet,
+  paletteAt,
+  paletteSet,
+  setPaletteSet,
+} from './palettes.ts'

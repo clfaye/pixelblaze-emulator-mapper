@@ -27,6 +27,7 @@ import { setupEmuFirmware, setupFirmwareFollow } from './emuFirmware.ts'
 import { setupPortPanel } from './portPanel.ts'
 import { setupHeader } from './header.ts'
 import { setupPlaylistTab } from './playlistTab.ts'
+import { setupPalettesTab } from './palettesTab.ts'
 
 // Keep --pin-h equal to the pinned header's height, so sticky panels sit just below it.
 {
@@ -59,6 +60,7 @@ try {
   /* storage blocked: start on Patterns */
 }
 boot()
+setupPalettesTab() // before the emulator's palette menu: the emulator's palettes come from the library
 setupEmuFirmware() // the emulator's Firmware 3 / 4 switch, speed and palette (top bar)
 setupPortPanel() // Patterns: Port to firmware 4…
 setupTips()

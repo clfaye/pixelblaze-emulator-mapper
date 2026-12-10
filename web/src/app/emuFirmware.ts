@@ -5,7 +5,6 @@
 // when nothing is at stake, after asking when the emulator editor has unsaved changes; a declined switch leaves a
 // small notice that offers it again. Disconnecting changes nothing.
 
-import { BUILTIN_PALETTES } from '../engine/index.ts'
 import type { NumberMode } from '../engine/fixed.ts'
 import { connection, deviceKey } from './connection.ts'
 import { confirmInline } from './confirmInline.ts'
@@ -21,6 +20,7 @@ import {
   switchedText,
 } from './firmwareFollow.ts'
 import { PALETTE_KEY, SPEED_KEY, fw4Extras, setFw4Extra, sliderFromSpeed, speedFromSlider } from './fw4Controls.ts'
+import { onPalettesChange, paletteMenu } from './palettesTab.ts'
 import { renderPatternList, restart } from './patternsTab.ts'
 import { emu, rt } from './runtime.ts'
 import { save, state } from './state.ts'
@@ -173,7 +173,26 @@ export function updateFw4Controls(): void {
   lastExtras = sig
   if (document.activeElement !== speedInput()) speedInput().value = String(sliderFromSpeed(x.speed))
   $('emuFwSpeedVal').textContent = speedText(x.speed)
-  paletteSelect().value = x.palette === null ? 'off' : String(x.palette)
+  const pal = paletteSelect()
+  fillEmuPalettes()
+  const now = x.palette === null ? 'off' : String(x.palette)
+  if (![...pal.options].some((o) => o.value === now))
+    pal.append(el('option', { value: now, textContent: `Palette: ${now} (switched off)` }))
+  pal.value = now
+}
+
+/** Pattern's own, cycle, and the emulator's enabled palettes (the Palettes tab's list). */
+function fillEmuPalettes(): void {
+  const pal = paletteSelect()
+  const list = paletteMenu('emulator')
+  const sig = JSON.stringify(list)
+  if (pal.dataset.sig === sig) return
+  pal.dataset.sig = sig
+  pal.replaceChildren(
+    el('option', { value: 'off', textContent: 'Palette: pattern’s own' }),
+    el('option', { value: '-1', textContent: 'Palette: cycle all' }),
+    ...list.map(([id, name]) => el('option', { value: String(id), textContent: `Palette: ${name}` }))
+  )
 }
 
 const speedText = (v: number) => `${v < 1 ? v.toFixed(2) : v.toFixed(1)}×`
@@ -194,11 +213,12 @@ function setExtra(k: typeof SPEED_KEY | typeof PALETTE_KEY, value: number | null
 
 export function setupEmuFirmware(): void {
   const pal = paletteSelect()
-  pal.replaceChildren(
-    el('option', { value: 'off', textContent: 'Palette: pattern’s own' }),
-    el('option', { value: '-1', textContent: 'Palette: cycle all' }),
-    ...BUILTIN_PALETTES.map((p) => el('option', { value: String(p.id), textContent: `Palette: ${p.name}` }))
-  )
+  fillEmuPalettes()
+  onPalettesChange(() => {
+    lastExtras = ''
+    fillEmuPalettes()
+    updateFw4Controls()
+  })
   select().addEventListener('change', () => {
     storeMemory(null) // the user chose: don't keep an old "no thanks"
     note = ''

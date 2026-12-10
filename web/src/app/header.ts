@@ -4,14 +4,8 @@
 
 import { connection } from './connection.ts'
 import { $ } from './dom.ts'
-import {
-  BUILTIN_PALETTES,
-  paletteChoice,
-  paletteValue,
-  sliderFromSpeed,
-  speedFromSlider,
-  speedText,
-} from './fw4Controls.ts'
+import { paletteChoice, paletteValue, sliderFromSpeed, speedFromSlider, speedText } from './fw4Controls.ts'
+import { onPalettesChange, paletteMenu } from './palettesTab.ts'
 import { deviceFw4, fw4Listeners, setDeviceFw4 } from './pbControls.ts'
 import { type Target, deviceChanged, onTargetChange, setTarget, target } from './target.ts'
 
@@ -31,10 +25,14 @@ function show(t: Target): void {
   showPbFw4()
 }
 
+/** Off, Cycle and the Pixelblaze's enabled palettes (its Palettes tab's list: built-ins and its own). */
 function fillPalettes(menu: HTMLSelectElement): void {
-  if (menu.options.length) return
-  menu.append(new Option('Off', 'off'), new Option('Cycle', 'cycle'))
-  for (const [id, name] of BUILTIN_PALETTES) menu.append(new Option(name, String(id)))
+  const list = paletteMenu('pixelblaze')
+  const sig = JSON.stringify(list)
+  if (menu.dataset.sig === sig) return
+  menu.dataset.sig = sig
+  menu.replaceChildren(new Option('Off', 'off'), new Option('Cycle', 'cycle'))
+  for (const [id, name] of list) menu.append(new Option(name, String(id)))
 }
 
 /** The Pixelblaze's speed and palette in the header (firmware 4 only, for the pattern it plays). */
@@ -88,6 +86,7 @@ export function setupHeader(): void {
     setDeviceFw4('palette', paletteValue((e.target as HTMLSelectElement).value))
   )
   fw4Listeners.push(showPbFw4)
+  onPalettesChange(showPbFw4)
 
   for (const b of pickerButtons())
     b.addEventListener('click', () => {

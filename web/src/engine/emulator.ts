@@ -5,7 +5,7 @@ import { hsvToRgb } from './color.ts'
 import { PatternError } from './errors.ts'
 import { type NumberMode, ONE, fdiv, fmod, fmul, fromFixed, toFixed } from './fixed.ts'
 import { tokenize } from './lexer.ts'
-import { BUILTIN_PALETTES, overrideColor, paletteAt } from './palettes.ts'
+import { overrideColor, paletteAt, paletteSet } from './palettes.ts'
 import { Parser } from './parser.ts'
 import { Particles } from './particles.ts'
 import { Perlin } from './perlin.ts'
@@ -125,7 +125,7 @@ export class PixelblazeEmulator {
   speed = 1
   /**
    * Firmware 4 mode: the palette override that recolours paint() and hsv(), encoded as the device's "__palette"
-   * control: null off, -1 cycling through the built-in palettes, n the built-in palette with id n.
+   * control: null off, -1 cycling through the enabled palettes, n the palette with id n (palettes.ts paletteSet).
    */
   paletteOverride: number | null = null
   /** Firmware 4's sound helpers (agc, tempo, beatConfidence, spectralFlux), updated each frame in fw4 mode. */
@@ -995,15 +995,20 @@ export class PixelblazeEmulator {
         else setColor(c[0] * brightness, c[1] * brightness, c[2] * brightness)
         return 0
       },
-      // "one of the enabled built-in palettes by index" (all 11 are enabled in the emulator). Out of range wraps,
-      // so stepping through with ++ cycles (not documented).
+      // "one of the enabled palettes by index" (the Palettes tab's list: built-ins switched on, then the user's).
+      // Out of range wraps, so stepping through with ++ cycles (not documented). None enabled: no palette.
       setPaletteFrom: (index = 0) => {
-        const n = BUILTIN_PALETTES.length
+        const list = paletteSet.enabled
+        const n = list.length
+        if (!n) {
+          self.palette = []
+          return 0
+        }
         const i = ((Math.trunc(index) % n) + n) % n || 0
-        self.palette = BUILTIN_PALETTES[i].stops.slice()
+        self.palette = list[i].stops.slice()
         return 0
       },
-      paletteCount: () => BUILTIN_PALETTES.length,
+      paletteCount: () => paletteSet.enabled.length,
       // phasors (the generated code passes the call site first)
       phasorHz: (s: number, rate = 0, scale?: PbValue, phase?: PbValue) => site(s, rate, scale, phase),
       phasorBpm: (s: number, bpm = 0, scale?: PbValue, phase?: PbValue) => site(s, bpm / 60, scale, phase),
