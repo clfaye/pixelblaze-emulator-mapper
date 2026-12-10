@@ -501,7 +501,11 @@ function devHardware(cfg: DeviceControlsConfig): HTMLElement[] {
   ]
   for (const [key, type, title] of lists) {
     const items: HTMLElement[] = []
-    ins[key].forEach((cfgIn, slot) => {
+    // The board's own button is always there (firmware 4's page lists it even when the device keeps no settings
+    // for it, which is how a 4.0 unit comes).
+    const slots: (unknown | null)[] =
+      key === 'buttons' && !ins.buttons[0] ? ['board', ...ins.buttons.slice(1)] : ins[key]
+    slots.forEach((cfgIn, slot) => {
       if (!cfgIn) return
       const binds = bindingsOf(cfg, type, slot)
       const summary = el(
@@ -514,7 +518,17 @@ function devHardware(cfg: DeviceControlsConfig): HTMLElement[] {
         el(
           'div',
           { cls: 'ctlitem' },
-          el('details', {}, summary, el('div', { cls: 'ctlmore' }, hint(wiring(key, cfgIn)), bindingList(binds)))
+          el(
+            'details',
+            {},
+            summary,
+            el(
+              'div',
+              { cls: 'ctlmore' },
+              hint(cfgIn === 'board' ? 'The button on the Pixelblaze itself.' : wiring(key, cfgIn as never)),
+              bindingList(binds)
+            )
+          )
         )
       )
     })
