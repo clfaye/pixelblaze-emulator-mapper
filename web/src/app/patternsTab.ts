@@ -1,15 +1,23 @@
-// Patterns tab: saved patterns, playlist and sequencer.
+// Patterns tab, laid out like firmware 4's: the Patterns Sequencer on top, then Saved Patterns (search, one row per
+// pattern with its preview on the map and icon buttons) and the Playlist (drag to reorder) side by side. This module
+// draws the emulator's side (your library, the emulator's sequencer and playlist) and the shared pieces (rows, the
+// search, drag to reorder); devicePatterns.ts and devicePlaylist.ts draw the Pixelblaze's side with them. Which side
+// shows follows the target picked in the header (target.ts; CSS hides the other side's .emu-only / .dev-only parts).
 
 import { readPatternFile, toEpe } from './patternFiles.ts'
-import { $, download, el, menu, safeFile } from './dom.ts'
+import { $, download, el, safeFile } from './dom.ts'
 import { loadIntoEditor, newEditorBuffer, runEditor } from './editTab.ts'
 import { renderAll } from './render.ts'
-import { activate, rt } from './runtime.ts'
+import { activate, emu, rt } from './runtime.ts'
 import { type PlaylistItem, type SavedPattern, type State, patternById, save, state, uid } from './state.ts'
 import { showTab } from './tabs.ts'
-import { thumbFor } from './thumbs.ts'
+import { hash, queuePreview, thumbKey } from './thumbs.ts'
 import { KINDS, type Kind, matchesKind, patternKinds } from './patternKinds.ts'
 import { compileBadge, compilesIn } from './fwBadges.ts'
+import { type IconName, fillIcons, iconButton, moreMenu, setIcon } from './patternIcons.ts'
+import { PLAYLIST_MAX, dropIndex, matchesSearch, moveItem } from './patternFilter.ts'
+import { type PreviewGeometry, previewThumb } from './patternPreviews.ts'
+import { onTargetChange, target } from './target.ts'
 
 /** Opens the Port to firmware 4 panel with these patterns ticked (portPanel.ts sets it; avoids an import cycle). */
 export let openPortPanel: (ids: string[]) => void = () => {}
@@ -19,18 +27,21 @@ export function setOpenPortPanel(fn: (ids: string[]) => void): void {
 
 export const pendingDelete = new Set<string>()
 
-/** Extra per-pattern controls and labels (the desktop app adds Pixelblaze actions here). */
-export const libraryExtras: ((p: SavedPattern, acts: HTMLElement) => void)[] = []
+/** Other modules' additions to each library pattern: entries for its ⋯ menu (the desktop app adds the Pixelblaze
+ * actions), and short tags after its name. */
+export const libraryMenuItems: ((p: SavedPattern) => [string, () => void, string][])[] = []
 export const libraryTags: ((p: SavedPattern) => string | null)[] = []
-/** The Patterns tab's Emulator preview heading: the pattern it shows. (Edit and the Pixelblaze actions are on each
- * library pattern.) */
+
+/** The Playing now panel's heading: the pattern the emulator plays. */
 export function renderPreviewPanel(): void {
   const p = rt.editorLive ? undefined : patternById(state.activeId)
   $('patPrevName').textContent = p ? p.name : rt.liveName ? `${rt.liveName} (from the editor)` : ''
 }
 
+// ── Search and the kind chips (shared by the emulator's and the Pixelblaze's lists) ──
+
 const FILTER_KEY = 'pbmapper:libFilter'
-type Filter = Kind | 'All'
+export type Filter = Kind | 'All'
 const FILTERS: Filter[] = ['All', ...KINDS]
 let libFilter: Filter = 'All'
 try {
@@ -39,6 +50,10 @@ try {
 } catch {
   /* storage blocked */
 }
+let query = ''
+/** Called when the search text or the kind chip changes (the Pixelblaze's list redraws too). */
+export const searchListeners: (() => void)[] = []
+
 const kindCache = new Map<string, Kind[]>()
 /** 1D / 2D / 3D / Sound for a pattern (from its code; cached per source text). */
 export function kindsOf(source: string): Kind[] {
@@ -51,8 +66,13 @@ export function kindsOf(source: string): Kind[] {
   return k
 }
 
-/** Does a library pattern show under this filter? */
-const matchesFilter = (p: SavedPattern, f: Filter): boolean => matchesKind(kindsOf(p.source), f)
+/** Does a pattern show with the search text and kind chip now picked? ``source`` undefined: code not known here
+ * (it then shows under All only, matched by name). */
+export function shownBySearch(name: string, source: string | undefined, f: Filter = libFilter): boolean {
+  if (!matchesSearch(name, source, query)) return false
+  if (f === 'All') return true
+  return source !== undefined && matchesKind(kindsOf(source), f)
+}
 
 const FILTER_LABEL: Partial<Record<Filter, string>> = { Sound: 'Sound reactive' }
 const FILTER_TITLE: Partial<Record<Filter, string>> = {
@@ -60,18 +80,19 @@ const FILTER_TITLE: Partial<Record<Filter, string>> = {
   Sound: 'Patterns with sound input',
 }
 
-function renderFilterBar(): void {
+/** The kind chips under the search box, with how many of the shown target's patterns each has. */
+export function renderKindChips(patterns: { name: string; source: string | undefined }[]): void {
   const bar = $('libFilter')
-  bar.innerHTML = ''
-  const group = el('div', { cls: 'btn-group' })
+  bar.textContent = ''
   for (const f of FILTERS) {
-    const n = state.patterns.filter((p) => matchesFilter(p, f)).length
+    const n = patterns.filter((p) => shownBySearch(p.name, p.source, f)).length
     const b = el('button', {
-      cls: 'btn xs' + (f === libFilter ? ' primary' : ''),
+      cls: 'pt-chip' + (f === libFilter ? ' active' : ''),
       type: 'button',
-      textContent: `${FILTER_LABEL[f] ?? f} (${n})`,
+      textContent: `${FILTER_LABEL[f] ?? f} ${n}`,
       title: FILTER_TITLE[f] ?? `Patterns with a ${f} render function`,
     })
+    b.setAttribute('aria-pressed', String(f === libFilter))
     b.addEventListener('click', () => {
       libFilter = f
       try {
@@ -79,119 +100,381 @@ function renderFilterBar(): void {
       } catch {
         /* storage blocked */
       }
-      renderPatternList()
+      searchChanged()
     })
-    group.append(b)
+    bar.append(b)
   }
-  bar.append(group)
+}
+
+function searchChanged(): void {
+  renderPatternList()
+  for (const fn of searchListeners) fn()
+}
+
+/** "No patterns match …" or "No patterns yet." under the search box. */
+export function emptyNote(total: number): HTMLElement {
+  const q = query.trim()
+  const text = !total
+    ? 'No patterns yet.'
+    : q
+      ? `No patterns match "${q}"${libFilter === 'All' ? '' : ` among the ${libFilter} ones`}.`
+      : `No ${libFilter} patterns here yet.`
+  return el('p', { cls: 'empty', textContent: text })
+}
+
+// ── Rows (Saved Patterns and Playlist), shared with the Pixelblaze's lists ──
+
+export interface RowParts {
+  name: string
+  thumb: HTMLElement | null
+  /** Small tags after the name (1D / 2D / 3D, "in library"…). */
+  tags?: HTMLElement[]
+  /** Icon buttons and menus, left to right. */
+  acts: HTMLElement[]
+  active: boolean
+  /** Asked to play, not playing yet (firmware 4 shows a dashed border). */
+  busy?: boolean
+  onPlay: () => void
+  playLabel?: string
+}
+
+/** A Saved Patterns row, as on firmware 4: preview, then the name above its icon buttons; click it to play. */
+export function patternRow(o: RowParts): HTMLElement {
+  const row = el('div', { cls: 'pt-row' + (o.active ? ' active' : o.busy ? ' busy' : '') })
+  row.setAttribute('role', 'button')
+  row.tabIndex = 0
+  row.setAttribute('aria-label', o.playLabel ?? `Play ${o.name}`)
+  if (o.active) row.setAttribute('aria-current', 'true')
+  row.addEventListener('click', o.onPlay)
+  row.addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target === row) {
+      e.preventDefault()
+      o.onPlay()
+    }
+  })
+  const title = el('span', { cls: 'pt-title', textContent: o.name, title: o.name })
+  const nameLine = el('div', { cls: 'pt-name' }, title, ...(o.tags ?? []))
+  const acts = el('div', { cls: 'pt-acts' }, ...o.acts)
+  const body = el('div', { cls: 'pt-body' }, nameLine, acts)
+  if (o.thumb) row.append(o.thumb)
+  row.append(body)
+  return row
+}
+
+/** An icon button for a row (see patternIcons.ts). */
+export const rowButton = (
+  name: IconName,
+  label: string,
+  fn: () => void,
+  opts: { disabled?: boolean; cls?: string } = {}
+): HTMLButtonElement => iconButton(name, label, fn, opts)
+
+/** In place of a row's buttons: "Delete X?" with Delete and Cancel (firmware 4 asks in a small pop-up). */
+export function confirmDeleteParts(question: string, yes: () => void, no: () => void): HTMLElement[] {
+  const q = el('span', { cls: 'small pt-ask', textContent: question })
+  const go = el('button', { cls: 'btn xs danger', type: 'button', textContent: 'Delete' })
+  const cancel = el('button', { cls: 'btn xs', type: 'button', textContent: 'Cancel' })
+  go.addEventListener('click', (e) => {
+    e.stopPropagation()
+    yes()
+  })
+  cancel.addEventListener('click', (e) => {
+    e.stopPropagation()
+    no()
+  })
+  return [q, go, cancel]
+}
+
+export const kindTags = (source: string | undefined): HTMLElement[] =>
+  source ? kindsOf(source).map((k) => el('span', { cls: 'tag kind k' + k, textContent: k })) : []
+
+/**
+ * A Playlist row, as on firmware 4: drag handle, seconds box, name, then edit, move to the start and remove.
+ * Clicking the row plays that entry.
+ */
+export function playlistRow(o: {
+  index: number
+  count: number
+  name: string
+  missing?: boolean
+  seconds: number
+  active: boolean
+  list: HTMLElement
+  onPlay: () => void
+  onSeconds: (s: number) => void
+  onEdit: (() => void) | null
+  onMove: (from: number, to: number) => void
+  onRemove: () => void
+  badSeconds: () => void
+}): HTMLElement {
+  const row = el('div', { cls: 'pt-row pt-prow' + (o.active ? ' active' : '') })
+  row.setAttribute('role', 'button')
+  row.tabIndex = 0
+  row.setAttribute('aria-label', `Play ${o.name}`)
+  if (o.active) row.setAttribute('aria-current', 'true')
+  row.addEventListener('click', o.onPlay)
+  row.addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target === row) {
+      e.preventDefault()
+      o.onPlay()
+    }
+  })
+  const grip = iconButton('grip', `Reorder ${o.name}: drag, or arrow keys to move`, () => {}, { cls: 'pt-grip' })
+  sortable(grip, row, o.list, o.index, o.count, o.onMove)
+  const secs = el('input', {
+    type: 'number',
+    min: '1',
+    max: '86400',
+    step: 'any',
+    value: String(Math.round(o.seconds * 10) / 10),
+    title: 'Seconds it plays',
+  })
+  secs.setAttribute('aria-label', `Seconds ${o.name} plays`)
+  secs.addEventListener('click', (e) => e.stopPropagation())
+  secs.addEventListener('keydown', (e) => e.stopPropagation())
+  secs.addEventListener('change', () => {
+    const v = Number(secs.value)
+    if (!(v >= 1 && v <= 86400)) {
+      secs.value = String(o.seconds)
+      o.badSeconds()
+      return
+    }
+    o.onSeconds(v)
+  })
+  const label = el('span', {
+    cls: 'pt-title' + (o.missing ? ' muted' : ''),
+    textContent: o.name,
+    title: o.missing ? 'This pattern isn’t there any more; remove it.' : o.name,
+  })
+  const acts = el(
+    'div',
+    { cls: 'pt-acts' },
+    rowButton('pencil', `Edit ${o.name}`, () => o.onEdit?.(), { disabled: !o.onEdit }),
+    rowButton('arrowUp', `Move ${o.name} to the start of the playlist`, () => o.onMove(o.index, 0), {
+      disabled: o.index === 0,
+    }),
+    rowButton('dash', `Remove ${o.name} from the playlist`, o.onRemove)
+  )
+  row.append(grip, secs, label, acts)
+  return row
+}
+
+/** Drag a playlist row by its handle (or move it with the arrow keys) to reorder. */
+function sortable(
+  grip: HTMLElement,
+  row: HTMLElement,
+  list: HTMLElement,
+  index: number,
+  count: number,
+  onMove: (from: number, to: number) => void
+): void {
+  grip.addEventListener('keydown', (e) => {
+    const to = e.key === 'ArrowUp' ? index - 1 : e.key === 'ArrowDown' ? index + 1 : index
+    if (to === index || to < 0 || to >= count) return
+    e.preventDefault()
+    e.stopPropagation()
+    onMove(index, to)
+  })
+  grip.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    e.stopPropagation()
+    const rows = [...list.querySelectorAll<HTMLElement>(':scope > .pt-prow')]
+    const middles = rows.map((r) => {
+      const b = r.getBoundingClientRect()
+      return b.top + b.height / 2
+    })
+    const step = row.getBoundingClientRect().height + 4 // the list's gap
+    const startY = e.clientY
+    let to = index
+    grip.setPointerCapture(e.pointerId)
+    row.classList.add('dragging')
+    list.classList.add('sorting')
+    const move = (ev: PointerEvent) => {
+      row.style.transform = `translateY(${ev.clientY - startY}px)`
+      to = dropIndex(ev.clientY, middles, index)
+      rows.forEach((r, k) => {
+        if (k === index) return
+        const shift = k > index && k <= to ? -step : k < index && k >= to ? step : 0
+        r.style.transform = shift ? `translateY(${shift}px)` : ''
+      })
+    }
+    const end = (drop: boolean) => {
+      grip.removeEventListener('pointermove', move)
+      for (const r of rows) r.style.transform = ''
+      row.classList.remove('dragging')
+      list.classList.remove('sorting')
+      if (drop && to !== index) onMove(index, to)
+    }
+    grip.addEventListener('pointermove', move)
+    grip.addEventListener('pointerup', () => end(true), { once: true })
+    grip.addEventListener('pointercancel', () => end(false), { once: true })
+  })
+}
+
+/** The playlist heading's "(n of 64)", for the target that shows. */
+export function setPlaylistCount(n: number): void {
+  const c = $('plCount')
+  c.textContent = `(${n} of ${PLAYLIST_MAX})`
+  c.title = `${n} of the ${PLAYLIST_MAX} available playlist slots are taken`
+}
+
+// ── The emulator's Saved Patterns ──
+
+/** The emulator's map for the previews (null: no 2D/3D map, so they show as strips). */
+export function emulatorGeometry(): PreviewGeometry | null {
+  const count = rt.map ? Math.min(rt.map.length, state.settings.pixelCount) : 0
+  if (!count || emu.mapDims < 2 || state.settings.view === '1d') return null
+  return {
+    world: emu.normMap,
+    count,
+    dims: emu.mapDims,
+    ratio: rt.mapRatio,
+    pixels: state.settings.pixelCount,
+    points: rt.map,
+    mapMode: state.mapMode,
+    sig: `emu:${hash(state.mapText)}:${state.mapMode}:${state.settings.pixelCount}:${emu.mapDims}`,
+  }
+}
+
+/** A library pattern's preview: its picture on the emulator's map, live when it is the one playing. */
+function libraryThumb(p: SavedPattern, playing: boolean, g: PreviewGeometry | null): HTMLElement {
+  if (!p.preview || p.previewKey !== thumbKey(p)) queuePreview(p.id) // the strip preview, rebuilt in the background
+  return previewThumb({
+    key: `lib:${p.id}:${thumbKey(p)}`,
+    geometry: g,
+    strip: p.preview,
+    thumbId: p.id,
+    code: () => p.source,
+    controls: state.controls[p.id],
+    numberMode: state.settings.emuFirmware ?? 'fw3',
+    live: playing ? () => emu.colors : undefined,
+  })
+}
+
+function editLibrary(p: SavedPattern): void {
+  activate(p.id, { keepEditor: true })
+  loadIntoEditor(p)
+  showTab('edit')
+}
+
+function cloneLibrary(p: SavedPattern): void {
+  const copy: SavedPattern = { id: uid(), name: `${p.name} copy`, source: p.source, preview: p.preview }
+  if (state.controls[p.id]) state.controls[copy.id] = JSON.parse(JSON.stringify(state.controls[p.id]))
+  state.patterns.splice(state.patterns.indexOf(p) + 1, 0, copy)
+  save()
+  renderPatternList()
+}
+
+function deleteLibrary(p: SavedPattern): void {
+  pendingDelete.delete(p.id)
+  state.patterns = state.patterns.filter((x) => x.id !== p.id)
+  state.playlist = state.playlist.filter((x) => x.id !== p.id)
+  delete state.controls[p.id]
+  if (state.activeId === p.id) state.activeId = state.patterns[0]?.id ?? null
+  if (state.activeId) activate(state.activeId)
+  save()
+  renderAll()
 }
 
 export function renderPatternList(): void {
   const box = $('patternList')
-  box.innerHTML = ''
-  // The library's size, where the Pixelblaze column shows its free storage.
+  box.textContent = ''
+  // The library's size, where the Pixelblaze's side shows its free storage.
   const bytes = state.patterns.reduce((t, p) => t + p.source.length + (p.preview?.length ?? 0), 0)
   $('libSize').textContent =
     `${state.patterns.length} patterns, ${Math.round(bytes / 1024).toLocaleString()} KB on this computer.`
-  renderFilterBar()
+  if (target() === 'emulator') renderKindChips(state.patterns)
   renderPreviewPanel()
-  if (!state.patterns.length) {
-    box.append(el('div', { cls: 'empty', textContent: 'No saved patterns. Click New pattern or Import .js.' }))
-    return
-  }
-  const shown = state.patterns.filter((p) => matchesFilter(p, libFilter))
+  const shown = state.patterns.filter((p) => shownBySearch(p.name, p.source))
   if (!shown.length) {
-    box.append(el('div', { cls: 'empty', textContent: `No ${libFilter} patterns in the library yet.` }))
+    box.append(emptyNote(state.patterns.length))
     return
   }
+  const g = emulatorGeometry()
+  const playlistMode = state.seqMode === 'playlist'
   for (const p of shown) {
     const isActive = p.id === state.activeId && !rt.editorLive
-    const row = el('div', { cls: 'item' + (isActive ? ' active' : '') })
-    const name = el('span', { cls: 'pname', textContent: p.name, title: 'Play this pattern in the emulator' })
-    for (const k of kindsOf(p.source)) name.append(el('span', { cls: 'tag kind k' + k, textContent: k }))
+    const tags = kindTags(p.source)
     // Which emulator modes it compiles in, and whether it's a firmware 4 copy (portPanel.ts).
     const badge = compileBadge(compilesIn(p.source))
-    name.append(el('span', { cls: 'tag fw', textContent: badge.text, title: badge.title }))
+    tags.push(el('span', { cls: 'tag fw', textContent: badge.text, title: badge.title }))
     if (p.firmware === 4)
-      name.append(
+      tags.push(
         el('span', { cls: 'tag fw4', textContent: 'for fw4', title: 'Marked as written for Pixelblaze firmware 4' })
       )
     for (const tag of libraryTags) {
       const t = tag(p)
-      if (t) name.append(el('span', { cls: 'tag', textContent: t }))
+      if (t) tags.push(el('span', { cls: 'tag', textContent: t }))
     }
-    name.addEventListener('click', () => activate(p.id))
-    const acts = el('span', { cls: 'acts' })
-    const btn = (label: string, cls: string, fn: () => void, title = '') => {
-      const b = el('button', { cls: 'btn xs ' + cls, type: 'button', textContent: label, title })
-      b.addEventListener('click', fn)
-      acts.append(b)
-    }
-    btn('+ Playlist', '', () => addToEmulatorPlaylist(p), 'Add it to the end of the emulator’s playlist')
-    btn('Edit', 'primary', () => {
-      activate(p.id, { keepEditor: true })
-      loadIntoEditor(p)
-      showTab('edit')
-    })
-    acts.append(
-      menu('Export ▾', [
-        ['Pattern code (.js)', () => void download(`${safeFile(p.name)}.js`, p.source, 'text/javascript')],
-        [
-          'Pixelblaze export (.epe)',
-          () => void download(`${safeFile(p.name)}.epe`, toEpe(p), 'application/json'),
-          'Opens in the Pixelblaze web page and other tools',
-        ],
-      ])
-    )
-    for (const extra of libraryExtras) extra(p, acts)
+    let acts: HTMLElement[]
     if (pendingDelete.has(p.id)) {
-      btn('Delete from library', 'danger', () => {
-        pendingDelete.delete(p.id)
-        state.patterns = state.patterns.filter((x) => x.id !== p.id)
-        state.playlist = state.playlist.filter((x) => x.id !== p.id)
-        delete state.controls[p.id]
-        if (state.activeId === p.id) state.activeId = state.patterns[0]?.id ?? null
-        if (state.activeId) activate(state.activeId)
-        save()
-        renderAll()
-      })
-      btn('Cancel', '', () => {
-        pendingDelete.delete(p.id)
-        renderPatternList()
-      })
+      acts = confirmDeleteParts(
+        `Delete ${p.name} from your library?`,
+        () => deleteLibrary(p),
+        () => {
+          pendingDelete.delete(p.id)
+          renderPatternList()
+        }
+      )
     } else {
-      acts.append(
-        menu('More ▾', [
+      acts = []
+      // As on firmware 4, + shows while the sequencer plays the playlist.
+      if (playlistMode)
+        acts.push(
+          rowButton(
+            'plus',
+            state.playlist.length >= PLAYLIST_MAX ? 'The playlist is full' : `Add ${p.name} to the playlist`,
+            () => addToEmulatorPlaylist(p),
+            { disabled: state.playlist.length >= PLAYLIST_MAX }
+          )
+        )
+      acts.push(
+        rowButton('pencil', `Edit ${p.name}`, () => editLibrary(p)),
+        rowButton('copy', `Make a copy of ${p.name} just below it`, () => cloneLibrary(p)),
+        rowButton(
+          'download',
+          `Export ${p.name} (.epe, opens on a Pixelblaze's page)`,
+          () => void download(`${safeFile(p.name)}.epe`, toEpe(p), 'application/json')
+        ),
+        moreMenu(`More for ${p.name}`, [
           [
-            'Clone',
-            () => {
-              const copy: SavedPattern = { id: uid(), name: `${p.name} copy`, source: p.source, preview: p.preview }
-              if (state.controls[p.id]) state.controls[copy.id] = JSON.parse(JSON.stringify(state.controls[p.id]))
-              state.patterns.splice(state.patterns.indexOf(p) + 1, 0, copy)
-              save()
-              renderPatternList()
-            },
+            'Export code (.js)',
+            () => void download(`${safeFile(p.name)}.js`, p.source, 'text/javascript'),
+            'Save the pattern’s code as a .js file',
           ],
           [
             'Port to firmware 4…',
             () => openPortPanel([p.id]),
             'Check how it changes with firmware 4’s floats, and save a firmware 4 copy',
           ],
-          [
-            'Delete from library…',
-            () => {
-              pendingDelete.add(p.id)
-              renderPatternList()
-            },
-            'Removes it from this computer (asks again first)',
-          ],
-        ])
+          ...libraryMenuItems.flatMap((items) => items(p)),
+        ]),
+        rowButton(
+          'trash',
+          `Delete ${p.name}`,
+          () => {
+            pendingDelete.add(p.id)
+            renderPatternList()
+          },
+          { cls: 'danger' }
+        )
       )
     }
-    row.append(thumbFor(p), name, acts)
-    box.append(row)
+    box.append(
+      patternRow({
+        name: p.name,
+        thumb: libraryThumb(p, isActive, g),
+        tags,
+        acts,
+        active: isActive,
+        onPlay: () => activate(p.id),
+      })
+    )
   }
 }
+
+// ── The emulator's playlist ──
 
 /** Seconds a newly added playlist entry plays (the same on the emulator and the Pixelblaze). */
 export const PLAYLIST_SECONDS = 60
@@ -204,9 +487,13 @@ function plSay(text: string, kind: '' | 'ok' | 'err' = ''): void {
   m.className = 'small ' + (kind || 'muted')
 }
 
-/** Add a library pattern at the end of the emulator's playlist. */
+/** Add a library pattern at the end of the emulator's playlist (as long as the last entry, like firmware 4). */
 export function addToEmulatorPlaylist(p: SavedPattern): void {
-  state.playlist.push({ id: p.id, seconds: PLAYLIST_SECONDS })
+  if (state.playlist.length >= PLAYLIST_MAX) {
+    plSay(`The playlist is full (${PLAYLIST_MAX} patterns).`, 'err')
+    return
+  }
+  state.playlist.push({ id: p.id, seconds: state.playlist.at(-1)?.seconds ?? PLAYLIST_SECONDS })
   save()
   renderPlaylist()
   plSay(`Added "${p.name}" to the playlist.`, 'ok')
@@ -233,18 +520,25 @@ function span(seconds: number): string {
   return `${r} s`
 }
 
-/** The emulator's playlist, laid out like the Pixelblaze's (devicePlaylist.ts) so the two read the same. */
+/** The emulator's playlist, laid out like firmware 4's (devicePlaylist.ts draws the Pixelblaze's the same way). */
 export function renderPlaylist(): void {
   const box = $('playlist')
-  box.innerHTML = ''
+  box.textContent = ''
   const items = state.playlist.filter((x) => patternById(x.id))
   if (items.length !== state.playlist.length) state.playlist = items // a pattern deleted from the library
+  if (target() === 'emulator') setPlaylistCount(items.length)
   const clear = $<HTMLButtonElement>('plClear')
   clear.hidden = !items.length
   clear.textContent = confirmClear ? 'Really clear?' : 'Clear'
   if (!items.length) {
     box.append(
-      el('div', { cls: 'empty small muted', textContent: 'Empty. Use “+ Playlist” on a pattern below to add it.' })
+      el('p', {
+        cls: 'empty',
+        textContent:
+          state.seqMode === 'playlist'
+            ? 'Empty. Add patterns to it from Saved Patterns (+), and drag to reorder them.'
+            : 'Empty. Set the sequencer to Playlist, then add patterns to it from Saved Patterns (+).',
+      })
     )
     return
   }
@@ -260,60 +554,41 @@ export function renderPlaylist(): void {
   }
   items.forEach((item, k) => {
     const p = patternById(item.id)!
-    const current = k === activeIndex
-    const row = el('div', { cls: 'item' + (current ? ' active' : '') })
-    const thumb = thumbFor(p, () => jumpTo(k), 'Play this entry now')
-    const label = el('span', { cls: 'pname', textContent: `${k + 1}. ${p.name}`, title: 'Play this entry now' })
-    label.style.cursor = 'pointer'
-    label.addEventListener('click', () => jumpTo(k))
-    if (current) label.append(el('span', { cls: 'tag', textContent: 'playing' }))
-    const secs = el('input', {
-      type: 'number',
-      min: '1',
-      max: '86400',
-      step: '1',
-      value: String(Math.round(item.seconds)),
-      title: 'Seconds it plays',
-    })
-    secs.addEventListener('change', () => {
-      const v = Math.round(Number(secs.value))
-      if (!(v >= 1 && v <= 86400)) {
-        plSay('Use 1 to 86400 seconds (24 hours).', 'err')
-        secs.value = String(Math.round(item.seconds))
-        return
-      }
-      set(
-        items.map((x, j) => (j === k ? { ...x, seconds: v } : x)),
-        `"${p.name}" plays for ${span(v)}.`
-      )
-    })
-    const acts = el('span', { cls: 'acts' })
-    const btn = (text: string, title: string, fn: () => void, disabled = false) => {
-      const b = el('button', { cls: 'btn xs', type: 'button', textContent: text, title, disabled })
-      b.addEventListener('click', fn)
-      acts.append(b)
-    }
-    const move = (to: number) => {
-      const next = items.slice()
-      const [it] = next.splice(k, 1)
-      next.splice(to, 0, it!)
-      set(next, 'Moved.')
-    }
-    btn('↑', 'Move up', () => move(k - 1), k === 0)
-    btn('↓', 'Move down', () => move(k + 1), k === items.length - 1)
-    btn('✕', 'Remove from the playlist', () =>
-      set(
-        items.filter((_, j) => j !== k),
-        `Removed "${p.name}".`
-      )
+    box.append(
+      playlistRow({
+        index: k,
+        count: items.length,
+        name: p.name,
+        seconds: item.seconds,
+        active: k === activeIndex,
+        list: box,
+        onPlay: () => jumpTo(k),
+        onSeconds: (v) =>
+          set(
+            items.map((x, j) => (j === k ? { ...x, seconds: v } : x)),
+            `"${p.name}" plays for ${span(v)}.`
+          ),
+        badSeconds: () => plSay('Use 1 to 86400 seconds (24 hours).', 'err'),
+        onEdit: () => editLibrary(p),
+        onMove: (from, to) => {
+          // The entry playing stays the one playing.
+          const playing = items[rt.playlistPos]
+          const next = moveItem(items, from, to)
+          if (playing) rt.playlistPos = Math.max(0, next.indexOf(playing))
+          set(next, 'Moved.')
+        },
+        onRemove: () =>
+          set(
+            items.filter((_, j) => j !== k),
+            `Removed "${p.name}".`
+          ),
+      })
     )
-    row.append(thumb, label, secs, el('span', { cls: 'small muted', textContent: 's' }), acts)
-    box.append(row)
   })
   const total = items.reduce((t, x) => t + x.seconds, 0)
   box.append(
-    el('div', {
-      cls: 'empty small muted',
+    el('p', {
+      cls: 'empty',
       textContent: `${items.length} pattern${items.length === 1 ? '' : 's'}, ${span(total)} round.`,
     })
   )
@@ -337,17 +612,42 @@ $('plClear').addEventListener('click', () => {
   plSay('The playlist is empty.', 'ok')
 })
 
-// Sequencer
+// ── The emulator's sequencer ──
+
+/** Firmware 4's Pause holds the sequencer on its pattern (the pattern keeps running). */
+let seqPaused = false
+/** Is the emulator's sequencer moving on by itself (not paused)? */
+export const sequencerRunning = (): boolean => rt.running && !seqPaused
+
 export function renderSeq(): void {
-  for (const b of document.querySelectorAll<HTMLButtonElement>('#seqMode button'))
-    b.classList.toggle('active', b.dataset.mode === state.seqMode)
-  $('seqPlay').textContent = rt.running ? '⏸ Pause' : '▶ Play'
-  $<HTMLInputElement>('shuffleSecs').value = String(state.shuffleSeconds)
-  $<HTMLInputElement>('fadeSecs').value = String(state.fadeSeconds ?? 0)
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#seqMode button')) {
+    const on = b.dataset.mode === state.seqMode
+    b.classList.toggle('active', on)
+    b.setAttribute('aria-pressed', String(on))
+  }
+  const off = state.seqMode === 'off'
+  const playlist = state.seqMode === 'playlist'
+  ;($('seqPlay').parentElement as HTMLElement).hidden = off
+  $('seqRestart').hidden = !playlist
+  $('seqPrev').hidden = !playlist
+  const play = $('seqPlay')
+  setIcon(play, seqPaused ? 'play' : 'pause')
+  play.title = seqPaused ? 'Play: carry on with the sequencer' : 'Pause: stay on this pattern'
+  play.setAttribute('aria-label', seqPaused ? 'Play' : 'Pause')
+  $('seqRestart').title = 'Restart the playlist from its first entry'
+  $('seqPrev').title = 'Previous entry'
+  $('seqNext').title = playlist ? 'Next entry' : 'Next pattern (a random one when shuffling)'
+  $('shuffleBox').hidden = state.seqMode !== 'shuffle'
+  $('fadeBox').hidden = off
+  const secs = $<HTMLInputElement>('shuffleSecs')
+  if (document.activeElement !== secs) secs.value = String(state.shuffleSeconds)
+  const fade = $<HTMLInputElement>('fadeSecs')
+  if (document.activeElement !== fade) fade.value = String(state.fadeSeconds ?? 0)
 }
 for (const b of document.querySelectorAll<HTMLButtonElement>('#seqMode button')) {
   b.addEventListener('click', () => {
     state.seqMode = b.dataset.mode as State['seqMode']
+    seqPaused = false
     rt.seqStartedAt = performance.now()
     if (state.seqMode === 'playlist' && state.playlist.length) {
       rt.playlistPos = 0
@@ -380,21 +680,27 @@ export function step(dir: 1 | -1): void {
   } else i = (i + dir + state.patterns.length) % state.patterns.length
   activate(state.patterns[i].id)
 }
+/** Start what plays again from the beginning (the editor's code or the library pattern). */
 export const restart = () => {
   if (rt.editorLive) runEditor()
   else if (state.activeId) activate(state.activeId, { keepEditor: true })
 }
-export const togglePlay = () => {
-  rt.running = !rt.running
-  renderSeq()
-}
-$('seqRestart').addEventListener('click', restart)
+$('seqRestart').addEventListener('click', () => jumpTo(0))
 $('seqPrev').addEventListener('click', () => step(-1))
 $('seqNext').addEventListener('click', () => step(1))
-$('seqPlay').addEventListener('click', togglePlay)
+$('seqPlay').addEventListener('click', () => {
+  seqPaused = !seqPaused
+  if (!seqPaused) {
+    // Playing again in Playlist mode goes back to the playlist's entry if something else was picked meanwhile.
+    const entry = state.playlist[rt.playlistPos]
+    if (state.seqMode === 'playlist' && entry && entry.id !== state.activeId) jumpTo(rt.playlistPos)
+    rt.seqStartedAt = performance.now()
+  }
+  renderAll()
+})
 
 export function tickSequencer(now: number): void {
-  if (!rt.running || rt.editorLive) return
+  if (!rt.running || rt.editorLive || seqPaused) return
   const elapsed = (now - rt.seqStartedAt) / 1000
   if (state.seqMode === 'shuffle' && elapsed >= state.shuffleSeconds) step(1)
   else if (state.seqMode === 'playlist' && state.playlist.length) {
@@ -403,10 +709,18 @@ export function tickSequencer(now: number): void {
   }
 }
 
+// ── The heading's buttons, the search box ──
+
 $('newPattern').addEventListener('click', () => {
   newEditorBuffer()
   showTab('edit')
 })
+// The ⋯ menu's buttons close it after a choice.
+for (const b of document.querySelectorAll<HTMLButtonElement>('#tab-patterns h2 details.pt-more button'))
+  b.addEventListener('click', () => {
+    const d = b.closest('details')
+    if (d) d.open = false
+  })
 $('importPattern').addEventListener('click', () => $<HTMLInputElement>('importFile').click())
 $<HTMLInputElement>('importFile').addEventListener('change', async (e) => {
   const files = Array.from((e.target as HTMLInputElement).files ?? [])
@@ -426,4 +740,14 @@ $<HTMLInputElement>('importFile').addEventListener('change', async (e) => {
   $('importMsg').className = 'small ' + (problems.length ? 'err' : 'muted')
   save()
   renderPatternList()
+})
+$<HTMLInputElement>('patSearch').addEventListener('input', (e) => {
+  query = (e.target as HTMLInputElement).value
+  searchChanged()
+})
+fillIcons($('tab-patterns'))
+// The tab shows the picked target's lists: draw them again when it changes.
+onTargetChange(() => {
+  pendingDelete.clear()
+  renderAll()
 })

@@ -1653,6 +1653,433 @@
         color: var(--danger);
       }
       /* ── Patterns tab (firmware 4 look) ── */
+      /* One target's parts at a time: the emulator's, or the Pixelblaze's when it is picked in the header. */
+      body:not([data-target='pixelblaze']) #tab-patterns .dev-only,
+      body[data-target='pixelblaze'] #tab-patterns .emu-only,
+      #tab-patterns [hidden] {
+        display: none !important;
+      }
+      #tab-patterns.page {
+        padding-top: 6px;
+      }
+      /* A centred column like firmware 4's, with the Playing now panel in the margin beside it. */
+      .pt-wrap {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 940px) minmax(0, 1fr);
+        gap: 24px;
+        align-items: start;
+      }
+      .pt-main {
+        grid-column: 2;
+        min-width: 0;
+      }
+      .pt-side {
+        grid-column: 3;
+        max-width: 300px;
+        position: sticky;
+        top: calc(var(--pin-h, 0px) + 8px);
+        max-height: calc(100vh - var(--pin-h, 0px) - 16px);
+        overflow-y: auto;
+      }
+      .pt-side .pt-h {
+        margin-top: 4px;
+      }
+      @media (max-width: 1560px) {
+        .pt-wrap {
+          grid-template-columns: minmax(0, 940px) 270px;
+          justify-content: center;
+        }
+        .pt-main {
+          grid-column: 1;
+        }
+        .pt-side {
+          grid-column: 2;
+        }
+      }
+      @media (max-width: 1100px) {
+        .pt-wrap {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .pt-side {
+          grid-column: 1;
+          grid-row: 1;
+          position: static;
+          max-width: none;
+          max-height: none;
+        }
+      }
+      .pt-h {
+        font: 500 16px var(--sans);
+        color: var(--bc);
+        margin: 18px 0 10px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .pt-seq > .pt-h {
+        margin-top: 6px;
+      }
+      .pt-seqrow {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 4px;
+      }
+      /* Joined buttons (daisyUI's join): Off / Shuffle All / Playlist, and the playback buttons. */
+      .pt-join {
+        display: inline-flex;
+      }
+      .pt-join > .btn {
+        border-radius: 0;
+        margin: 0;
+        height: 30px;
+        background: rgba(236, 249, 255, 0.06);
+        border: 1px solid rgba(236, 249, 255, 0.08);
+        color: var(--bc);
+      }
+      .pt-join > .btn:hover {
+        background: rgba(236, 249, 255, 0.12);
+      }
+      .pt-join > .btn:first-of-type {
+        border-radius: 4px 0 0 4px;
+      }
+      .pt-join > .btn:last-of-type {
+        border-radius: 0 4px 4px 0;
+      }
+      .pt-join > .btn.active {
+        background: var(--primary);
+        border-color: var(--primary);
+        color: #fff;
+      }
+      .pt-join > .btn:disabled {
+        opacity: 0.5;
+      }
+      .pt-ib {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0 9px;
+        color: var(--muted) !important;
+      }
+      .pt-ib:hover {
+        color: var(--bc) !important;
+      }
+      /* The timer and crossfade boxes: an icon and the seconds. */
+      .pt-num {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        width: 7rem;
+        height: 30px;
+        padding: 0 8px;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        background: var(--b1);
+        color: var(--muted);
+      }
+      .pt-num input {
+        flex: 1;
+        min-width: 0;
+        border: 0 !important;
+        background: transparent !important;
+        padding: 0;
+        font-size: 12px;
+        outline: none;
+      }
+      .pt-cols {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 16px;
+        align-items: start;
+      }
+      @media (max-width: 760px) {
+        .pt-cols {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+      .pt-soft {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 30px;
+        padding: 0 12px;
+        background: rgba(236, 249, 255, 0.08);
+        border-color: rgba(236, 249, 255, 0.08);
+      }
+      .pt-soft:hover {
+        background: rgba(236, 249, 255, 0.14);
+      }
+      .pt-icon {
+        display: block;
+        flex: none;
+      }
+      #tab-patterns .iconbtn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+      }
+      #tab-patterns .iconbtn:disabled {
+        opacity: 0.3;
+        cursor: default;
+        background: none;
+      }
+      .pt-more > summary {
+        cursor: pointer;
+      }
+      .pt-more > div {
+        min-width: 210px;
+      }
+      .pt-search {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 32px;
+        padding: 0 10px;
+        margin-bottom: 8px;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        background: var(--b1);
+        color: var(--muted);
+      }
+      .pt-search input {
+        flex: 1;
+        min-width: 0;
+        border: 0 !important;
+        background: transparent !important;
+        outline: none;
+        font-size: 12px;
+      }
+      .pt-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-bottom: 8px;
+      }
+      .pt-chip {
+        border: 1px solid var(--line);
+        background: none;
+        color: var(--muted);
+        border-radius: 999px;
+        padding: 1px 9px;
+        font: 11px var(--sans);
+        cursor: pointer;
+      }
+      .pt-chip:hover {
+        color: var(--bc);
+      }
+      .pt-chip.active {
+        border-color: var(--primary);
+        color: var(--bc);
+        background: rgba(96, 93, 255, 0.2);
+      }
+      .pt-notes {
+        display: flex;
+        flex-direction: column;
+      }
+      .pt-notes > span:not(:empty) {
+        margin-bottom: 6px;
+      }
+      #tab-patterns .card {
+        margin-bottom: 8px;
+      }
+      /* Rows: firmware 4's list items (a thin border, purple for the one playing, dashed while it starts). */
+      .pt-list {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .pt-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 8px;
+        border: 1px solid rgba(236, 249, 255, 0.2);
+        border-radius: 4px;
+        cursor: pointer;
+        min-width: 0;
+      }
+      .pt-row:hover {
+        background: rgba(236, 249, 255, 0.03);
+      }
+      .pt-row.active {
+        border-color: var(--primary);
+      }
+      .pt-row.busy {
+        border-color: var(--primary);
+        border-style: dashed;
+      }
+      .pt-row:focus-visible {
+        outline: 2px solid var(--bc);
+        outline-offset: 2px;
+      }
+      .pt-body {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        flex: 1;
+        min-width: 0;
+      }
+      .pt-name {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        min-width: 0;
+      }
+      .pt-title {
+        display: block;
+        flex: 0 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 14px;
+      }
+      .pt-name .tag {
+        flex: none;
+        margin-left: 2px;
+        font-size: 10px;
+        opacity: 0.7;
+      }
+      .pt-acts {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        flex-wrap: wrap;
+      }
+      .pt-ask {
+        margin-right: 4px;
+        color: var(--bc);
+      }
+      /* The previews: a strip (no map) or the pattern on the map; a yellow dot marks approximate colours. */
+      @keyframes pt-strip-frames {
+        0% {
+          background-position: 0 0;
+        }
+        100% {
+          background-position: 0 100%;
+        }
+      }
+      @keyframes pt-sheet-col {
+        0% {
+          transform: translateX(0);
+        }
+        100% {
+          transform: translateX(-100%);
+        }
+      }
+      @keyframes pt-sheet-row {
+        0% {
+          translate: 0 0;
+        }
+        100% {
+          translate: 0 -100%;
+        }
+      }
+      .pv {
+        display: block;
+        position: relative;
+        flex: none;
+        width: 52px;
+        height: 52px;
+        border-radius: 4px;
+        background-color: var(--b3);
+        overflow: hidden;
+      }
+      .pv-strip {
+        width: 91px;
+        background-repeat: no-repeat;
+        background-size: 100% 15000%;
+        image-rendering: pixelated;
+        animation: pt-strip-frames 5s steps(149, end) infinite;
+      }
+      .pv-strip.pending {
+        animation: none;
+      }
+      .pv-sheet {
+        display: block;
+        width: 1500%;
+        height: 500%;
+        background-repeat: no-repeat;
+        background-size: 100% 100%;
+        animation:
+          pt-sheet-col 1s steps(15, end) infinite,
+          pt-sheet-row 5s steps(5, end) infinite;
+      }
+      .pv.pending .pv-sheet {
+        animation: none;
+      }
+      .pv-live {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      .pv-dot,
+      .pv.making::after {
+        position: absolute;
+        right: 3px;
+        bottom: 3px;
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: var(--warning);
+        box-shadow: 0 0 0 2px var(--b3);
+      }
+      .pv.making::after {
+        content: '';
+        background: var(--b3);
+        border: 2px solid var(--warning);
+        box-sizing: border-box;
+      }
+      /* Playlist rows: drag handle, seconds, name, buttons. */
+      .pt-plh {
+        font-weight: 500;
+      }
+      .pt-plnote {
+        font: 400 13px var(--sans);
+      }
+      .pt-pltools {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-bottom: 6px;
+      }
+      .pt-pltools:not(:has(button:not([hidden]))) {
+        display: none;
+      }
+      .pt-prow {
+        gap: 8px;
+        padding: 6px 8px;
+        position: relative;
+        background: var(--b2);
+      }
+      .pt-prow input[type='number'] {
+        flex: none;
+        width: 72px;
+        height: 30px;
+        padding: 0 8px;
+        font-size: 12px;
+      }
+      .pt-prow .pt-title {
+        flex: 1;
+      }
+      .pt-grip {
+        cursor: grab;
+        touch-action: none;
+      }
+      .pt-prow.dragging {
+        z-index: 2;
+        cursor: grabbing;
+        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+      }
+      .pt-list.sorting {
+        user-select: none;
+      }
+      .pt-list.sorting .pt-prow:not(.dragging) {
+        transition: transform 0.12s;
+      }
       /* ── end Patterns tab ── */
       /* ── Playlist tab (firmware 4 look) ── */
       #tab-playlist {
@@ -3043,195 +3470,226 @@
 
     <!-- ───────────── Patterns ───────────── -->
     <section id="tab-patterns" class="page wide">
-      <div class="patgrid">
-        <div class="patmain">
-          <div class="cols">
-            <div>
-              <!-- Frozen while the lists scroll: each column's sequencer and playlist heading, then the next heading. -->
-              <div class="colhead">
-                <h2>Emulator sequencer</h2>
-                <div class="toolbar">
-                  <div class="btn-group" id="seqMode">
-                    <button class="btn primary" data-mode="off" type="button">Off</button>
-                    <button class="btn primary" data-mode="shuffle" type="button">Shuffle All</button>
-                    <button class="btn primary" data-mode="playlist" type="button">Playlist</button>
-                  </div>
-                </div>
-                <div class="toolbar">
-                  <div class="btn-group">
-                    <button class="btn" id="seqRestart" type="button">⏮ Restart</button>
-                    <button class="btn" id="seqPrev" type="button">⏪ Previous</button>
-                    <button class="btn" id="seqPlay" type="button">⏸ Pause</button>
-                    <button class="btn" id="seqNext" type="button">Next ⏩</button>
-                  </div>
-                </div>
-                <div class="toolbar">
-                  <label class="muted small"
-                    >Shuffle every
-                    <input id="shuffleSecs" type="number" min="1" value="15" style="width: 64px" /> s</label
-                  >
-                  <label class="muted small" title="How long one pattern fades into the next (0: switch straight away)"
-                    >Crossfade
-                    <input id="fadeSecs" type="number" min="0" max="3600" step="0.1" value="0" style="width: 56px" />
-                    s</label
-                  >
-                </div>
-                <div id="seqInfo" class="muted small"></div>
-                <h2>Emulator playlist</h2>
-                <div class="toolbar">
-                  <button class="btn xs" id="plSend" type="button" hidden>Send to Pixelblaze</button>
-                  <button class="btn xs danger" id="plClear" type="button" hidden>Clear</button>
-                </div>
-                <div id="plSyncMsg" class="small muted"></div>
+      <!-- Firmware 4's Patterns tab: the sequencer, then Saved Patterns and the Playlist side by side. It shows the
+           target picked in the header (target.ts): the emulator (your library) or the connected Pixelblaze. Parts
+           marked emu-only / dev-only show for one target (body[data-target]). A compact "Playing now" panel with the
+           preview and the pattern's controls sits beside it. patternsTab.ts, devicePatterns.ts, devicePlaylist.ts. -->
+      <div class="pt-wrap">
+        <div class="pt-main">
+          <div class="pt-seq">
+            <h2 class="pt-h">Patterns Sequencer <span class="muted small dev-only" id="devSeqName"></span></h2>
+            <div class="pt-seqrow emu-only">
+              <div class="pt-join" id="seqMode" role="group" aria-label="Sequencer mode">
+                <button class="btn" data-mode="off" type="button">Off</button>
+                <button class="btn" data-mode="shuffle" type="button">Shuffle All</button>
+                <button class="btn" data-mode="playlist" type="button">Playlist</button>
               </div>
-              <div class="card small" id="plSyncBox" hidden></div>
-              <div class="list playlist" id="playlist"></div>
-              <div class="colhead">
-                <h2>
-                  Emulator patterns <span class="muted small">your library on this computer</span>
-                  <button class="btn xs primary" id="newPattern" type="button">New pattern</button>
-                  <button
-                    class="btn xs"
-                    id="importPattern"
-                    type="button"
-                    title="Pattern code (.js) or Pixelblaze exports (.epe)"
-                  >
-                    Import .js / .epe
-                  </button>
-                  <button
-                    class="btn xs"
-                    id="onlineBtn"
-                    type="button"
-                    title="Download popular patterns from the Pixelblaze pattern library (patterns.electromage.com)"
-                    hidden
-                  >
-                    Get from online library…
-                  </button>
-                  <!-- ── Port to firmware 4 (portPanel.ts) ── -->
-                  <button
-                    class="btn xs"
-                    id="portBtn"
-                    type="button"
-                    title="Check how library patterns change with firmware 4’s 32-bit floats, and save firmware 4 copies"
-                  >
-                    Port to firmware 4…
-                  </button>
-                  <!-- ── end port to firmware 4 ── -->
-                  <input id="importFile" type="file" accept=".js,.txt,.epe" multiple hidden />
-                  <span id="importMsg" class="small muted"></span>
-                </h2>
-                <div class="toolbar" id="libFilter"></div>
-                <div id="libSize" class="small muted"></div>
+              <div class="pt-join pt-playback" role="group" aria-label="Playback">
+                <button class="btn pt-ib" id="seqRestart" type="button" data-icon="skipStart" title="Restart"></button>
+                <button class="btn pt-ib" id="seqPrev" type="button" data-icon="rewind" title="Previous"></button>
+                <button class="btn pt-ib" id="seqPlay" type="button" data-icon="pause" title="Pause"></button>
+                <button class="btn pt-ib" id="seqNext" type="button" data-icon="fastForward" title="Next"></button>
               </div>
-              <div class="card" id="onlineBox" hidden></div>
-              <!-- ── Port to firmware 4 panel (portPanel.ts) ── -->
-              <div class="card" id="portBox" hidden></div>
-              <!-- ── end port to firmware 4 panel ── -->
-              <div class="list" id="patternList"></div>
+              <label class="pt-num" id="shuffleBox" title="Seconds each pattern plays"
+                ><span data-icon="stopwatch"></span
+                ><input id="shuffleSecs" type="number" min="1" value="15" aria-label="Seconds each pattern plays"
+              /></label>
+              <label class="pt-num" id="fadeBox" title="Seconds of crossfade between patterns"
+                ><span data-icon="film"></span
+                ><input
+                  id="fadeSecs"
+                  type="number"
+                  min="0"
+                  max="3600"
+                  step="0.1"
+                  value="0"
+                  aria-label="Seconds of crossfade between patterns"
+              /></label>
             </div>
-            <div>
-              <div id="devPatternsBox" hidden>
-                <div class="colhead">
-                  <h2>Pixelblaze sequencer <span class="muted small" id="devSeqName"></span></h2>
-                  <div class="toolbar">
-                    <div class="btn-group" id="devSeqMode">
-                      <button class="btn primary" data-mode="0" type="button">Off</button>
-                      <button class="btn primary" data-mode="1" type="button">Shuffle All</button>
-                      <button class="btn primary" data-mode="2" type="button">Playlist</button>
-                    </div>
-                  </div>
-                  <div class="toolbar">
-                    <div class="btn-group">
-                      <button class="btn" id="devSeqRestart" type="button">⏮ Restart</button>
-                      <button class="btn" id="devSeqPrev" type="button">⏪ Previous</button>
-                      <button class="btn" id="devSeqPlay" type="button">⏸ Pause</button>
-                      <button class="btn" id="devSeqNext" type="button">Next ⏩</button>
-                    </div>
-                  </div>
-                  <div class="toolbar">
-                    <label class="muted small"
-                      >Shuffle every
-                      <input id="devShuffleSecs" type="number" min="1" max="86400" value="15" style="width: 64px" />
-                      s</label
-                    >
-                    <label
-                      class="muted small"
-                      id="devFadeBox"
-                      title="How long one pattern fades into the next (0: switch straight away)"
-                      hidden
-                      >Crossfade
-                      <input
-                        id="devFadeSecs"
-                        type="number"
-                        min="0"
-                        max="3600"
-                        step="0.1"
-                        value="0"
-                        style="width: 56px"
-                      />
-                      s</label
-                    >
-                  </div>
-                  <div id="devSeqInfo" class="muted small"></div>
-                  <h2>Pixelblaze playlist <span class="muted small" id="devPlName"></span></h2>
-                  <div class="toolbar">
-                    <button class="btn xs" id="devPlCopy" type="button">Send to emulator</button>
-                    <button class="btn xs danger" id="devPlClear" type="button">Clear</button>
-                    <button class="btn xs" id="devPlRefresh" type="button">Refresh</button>
-                  </div>
-                  <div id="devPlMsg" class="small muted"></div>
-                </div>
-                <div class="card small" id="devPlSyncBox" hidden></div>
-                <div class="list playlist" id="devPlaylist"></div>
-                <div class="colhead">
-                  <h2>
-                    Pixelblaze patterns <span class="muted small" id="devPatternsName"></span>
-                    <button class="btn xs" id="devPatternsRefresh" type="button">Refresh</button>
+            <div id="seqInfo" class="muted small emu-only"></div>
+            <div class="pt-seqrow dev-only">
+              <div class="pt-join" id="devSeqMode" role="group" aria-label="Sequencer mode">
+                <button class="btn" data-mode="0" type="button">Off</button>
+                <button class="btn" data-mode="1" type="button">Shuffle All</button>
+                <button class="btn" data-mode="2" type="button">Playlist</button>
+              </div>
+              <div class="pt-join pt-playback" role="group" aria-label="Playback">
+                <button
+                  class="btn pt-ib"
+                  id="devSeqRestart"
+                  type="button"
+                  data-icon="skipStart"
+                  title="Restart"
+                ></button>
+                <button class="btn pt-ib" id="devSeqPrev" type="button" data-icon="rewind" title="Previous"></button>
+                <button class="btn pt-ib" id="devSeqPlay" type="button" data-icon="pause" title="Pause"></button>
+                <button class="btn pt-ib" id="devSeqNext" type="button" data-icon="fastForward" title="Next"></button>
+              </div>
+              <label class="pt-num" id="devShuffleBox" title="Seconds each pattern plays"
+                ><span data-icon="stopwatch"></span
+                ><input
+                  id="devShuffleSecs"
+                  type="number"
+                  min="1"
+                  max="86400"
+                  value="15"
+                  aria-label="Seconds each pattern plays"
+              /></label>
+              <label class="pt-num" id="devFadeBox" title="Seconds of crossfade between patterns" hidden
+                ><span data-icon="film"></span
+                ><input
+                  id="devFadeSecs"
+                  type="number"
+                  min="0"
+                  max="3600"
+                  step="0.1"
+                  value="0"
+                  aria-label="Seconds of crossfade between patterns"
+              /></label>
+            </div>
+            <div id="devSeqInfo" class="muted small dev-only"></div>
+          </div>
+          <div class="pt-cols">
+            <div class="pt-left">
+              <h2 class="pt-h">
+                Saved Patterns
+                <button class="btn pt-soft" id="newPattern" type="button">
+                  <span data-icon="plus"></span>New Pattern
+                </button>
+                <button
+                  class="btn pt-soft emu-only"
+                  id="onlineBtn"
+                  type="button"
+                  title="Browse more patterns: download popular ones from the Pixelblaze pattern library (patterns.electromage.com) into your library"
+                  hidden
+                >
+                  More Patterns
+                </button>
+                <details class="menu pt-more">
+                  <summary class="iconbtn" title="More: import files, port to firmware 4, refresh" aria-label="More">
+                    <span data-icon="dots"></span>
+                  </summary>
+                  <div>
                     <button
-                      class="btn xs"
+                      class="btn xs emu-only"
+                      id="importPattern"
+                      type="button"
+                      title="Pattern code (.js) or Pixelblaze exports (.epe)"
+                    >
+                      Import .js / .epe…
+                    </button>
+                    <!-- ── Port to firmware 4 (portPanel.ts) ── -->
+                    <button
+                      class="btn xs emu-only"
+                      id="portBtn"
+                      type="button"
+                      title="Check how library patterns change with firmware 4’s 32-bit floats, and save firmware 4 copies"
+                    >
+                      Port to firmware 4…
+                    </button>
+                    <!-- ── end port to firmware 4 ── -->
+                    <button
+                      class="btn xs dev-only"
+                      id="devPatternsRefresh"
+                      type="button"
+                      title="Read the Pixelblaze’s pattern list and previews again"
+                    >
+                      Refresh
+                    </button>
+                    <button
+                      class="btn xs dev-only"
                       id="devCopyAll"
                       type="button"
                       title="Copy every pattern not yet in the library"
                     >
                       Copy all to library
                     </button>
-                  </h2>
-                  <div id="devPatternsMsg" class="small muted"></div>
-                  <div id="devStorage" class="small muted"></div>
-                </div>
-                <div class="list" id="devPatternList"></div>
+                  </div>
+                </details>
+                <input id="importFile" type="file" accept=".js,.txt,.epe" multiple hidden />
+              </h2>
+              <label class="pt-search">
+                <span data-icon="search"></span>
+                <input
+                  id="patSearch"
+                  type="search"
+                  placeholder="Search by name or code"
+                  aria-label="Search patterns by name or code"
+                />
+              </label>
+              <div class="pt-chips" id="libFilter" role="group" aria-label="Show patterns of a kind"></div>
+              <div class="pt-notes">
+                <span id="importMsg" class="small muted"></span>
+                <span id="libSize" class="small muted emu-only"></span>
+                <span class="dev-only"><span id="devPatternsMsg" class="small muted"></span></span>
+                <span id="devStorage" class="small muted dev-only"></span>
+                <span id="devPatternsName" hidden></span>
               </div>
-              <div id="devPatternsOff" class="card small muted" hidden>
-                Connect to a Pixelblaze (top right) to see its patterns here, copy them into your library, and send
-                yours to it.
+              <div class="card emu-only" id="onlineBox" hidden></div>
+              <!-- ── Port to firmware 4 panel (portPanel.ts) ── -->
+              <div class="card emu-only" id="portBox" hidden></div>
+              <!-- ── end port to firmware 4 panel ── -->
+              <div class="pt-list emu-only" id="patternList"></div>
+              <div class="pt-list dev-only" id="devPatternList"></div>
+            </div>
+            <div class="pt-right">
+              <h2 class="pt-h pt-plh">
+                <span
+                  >Playlist
+                  <span class="muted pt-plnote"
+                    ><span id="plCount"></span> | Add patterns to this playlist from Saved Patterns and drag to reorder
+                    them.</span
+                  ></span
+                >
+              </h2>
+              <div class="pt-pltools emu-only">
+                <button class="btn xs" id="plSend" type="button" hidden>Send to Pixelblaze</button>
+                <button class="btn xs danger" id="plClear" type="button" hidden>Clear</button>
               </div>
+              <div class="pt-pltools dev-only">
+                <span id="devPlName" hidden></span>
+                <button class="btn xs" id="devPlCopy" type="button">Send to emulator</button>
+                <button class="btn xs danger" id="devPlClear" type="button">Clear</button>
+                <button class="btn xs" id="devPlRefresh" type="button">Refresh</button>
+              </div>
+              <div class="emu-only"><div id="plSyncMsg" class="small muted"></div></div>
+              <div class="dev-only"><div id="devPlMsg" class="small muted"></div></div>
+              <div class="emu-only"><div class="card small" id="plSyncBox" hidden></div></div>
+              <div class="dev-only"><div class="card small" id="devPlSyncBox" hidden></div></div>
+              <div class="pt-list pt-playlist emu-only" id="playlist"></div>
+              <div class="pt-list pt-playlist dev-only" id="devPlaylist"></div>
             </div>
           </div>
         </div>
-        <aside class="patside">
-          <div class="pbpane" id="pbPane-patterns"></div>
-          <h2>Emulator preview <span class="muted small" id="patPrevName"></span></h2>
-          <div class="preview-box" id="patStripBox">
-            <canvas id="patView" class="view" aria-label="Pattern preview"></canvas>
-          </div>
-          <div class="preview-box square" id="patMapBox" hidden>
-            <canvas id="patMapView" class="view" aria-label="Pattern preview on the map (drag to rotate)"></canvas>
-            <div class="viewbtns" id="patViewBtns" role="group" aria-label="View">
-              <button type="button" data-view="front" title="Look at the front (from +z: z points toward the front)">
-                Front
-              </button>
-              <button type="button" data-view="back" title="Look at the back (from -z)">Back</button>
-              <button type="button" data-view="top" title="Look down from the top">Top</button>
-              <button type="button" data-view="bottom" title="Look up from the bottom">Bottom</button>
-              <button type="button" data-view="left" title="Look at the left side (from -x)">Left</button>
-              <button type="button" data-view="right" title="Look at the right side (from +x)">Right</button>
-              <button type="button" data-view="spin" title="Spin slowly (also: double-click the preview)">Spin</button>
+        <!-- Playing now: the target's preview and the playing pattern's controls, beside the lists. -->
+        <aside class="pt-side">
+          <div class="pbpane dev-only" id="pbPane-patterns"></div>
+          <div class="emu-only">
+            <h2 class="pt-h">Playing now <span class="muted small" id="patPrevName"></span></h2>
+            <div class="preview-box" id="patStripBox">
+              <canvas id="patView" class="view" aria-label="Pattern preview"></canvas>
             </div>
-          </div>
-          <div class="audiobar" data-audio-bar hidden></div>
-          <div id="patternControlsCard" class="card" hidden>
-            <h3 style="margin-top: 0">Controls</h3>
-            <div class="controls" id="patternControls"></div>
+            <div class="preview-box square" id="patMapBox" hidden>
+              <canvas id="patMapView" class="view" aria-label="Pattern preview on the map (drag to rotate)"></canvas>
+              <div class="viewbtns" id="patViewBtns" role="group" aria-label="View">
+                <button type="button" data-view="front" title="Look at the front (from +z: z points toward the front)">
+                  Front
+                </button>
+                <button type="button" data-view="back" title="Look at the back (from -z)">Back</button>
+                <button type="button" data-view="top" title="Look down from the top">Top</button>
+                <button type="button" data-view="bottom" title="Look up from the bottom">Bottom</button>
+                <button type="button" data-view="left" title="Look at the left side (from -x)">Left</button>
+                <button type="button" data-view="right" title="Look at the right side (from +x)">Right</button>
+                <button type="button" data-view="spin" title="Spin slowly (also: double-click the preview)">
+                  Spin
+                </button>
+              </div>
+            </div>
+            <div class="audiobar" data-audio-bar hidden></div>
+            <div id="patternControlsCard" class="card" hidden>
+              <h3 style="margin-top: 0">Controls</h3>
+              <div class="controls" id="patternControls"></div>
+            </div>
           </div>
         </aside>
       </div>

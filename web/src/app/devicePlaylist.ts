@@ -6,13 +6,17 @@
 import { type DevicePlaylist, api, message } from './bridge.ts'
 import { connection } from './connection.ts'
 import { $, el } from './dom.ts'
+import { playlistRow, setPlaylistCount } from './patternsTab.ts'
+import { PLAYLIST_MAX, moveItem } from './patternFilter.ts'
+import { setIcon } from './patternIcons.ts'
+import { onTargetChange, target } from './target.ts'
 import {
   deviceDeleteHooks,
   deviceList,
   deviceListHooks,
-  devicePreview,
   deviceRowExtras,
   libraryMenuExtras,
+  redrawDevicePatterns,
   saveThere,
 } from './devicePatterns.ts'
 import { duration, sequencerLine } from './sequencerText.ts'
@@ -109,7 +113,13 @@ function write(items: { id: string; ms: number }[], done: string, position?: num
 /** Add a device pattern at the end of the playlist. */
 export function addToPlaylist(id: string, name = nameOf(id) ?? 'pattern'): Promise<unknown> {
   if (!pl) return Promise.resolve()
-  return write([...pl.items, { id, ms: DEFAULT_SECONDS * 1000 }], `Added "${name}" to the playlist.`)
+  if (pl.items.length >= PLAYLIST_MAX) {
+    say(`The playlist is full (${PLAYLIST_MAX} patterns).`, 'err')
+    return Promise.resolve()
+  }
+  // As long as the last entry, as on firmware 4.
+  const ms = pl.items.at(-1)?.ms ?? DEFAULT_SECONDS * 1000
+  return write([...pl.items, { id, ms }], `Added "${name}" to the playlist.`)
 }
 
 async function jump(index: number): Promise<void> {
@@ -209,25 +219,34 @@ function currentIndex(p: DevicePlaylist, active: string | null | undefined): num
 function renderSequencer(): void {
   if (!document.getElementById('devSeqName')) return
   const dev = connection.device()
-  $('devSeqName').textContent = dev?.name ?? 'the Pixelblaze'
+  $('devSeqName').textContent = dev ? `on ${dev.name}` : ''
   for (const b of document.querySelectorAll<HTMLButtonElement>('#devSeqMode button')) {
-    b.classList.toggle('active', !!pl && Number(b.dataset.mode) === pl.mode)
+    const on = !!pl && Number(b.dataset.mode) === pl.mode
+    b.classList.toggle('active', on)
+    b.setAttribute('aria-pressed', String(on))
     b.disabled = !pl
     b.hidden = b.dataset.mode === '2' && !!pl?.noPlaylist
   }
+  // As on firmware 4: no playback buttons when the sequencer is off; Restart and Previous in Playlist mode only;
+  // the timer box when shuffling, the crossfade box when the firmware has one.
+  const mode = pl?.mode ?? 0
+  ;($('devSeqPlay').parentElement as HTMLElement).hidden = !pl || mode === 0
+  $('devSeqRestart').hidden = mode !== 2
+  $('devSeqPrev').hidden = mode !== 2
   const play = $<HTMLButtonElement>('devSeqPlay')
-  play.textContent = pl && pl.mode !== 0 && !pl.running ? '▶ Play' : '⏸ Pause'
-  play.disabled = !pl || pl.mode === 0
-  play.title = pl?.mode === 0 ? 'The sequencer is off: nothing to pause' : 'Pause or carry on with the sequencer'
-  for (const id of ['devSeqRestart', 'devSeqPrev', 'devSeqNext']) $<HTMLButtonElement>(id).disabled = !pl
-  const prev = $<HTMLButtonElement>('devSeqPrev')
-  if (pl?.mode === 1) prev.title = 'Another pattern at random (shuffling has no order to go back in)'
-  else prev.title = pl?.mode === 2 ? 'The entry before in its playlist' : 'The pattern before (by name)'
+  const paused = !!pl && !pl.running
+  setIcon(play, paused ? 'play' : 'pause')
+  play.title = paused ? 'Play: carry on with the sequencer' : 'Pause: stay on this pattern'
+  play.setAttribute('aria-label', paused ? 'Play' : 'Pause')
+  $('devSeqRestart').title = 'Restart the playlist from its first entry'
+  $('devSeqPrev').title = 'Previous entry'
+  $('devSeqNext').title = mode === 2 ? 'Next entry' : 'Next pattern (a random one when shuffling)'
   const secs = $<HTMLInputElement>('devShuffleSecs')
+  $('devShuffleBox').hidden = mode !== 1
   if (document.activeElement !== secs) secs.value = String(Math.round(pl?.shuffleSeconds ?? 15))
   secs.disabled = !pl
   const fade = $<HTMLInputElement>('devFadeSecs')
-  $('devFadeBox').hidden = typeof pl?.fadeSeconds !== 'number'
+  $('devFadeBox').hidden = typeof pl?.fadeSeconds !== 'number' || mode === 0
   if (document.activeElement !== fade) fade.value = String(pl?.fadeSeconds ?? 0)
   const info = $('devSeqInfo')
   if (!pl || !dev) {
@@ -244,20 +263,37 @@ function renderSequencer(): void {
   })
 }
 
+/** The Pixelblaze editor's Edit for a pattern (pbEditor.ts adds it to the pattern rows), if there is one. */
+function editFor(id: string, name: string): (() => void) | null {
+  let found: (() => void) | null = null
+  for (const extra of deviceRowExtras)
+    extra(id, name, (label, fn) => {
+      if (label === 'Edit') found = fn
+    })
+  return found
+}
+
+let rowsMode = -1 // the sequencer mode the pattern rows were drawn for
+
 function render(): void {
   for (const fn of devicePlaylistHooks) fn()
   const dev = connection.device()
   if (!dev || !connection.usable() || !document.getElementById('devPlName')) return
+  if (pl && pl.mode !== rowsMode) {
+    rowsMode = pl.mode
+    redrawDevicePatterns()
+  }
   $('devPlName').textContent = dev.name
   const box = $('devPlaylist')
   box.textContent = ''
   renderSequencer()
+  if (target() === 'pixelblaze') setPlaylistCount(pl?.items.length ?? 0)
   if (pl?.noPlaylist) {
     $<HTMLButtonElement>('devPlCopy').hidden = true
     $<HTMLButtonElement>('devPlClear').hidden = true
     box.append(
-      el('div', {
-        cls: 'empty small muted',
+      el('p', {
+        cls: 'empty',
         textContent: `Firmware ${dev.firmware} has no playlist: its sequencer shuffles all its patterns (Shuffle All).`,
       })
     )
@@ -270,9 +306,12 @@ function render(): void {
   if (!pl) return
   if (!pl.items.length) {
     box.append(
-      el('div', {
-        cls: 'empty small muted',
-        textContent: 'Empty. Use “+ Playlist” on a pattern below to add it.',
+      el('p', {
+        cls: 'empty',
+        textContent:
+          pl.mode === 2
+            ? 'Empty. Add patterns to it from Saved Patterns (+), and drag to reorder them.'
+            : 'Empty. Set the sequencer to Playlist, then add patterns to it from Saved Patterns (+).',
       })
     )
     return
@@ -282,79 +321,52 @@ function render(): void {
   const set = (next: { id: string; ms: number }[], done: string) => void write(next, done)
   items.forEach((item, k) => {
     const name = nameOf(item.id)
-    const current = k === activeIndex
-    const row = el('div', { cls: 'item' + (current ? ' active' : '') })
-    const thumb = el('div', {
-      cls: 'thumb' + (devicePreview(item.id) ? '' : ' pending'),
-      title: 'Play this entry now',
-    })
-    if (devicePreview(item.id)) thumb.style.backgroundImage = `url("${devicePreview(item.id)}")`
-    thumb.addEventListener('click', () => void jump(k))
-    const label = el('span', {
-      cls: 'pname',
-      textContent: `${k + 1}. ${name ?? 'Missing pattern'}`,
-      title: name ? 'Play this entry now' : 'This pattern isn’t on the Pixelblaze any more; remove it.',
-    })
-    label.style.cursor = 'pointer'
-    label.addEventListener('click', () => void jump(k))
-    if (current) label.append(el('span', { cls: 'tag', textContent: 'playing' }))
-    const secs = el('input', {
-      type: 'number',
-      min: '1',
-      max: '86400',
-      step: '1',
-      value: String(Math.round(item.ms / 1000)),
-      title: 'Seconds it plays',
-    })
-    secs.addEventListener('change', () => {
-      const v = Math.round(Number(secs.value))
-      if (!(v >= 1 && v <= 86400)) {
-        say('Use 1 to 86400 seconds (24 hours).', 'err')
-        secs.value = String(Math.round(item.ms / 1000))
-        return
-      }
-      set(
-        items.map((x, j) => (j === k ? { ...x, ms: v * 1000 } : x)),
-        `"${name ?? 'Entry'}" plays for ${duration(v * 1000)}.`
-      )
-    })
-    const acts = el('span', { cls: 'acts' })
-    const btn = (text: string, title: string, fn: () => void, disabled = false, cls = '') => {
-      const b = el('button', { cls: 'btn xs ' + cls, type: 'button', textContent: text, title, disabled })
-      b.addEventListener('click', fn)
-      acts.append(b)
-    }
-    const move = (to: number) => {
-      const next = items.slice()
-      const [it] = next.splice(k, 1)
-      next.splice(to, 0, it!)
-      set(next, 'Moved.')
-    }
-    btn('↑', 'Move up', () => move(k - 1), k === 0)
-    btn('↓', 'Move down', () => move(k + 1), k === items.length - 1)
-    btn('✕', 'Remove from the playlist', () =>
-      set(
-        items.filter((_, j) => j !== k),
-        `Removed "${name ?? 'the missing pattern'}".`
-      )
+    const shown = name ?? (deviceList().length ? 'Unknown' : 'Loading…')
+    box.append(
+      playlistRow({
+        index: k,
+        count: items.length,
+        name: shown,
+        missing: !name,
+        seconds: item.ms / 1000,
+        active: k === activeIndex,
+        list: box,
+        onPlay: () => void jump(k),
+        onSeconds: (v) =>
+          set(
+            items.map((x, j) => (j === k ? { ...x, ms: Math.round(v * 1000) } : x)),
+            `"${name ?? 'Entry'}" plays for ${duration(v * 1000)}.`
+          ),
+        badSeconds: () => say('Use 1 to 86400 seconds (24 hours).', 'err'),
+        onEdit: name ? editFor(item.id, name) : null,
+        onMove: (from, to) => set(moveItem(items, from, to), 'Moved.'),
+        onRemove: () =>
+          set(
+            items.filter((_, j) => j !== k),
+            `Removed "${name ?? 'the missing pattern'}".`
+          ),
+      })
     )
-    row.append(thumb, label, secs, el('span', { cls: 'small muted', textContent: 's' }), acts)
-    box.append(row)
   })
   const total = items.reduce((t, x) => t + x.ms, 0)
   box.append(
-    el('div', {
-      cls: 'empty small muted',
+    el('p', {
+      cls: 'empty',
       textContent: `${items.length} pattern${items.length === 1 ? '' : 's'}, ${duration(total)} round.`,
     })
   )
 }
 
 export function setupDevicePlaylist(): void {
+  // As on firmware 4, + shows while the sequencer plays the playlist.
   deviceRowExtras.push((id, name, add) =>
-    pl?.noPlaylist
+    !pl || pl.noPlaylist || pl.mode !== 2
       ? undefined
-      : add('+ Playlist', () => void addToPlaylist(id, name), 'Add it to the end of the Pixelblaze’s playlist')
+      : add(
+          '+ Playlist',
+          () => void addToPlaylist(id, name),
+          pl.items.length >= PLAYLIST_MAX ? 'The playlist is full' : `Add ${name} to the playlist`
+        )
   )
   libraryMenuExtras.push((p) => [
     'Save there and add to its playlist',
@@ -392,8 +404,12 @@ export function setupDevicePlaylist(): void {
   $('devSeqNext').addEventListener('click', () => void step(1))
   $('devSeqPrev').addEventListener('click', () => void step(-1))
   $('devSeqRestart').addEventListener('click', () => {
-    const dev = connection.device()
-    if (dev?.activeProgramId) void playOne(dev.activeProgramId)
+    // Firmware 4's Restart (Playlist mode): the playlist from its first entry.
+    if (pl?.mode === 2 && pl.items.length) void jump(0)
+    else {
+      const dev = connection.device()
+      if (dev?.activeProgramId) void playOne(dev.activeProgramId)
+    }
   })
   $<HTMLInputElement>('devShuffleSecs').addEventListener('change', (e) => {
     const input = e.target as HTMLInputElement
@@ -438,4 +454,5 @@ export function setupDevicePlaylist(): void {
     }
     render() // the periodic check moves the "playing" mark
   })
+  onTargetChange(() => render())
 }

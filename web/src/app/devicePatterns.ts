@@ -4,14 +4,30 @@
 
 import { type DevicePattern, api, message } from './bridge.ts'
 import { connection, deviceKey } from './connection.ts'
-import { $, el, menu } from './dom.ts'
-import { libraryExtras, libraryTags, renderPatternList } from './patternsTab.ts'
+import { $, download, el, safeFile } from './dom.ts'
+import {
+  confirmDeleteParts,
+  emptyNote,
+  kindTags,
+  libraryMenuItems,
+  libraryTags,
+  patternRow,
+  renderKindChips,
+  renderPatternList,
+  rowButton,
+  searchListeners,
+  shownBySearch,
+} from './patternsTab.ts'
 import { type SavedPattern, save, state, uid } from './state.ts'
-import { queuePreview } from './thumbs.ts'
-import { liveStreaming, liveThrottled } from './liveView.ts'
+import { hash, queuePreview } from './thumbs.ts'
+import { liveFrame, liveStreaming, liveThrottled } from './liveView.ts'
 import { RETRY_DELAYS_MS, previewPace } from './previewPacing.ts'
 import { startupNote, startupReached } from './deviceStartup.ts'
 import { setSendPortedToPixelblaze } from './portPanel.ts'
+import { type IconName, moreMenu } from './patternIcons.ts'
+import { type PreviewGeometry, previewThumb } from './patternPreviews.ts'
+import { toEpe } from './patternFiles.ts'
+import { onTargetChange, target } from './target.ts'
 
 let list: { id: string; name: string }[] = []
 const details = new Map<string, DevicePattern>() // program id -> full pattern (fetched lazily)
@@ -67,6 +83,9 @@ export async function devicePattern(id: string): Promise<DevicePattern | undefin
 
 /** Read the device's pattern list again (after saving patterns there). */
 export const reloadDevicePatterns = (): Promise<void> => loadList()
+
+/** Draw the pattern rows again (their + shows in Playlist mode only). */
+export const redrawDevicePatterns = (): void => render()
 
 /** Forget the copy of a device pattern kept here (it was just replaced on the device). */
 export const forgetDevicePattern = (id: string): void => void details.delete(id)
@@ -194,76 +213,161 @@ async function fetchPreviews(fresh = false): Promise<void> {
 }
 let lastSlow = false
 
+/** The Pixelblaze's map for the previews, from the live view (null: no 2D/3D map there, so strips show). */
+function deviceGeometry(): PreviewGeometry | null {
+  const g = liveFrame()?.geom
+  if (!g?.normMap || g.dims < 2) return null
+  const count = Math.min(g.pixels, Math.floor(g.normMap.length / 3))
+  if (!count) return null
+  // A short fingerprint of the map: some of its numbers, so a new map makes new pictures.
+  let sig = 0
+  const stride = Math.max(1, Math.floor(g.normMap.length / 64))
+  for (let i = 0; i < g.normMap.length; i += stride) sig = Math.imul(sig ^ Math.round(g.normMap[i]! * 65535), 16777619)
+  return {
+    world: g.normMap,
+    count,
+    dims: g.dims,
+    ratio: g.ratio,
+    pixels: g.pixels,
+    points: null,
+    mapMode: 'fill',
+    sig: `dev:${g.pixels}:${g.dims}:${sig >>> 0}`,
+  }
+}
+
+/** Icons for the other modules' row buttons (by their label); the rest go into the row's ⋯ menu. */
+const EXTRA_ICONS: Record<string, IconName> = { '+ Playlist': 'plus', Edit: 'pencil' }
+
+let pendingPlay = '' // asked to play, not playing yet
+let drawnSig: string | null = null // the map the previews were drawn for
+
+/** The live view reads the Pixelblaze's map after the list: draw the previews again once it (or a new map) is in. */
+function watchMap(): void {
+  window.setInterval(() => {
+    if (target() !== 'pixelblaze' || $('tab-patterns').hidden) return
+    if ((deviceGeometry()?.sig ?? null) !== drawnSig) render()
+  }, 2000)
+}
+
 function render(): void {
   const dev = connection.device()
-  const show = !!dev && connection.usable() // firmware 2.x too: list, play, copy to the library, delete
-  $('devPatternsBox').hidden = !show
-  $('devPatternsOff').hidden = show
-  if (!dev || !show) return
+  if (!dev || !connection.usable()) {
+    $('devPatternList').textContent = ''
+    return
+  }
   $('devPatternsName').textContent = dev.name
+  if (target() === 'pixelblaze') renderKindChips(list.map((p) => ({ name: p.name, source: details.get(p.id)?.source })))
   const box = $('devPatternList')
   box.textContent = ''
-  for (const p of list) {
+  if (pendingPlay === dev.activeProgramId) pendingPlay = ''
+  const g = deviceGeometry()
+  drawnSig = g?.sig ?? null
+  const shown = list.filter((p) => shownBySearch(p.name, details.get(p.id)?.source))
+  if (!shown.length) {
+    box.append(emptyNote(list.length))
+    return
+  }
+  const key = deviceKey(dev)
+  const numberMode = dev.level === 'v4' ? 'fw4' : 'fw3'
+  for (const p of shown) {
     const full = details.get(p.id)
     const lib = linked(p.id)
     const playing = p.id === dev.activeProgramId
-    const row = el('div', { cls: 'item' + (playing ? ' active' : '') })
-    const thumb = el('div', {
-      cls: 'thumb' + (full?.preview ? '' : ' pending'),
-      title: `Play ${p.name} on the Pixelblaze`,
-    })
-    if (full?.preview) thumb.style.backgroundImage = `url("${full.preview}")`
-    thumb.addEventListener('click', () => void play(p.id, p.name))
-    const name = el('span', { cls: 'pname', textContent: p.name, title: 'Play on the Pixelblaze' })
-    name.addEventListener('click', () => void play(p.id, p.name))
-    if (playing) name.append(el('span', { cls: 'tag', textContent: 'playing' }))
+    const tags = kindTags(full?.source)
     if (lib)
-      name.append(
+      tags.push(
         el('span', {
           cls: 'tag',
           textContent: lib.source === full?.source || !full ? 'in library' : 'library copy differs',
         })
       )
-    const acts = el('span', { cls: 'acts' })
-    const btn = (label: string, cls: string, fn: () => void, title = '') => {
-      const b = el('button', { cls: 'btn xs ' + cls, type: 'button', textContent: label, title })
-      b.addEventListener('click', fn)
-      acts.append(b)
-    }
-    btn('Play', 'primary', () => void play(p.id, p.name), 'Play it on the Pixelblaze')
-    for (const extra of deviceRowExtras) extra(p.id, p.name, (label, fn, title) => btn(label, '', fn, title))
-    if (!lib) btn('Copy to library', '', () => void copyToLibrary(p.id), 'Add it to your library on this computer')
-    else if (full && lib.source !== full.source)
-      btn(
-        'Update library copy',
-        '',
-        () => void copyToLibrary(p.id),
-        `Replace "${lib.name}" in the library with this version`
-      )
+    const thumb = previewThumb({
+      key: `dev:${key}:${p.id}:${hash(full?.source ?? '')}:${hash(full?.preview ?? '')}`,
+      geometry: g,
+      strip: full?.preview || undefined,
+      code: () => details.get(p.id)?.source ?? keptSource(p.id),
+      numberMode,
+      live: playing ? () => liveFrame()?.colors ?? null : undefined,
+    })
+    let acts: HTMLElement[]
     if (confirmDelete.has(p.id)) {
-      btn('Delete from Pixelblaze', 'danger', () => void remove(p.id, p.name))
-      btn('Cancel', '', () => {
-        confirmDelete.delete(p.id)
-        render()
-      })
-    } else
-      btn(
-        'Delete',
-        'danger',
+      acts = confirmDeleteParts(
+        `Delete ${p.name} from the Pixelblaze?`,
+        () => void remove(p.id, p.name),
         () => {
-          confirmDelete.add(p.id)
+          confirmDelete.delete(p.id)
           render()
-        },
-        'Delete it from the Pixelblaze (asks again first)'
+        }
       )
-    row.append(thumb, name, acts)
-    box.append(row)
+    } else {
+      // Firmware 4's order: add to the playlist, edit; then ours: into the library, export, more, delete.
+      const icons = new Map<IconName, HTMLElement>()
+      const menuItems: [string, () => void, string][] = []
+      for (const extra of deviceRowExtras)
+        extra(p.id, p.name, (label, fn, title) => {
+          const ic = EXTRA_ICONS[label]
+          if (ic) icons.set(ic, rowButton(ic, label === 'Edit' ? `Edit ${p.name}` : title, fn))
+          else menuItems.push([label, fn, title])
+        })
+      const toLib = !lib
+        ? rowButton('toLibrary', `Copy ${p.name} to your library on this computer`, () => void copyToLibrary(p.id))
+        : full && lib.source !== full.source
+          ? rowButton(
+              'toLibrary',
+              `Update the library copy: replace "${lib.name}" in the library with this version`,
+              () => void copyToLibrary(p.id)
+            )
+          : rowButton('toLibrary', `${p.name} is in your library`, () => {}, { disabled: true })
+      acts = [
+        ...Object.values(EXTRA_ICONS).flatMap((ic) => icons.get(ic) ?? []),
+        toLib,
+        rowButton('download', `Export ${p.name} (.epe)`, () => void exportOne(p.id, p.name)),
+        ...(menuItems.length ? [moreMenu(`More for ${p.name}`, menuItems)] : []),
+        rowButton(
+          'trash',
+          `Delete ${p.name}`,
+          () => {
+            confirmDelete.add(p.id)
+            render()
+          },
+          { cls: 'danger' }
+        ),
+      ]
+    }
+    box.append(
+      patternRow({
+        name: p.name,
+        thumb,
+        tags,
+        acts,
+        active: playing,
+        busy: p.id === pendingPlay,
+        onPlay: () => void play(p.id, p.name),
+      })
+    )
+  }
+}
+
+/** Save a Pixelblaze pattern as a .epe file (its code and preview, downloaded if not kept here yet). */
+async function exportOne(id: string, name: string): Promise<void> {
+  try {
+    const full = await devicePattern(id)
+    if (!full) return
+    await download(
+      `${safeFile(name)}.epe`,
+      toEpe({ id, name: full.name, source: full.source, preview: full.preview }),
+      'application/json'
+    )
+  } catch (e) {
+    say(`Couldn't export ${name}: ${message(e)}`, 'err')
   }
 }
 
 async function play(id: string, name: string): Promise<void> {
   const dev = connection.device()
   if (!dev) return
+  pendingPlay = id
+  render()
   try {
     await api().device_play(dev.address, id)
     say(`Playing "${name}" on ${dev.name}.`, 'ok')
@@ -404,26 +508,24 @@ export function setupDevicePatterns(): void {
     const pid = dev ? p.devices?.[deviceKey(dev)] : undefined
     return pid && list.some((x) => x.id === pid) ? 'on Pixelblaze' : null
   })
-  libraryExtras.push((p, acts) => {
-    if (!connection.usable()) return
-    const onDevice =
-      !!p.devices?.[deviceKey(connection.device()!)] &&
-      list.some((x) => x.id === p.devices![deviceKey(connection.device()!)])
-    acts.append(
-      menu('Pixelblaze ▾', [
-        [
-          'Play there (don’t save)',
-          () => void playThere(p),
-          'Try it on the Pixelblaze without adding it to its patterns',
-        ],
-        [
-          onDevice ? 'Update it there' : 'Save it there',
-          () => void saveThere(p),
-          'Save it among the Pixelblaze’s patterns',
-        ],
-        ...libraryMenuExtras.map((extra) => extra(p)),
-      ])
-    )
+  libraryMenuItems.push((p) => {
+    const dev = connection.device()
+    if (!dev || !connection.usable()) return []
+    const pid = p.devices?.[deviceKey(dev)]
+    const onDevice = !!pid && list.some((x) => x.id === pid)
+    return [
+      [
+        `Play on ${dev.name} (don’t save)`,
+        () => void playThere(p),
+        'Try it on the Pixelblaze without adding it to its patterns',
+      ],
+      [
+        onDevice ? `Update it on ${dev.name}` : `Save it on ${dev.name}`,
+        () => void saveThere(p),
+        'Save it among the Pixelblaze’s patterns',
+      ],
+      ...libraryMenuExtras.map((extra) => extra(p)),
+    ]
   })
   $('devPatternsRefresh').addEventListener('click', () => {
     details.clear()
@@ -444,6 +546,11 @@ export function setupDevicePatterns(): void {
     }
     render() // the periodic check only moves the "playing" tag
     if (wasLoaded && !dev) renderPatternList() // drop the "on Pixelblaze" tags and menus
+  })
+  onTargetChange(() => render())
+  watchMap()
+  searchListeners.push(() => {
+    if (target() === 'pixelblaze') render()
   })
   render()
 }
