@@ -26,6 +26,7 @@ import { setupMcpTools } from './mcpTools.ts'
 import { setupEmuFirmware, setupFirmwareFollow } from './emuFirmware.ts'
 import { setupPortPanel } from './portPanel.ts'
 import { setupHeader } from './header.ts'
+import { setupPlaylistTab } from './playlistTab.ts'
 
 // Keep --pin-h equal to the pinned header's height, so sticky panels sit just below it.
 {
@@ -121,4 +122,5 @@ whenDesktop(() =>
   })
 )
 whenDesktop(setupDeviceBar)
+setupPlaylistTab() // the Playlist tab's timeline (the emulator's or the Pixelblaze's playlist)
 setupHeader() // after the connection's listeners: the header follows the picked target

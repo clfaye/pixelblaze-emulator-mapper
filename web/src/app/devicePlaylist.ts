@@ -27,8 +27,14 @@ let loading = false
 let confirmClear = false
 let writing: Promise<unknown> = Promise.resolve()
 
+/** Others told of what the playlist code says (the Playlist tab shows it too), and of every redraw. */
+export const devicePlaylistMessages: ((text: string, kind: '' | 'ok' | 'err') => void)[] = []
+export const devicePlaylistHooks: (() => void)[] = []
+
 function say(text: string, kind: '' | 'ok' | 'err' = ''): void {
-  const m = $('devPlMsg')
+  for (const fn of devicePlaylistMessages) fn(text, kind)
+  const m = document.getElementById('devPlMsg')
+  if (!m) return
   m.textContent = text
   m.className = 'small ' + (kind || 'muted')
 }
@@ -57,7 +63,30 @@ async function load(): Promise<void> {
   render()
 }
 
+/** Most entries the connected Pixelblaze's playlist takes (64 on firmware 4). */
+export function devicePlaylistLimit(): number {
+  const fw = parseFloat(connection.device()?.firmware ?? '')
+  return fw >= 4 ? 64 : 500
+}
+
 /** Write a new list to the device (one write at a time) and show what it now has. */
+export const writeDevicePlaylist = (
+  items: { id: string; ms: number }[],
+  done: string,
+  position?: number
+): Promise<unknown> => write(items, done, position)
+
+/** Play entry ``index`` of the device's playlist now. */
+export const jumpDevicePlaylist = (index: number): Promise<void> => jump(index)
+
+/** Start the device's playlist (Playlist mode, running) or pause its sequencer. */
+export function runDevicePlaylist(run: boolean): Promise<void> {
+  if (!pl) return Promise.resolve()
+  if (!run) return setSequencer({ runSequencer: false }, 'Paused: it stays on the pattern it is playing.')
+  if (pl.mode === 2 && pl.running) return Promise.resolve()
+  return setSequencer({ sequencerMode: 2, runSequencer: true }, 'The Pixelblaze plays its playlist.')
+}
+
 function write(items: { id: string; ms: number }[], done: string, position?: number): Promise<unknown> {
   const run = writing.then(async () => {
     const dev = connection.device()
@@ -178,6 +207,7 @@ function currentIndex(p: DevicePlaylist, active: string | null | undefined): num
 }
 
 function renderSequencer(): void {
+  if (!document.getElementById('devSeqName')) return
   const dev = connection.device()
   $('devSeqName').textContent = dev?.name ?? 'the Pixelblaze'
   for (const b of document.querySelectorAll<HTMLButtonElement>('#devSeqMode button')) {
@@ -215,8 +245,9 @@ function renderSequencer(): void {
 }
 
 function render(): void {
+  for (const fn of devicePlaylistHooks) fn()
   const dev = connection.device()
-  if (!dev || !connection.usable()) return
+  if (!dev || !connection.usable() || !document.getElementById('devPlName')) return
   $('devPlName').textContent = dev.name
   const box = $('devPlaylist')
   box.textContent = ''
