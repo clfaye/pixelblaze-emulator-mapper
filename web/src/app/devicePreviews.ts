@@ -106,8 +106,10 @@ export function drawDevicePreview(tab: PaneTab, opts: ViewOptions): void {
     updateViewButtons()
   }
   if (!live || !g) return
-  if (onMap) pane.map.draw(g.normMap!, g.pixels, g.dims, g.ratio, Date.now(), live.colors)
-  else {
+  if (onMap) {
+    const w = g.whole ?? { world: g.normMap!, count: g.pixels } // past the strip's end: the Unlit level
+    pane.map.draw(w.world, w.count, g.dims, g.ratio, Date.now(), live.colors)
+  } else {
     pane.strip.setPoints(null, g.pixels) // the device's pixel count, in wiring order
     pane.strip.draw(live.colors, { ...opts, view: '1d' })
   }

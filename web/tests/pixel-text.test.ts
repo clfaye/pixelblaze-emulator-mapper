@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 
 import { pixelMismatch } from '../src/app/pixelText.ts'
 
-test('a map with more points than pixels says only the first ones show', () => {
+test('a map with more points than pixels says only the first ones light up', () => {
   assert.equal(
     pixelMismatch(700, 196),
-    'The map has 700 points but the emulator has 196 pixels: only the first 196 show.'
+    'The map has 700 points but the emulator has 196 pixels: only the first 196 light up (the rest show grey, at Preview settings’ Unlit level).'
   )
 })
 

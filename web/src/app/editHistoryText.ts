@@ -53,3 +53,19 @@ export function restoreCandidate(
 export function pruneDrafts(drafts: Draft[], max = MAX_DRAFTS): Draft[] {
   return [...drafts].sort((a, b) => b.at - a.at).slice(0, max)
 }
+
+/** What "+ New Pattern" puts in the editor: firmware 4's own example program, character for character (its page's
+ * New Pattern loads it, not saved, with the Name box empty). */
+export const NEW_PATTERN_SOURCE = `export function beforeRender(delta) {
+  t1 = time(.1)
+}
+
+export function render(index) {
+  h = t1 + index/pixelCount
+  s = 1
+  v = 1
+  hsv(h, s, v)
+}`
+
+/** New Pattern's untouched example: firmware 4 neither autosaves it nor counts it as an unsaved edit. */
+export const isStarterSource = (source: string): boolean => source === NEW_PATTERN_SOURCE

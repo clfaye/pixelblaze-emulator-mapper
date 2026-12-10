@@ -1,6 +1,7 @@
 // Edit tab: the pattern editor, compiled on the fly like the device's.
 
-import { readPatternFile } from './patternFiles.ts'
+import { NEW_PATTERN_SOURCE } from './editHistoryText.ts'
+import { readPatternFile, toEpe } from './patternFiles.ts'
 import { createCodeEditor } from './codeEditor.ts'
 import { $, download, safeFile } from './dom.ts'
 import { renderAll } from './render.ts'
@@ -67,21 +68,13 @@ export function loadIntoEditor(p: SavedPattern | undefined): void {
   emit(editorEvents.loaded)
 }
 
+/** "+ New Pattern", as firmware 4's: its example program in the editor (playing, not saved, not counted as an
+ * edit), the Name box empty. */
 export function newEditorBuffer(): void {
   rt.editingId = null
-  code.value = `export function beforeRender(delta) {
-  t1 = time(0.1)
-}
-
-export function render(index) {
-  h = t1 + index / pixelCount
-  s = 1
-  v = 1
-  hsv(h, s, v)
-}
-`
+  code.value = NEW_PATTERN_SOURCE
   $<HTMLInputElement>('patternName').value = ''
-  rt.editDirty = true
+  rt.editDirty = false
   updateEditTitle()
   emit(editorEvents.loaded)
   runEditor()
@@ -147,9 +140,16 @@ export function savePattern(asNew: boolean): void {
 $('saveBtn').addEventListener('click', () => savePattern(false))
 $('saveNewBtn').addEventListener('click', () => savePattern(true))
 $('editNew').addEventListener('click', newEditorBuffer)
-$('exportBtn').addEventListener('click', () =>
-  download(`${safeFile($<HTMLInputElement>('patternName').value || 'pattern')}.js`, code.value, 'text/javascript')
-)
+$('exportBtn').addEventListener('click', () => {
+  // As firmware 4's download button: an .epe (name, id, code, preview) named after the pattern.
+  const name = $<HTMLInputElement>('patternName').value.trim()
+  const p = patternById(rt.editingId)
+  void download(
+    `${safeFile(name || 'pattern')}.epe`,
+    toEpe({ name, id: p?.id ?? '', source: code.value, preview: p?.preview }),
+    'application/json'
+  )
+})
 $('openFile').addEventListener('click', () => $<HTMLInputElement>('fileInput').click())
 $<HTMLInputElement>('fileInput').addEventListener('change', async (e) => {
   const f = (e.target as HTMLInputElement).files?.[0]

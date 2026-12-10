@@ -13,7 +13,7 @@ import { updateReadouts } from './controls.ts'
 import { setStatus } from './editTab.ts'
 import { tickSequencer } from './patternsTab.ts'
 import { renderAll } from './render.ts'
-import { editMapPreview, emu, mapPreview, patMapPreview, rt, updateViewButtons, views } from './runtime.ts'
+import { editMapPreview, emu, mapPreview, patMapPreview, previewMap, rt, updateViewButtons, views } from './runtime.ts'
 import { state } from './state.ts'
 
 let last = performance.now()
@@ -75,7 +75,8 @@ export function frame(now: number): void {
     gamma: s.gamma,
     showOff: s.showOff,
   }
-  const mapCount = rt.map ? Math.min(rt.map.length, state.settings.pixelCount) : 0
+  // Every map point; those past the strip's end show at the Unlit level (Preview settings).
+  const { world: mapWorld, count: mapCount } = previewMap()
   if (rt.currentTab === 'edit' || rt.currentTab === 'patterns') {
     // The emulator preview: a 2D/3D map shows like the device (the Mapper's renderer and camera, with the
     // pattern's colors); otherwise a strip.
@@ -89,14 +90,14 @@ export function frame(now: number): void {
       $(stripBox).hidden = onMap
       updateViewButtons()
     }
-    if (onMap) preview.draw(emu.normMap, mapCount, emu.mapDims, rt.mapRatio, Date.now(), display)
+    if (onMap) preview.draw(mapWorld, mapCount, emu.mapDims, rt.mapRatio, Date.now(), display)
     else strip.draw(display, opts)
     drawDevicePreview(rt.currentTab, opts) // and the Pixelblaze's own LEDs above it
   } else if (rt.currentTab === 'videos') {
     drawScanPreview(Date.now()) // the map just built, on its own
   } else if (rt.currentTab === 'mapper') {
     mapPreview.draw(
-      emu.normMap,
+      mapWorld,
       mapCount,
       emu.mapDims,
       rt.mapRatio,

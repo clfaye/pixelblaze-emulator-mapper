@@ -7,11 +7,14 @@
 
 const VIEW = 266
 const FOCAL = 384
+const GAMMA = new Uint8Array(256)
+for (let i = 0; i < 256; i++) GAMMA[i] = Math.round(255 * Math.pow(i / 255, 1 / 2.2))
 
 /** The preview's look, as firmware 4's "Preview settings" adjust it (previewSettings.ts); the defaults are the
  * device's own. Shared by every map preview in the app. */
 export const PREVIEW_DEFAULTS = {
   huePeriodMs: 3600, // the rainbow's hue cycle
+  unlit: 64, // grey level (0..255, drawn as is) of a point the colour frame doesn't reach
   dotScale2d: 425,
   dotMid2dStop: 0.4,
   dotMid2dAlpha: 0.8,
@@ -21,12 +24,36 @@ export const PREVIEW_DEFAULTS = {
   dotMid3dAlpha: 0.25,
   focalLength: FOCAL,
   scalePow: 1.5,
-  spinPeriodMs: 25000, // a full turn about the vertical axis
-  nodPeriodMs: 20000, // the slow nod while it spins
+  spinXPeriodMs: 20000, // the slow nod (tilt back and forth) while it spins
+  spinZPeriodMs: 25000, // a full turn about the vertical axis
   dragRadPerPx: 0.01,
 }
 export type PreviewSettings = typeof PREVIEW_DEFAULTS
 export const PREVIEW: PreviewSettings = { ...PREVIEW_DEFAULTS }
+
+/**
+ * The auto-spin's camera at a moment: a full turn about the vertical axis every Spin Z period, and a nod of the
+ * tilt (pitch) about 0.3 rad, one back-and-forth every Spin X period, as firmware 4's preview tilts while it spins.
+ */
+export function spinAngles(now: number, spinZPeriodMs: number, spinXPeriodMs: number): [number, number] {
+  const z = Math.max(1, spinZPeriodMs),
+    x = Math.max(1, spinXPeriodMs)
+  return [(2 * Math.PI * (now % z)) / z, 0.3 + Math.sin((2 * Math.PI * (now % x)) / x) / 6]
+}
+
+/**
+ * The colour of point ``i`` from a frame of r, g, b values (0..1) as an rgb triple: gamma-corrected like the
+ * device's preview, or, for a point past the end of the frame (a map longer than the strip), the Unlit level as is
+ * (firmware 4 draws those rgba(unlit, unlit, unlit)).
+ */
+export function framePointRgb(frame: ArrayLike<number>, i: number, unlit: number): [number, number, number] {
+  if (i * 3 + 2 >= frame.length) {
+    const u = Math.max(0, Math.min(255, Math.round(unlit)))
+    return [u, u, u]
+  }
+  const g = (v: number) => GAMMA[Math.max(0, Math.min(255, Math.floor(v * 255)))]!
+  return [g(frame[i * 3]!), g(frame[i * 3 + 1]!), g(frame[i * 3 + 2]!)]
+}
 
 type Mat = number[] // 16 values; a point maps as x*m0 + y*m4 + z*m8 + m12 (translation in m12..m14)
 
@@ -123,9 +150,6 @@ export function makeOrbitProjector(
   }
 }
 
-const GAMMA = new Uint8Array(256)
-for (let i = 0; i < 256; i++) GAMMA[i] = Math.round(255 * Math.pow(i / 255, 1 / 2.2))
-
 function hsv(h: number, s: number, v: number): [number, number, number] {
   h = h - Math.floor(h)
   const i = Math.floor(h * 6),
@@ -213,13 +237,10 @@ export class MapPreview {
     canvas.addEventListener('dblclick', () => this.spin())
   }
 
-  /** Auto-spin: a full turn about the vertical axis every 25 s, with a slow nod (20 s period). */
+  /** Auto-spin: a full turn about the vertical axis every Spin Z period, nodding every Spin X period. */
   private updateSpin(now: number): void {
     if (!this.autoSpin) return
-    const spin = PREVIEW.spinPeriodMs,
-      nod = PREVIEW.nodPeriodMs
-    this.yaw = (2 * Math.PI * (now % spin)) / spin
-    this.pitch = 0.3 + Math.sin((2 * Math.PI * (now % nod)) / nod) / 6
+    ;[this.yaw, this.pitch] = spinAngles(now, PREVIEW.spinZPeriodMs, PREVIEW.spinXPeriodMs)
   }
 
   /**
@@ -242,12 +263,11 @@ export class MapPreview {
     if (!count || dims < 2) return
     // Rainbow along the map, one hue cycle per 3.6 s, as the device's Mapper does; or, when given,
     // the running pattern's colors (no travelling pulse then, as the device does for live data).
-    const g8 = (v: number) => GAMMA[Math.max(0, Math.min(255, Math.floor(v * 255)))]
     const color = pattern
-      ? (i: number, alpha: number) =>
-          i * 3 + 2 < pattern.length
-            ? `rgba(${g8(pattern[i * 3])},${g8(pattern[i * 3 + 1])},${g8(pattern[i * 3 + 2])},${alpha})`
-            : `rgba(64,64,64,${alpha})`
+      ? (i: number, alpha: number) => {
+          const [r, g, b] = framePointRgb(pattern, i, PREVIEW.unlit)
+          return `rgba(${r},${g},${b},${alpha})`
+        }
       : (i: number, alpha: number) => {
           const [r, g, b] = hsv(now / PREVIEW.huePeriodMs + i / count, 1, 1)
           return `rgba(${GAMMA[Math.round(r * 255)]},${GAMMA[Math.round(g * 255)]},${GAMMA[Math.round(b * 255)]},${alpha})`

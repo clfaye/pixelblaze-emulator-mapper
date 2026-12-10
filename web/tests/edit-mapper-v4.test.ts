@@ -134,3 +134,39 @@ test('the bundled Reference: every table-of-contents link has its heading', () =
   assert.match(docs.language, /Pixelblaze looks for a few exported functions/)
   assert.match(docs.mapper, /Pixel Mapping System Overview/)
 })
+
+test("New Pattern puts firmware 4's example in the editor, which history doesn't keep", async () => {
+  const { NEW_PATTERN_SOURCE, isStarterSource } = await import('../src/app/editHistoryText.ts')
+  assert.match(NEW_PATTERN_SOURCE, /^export function beforeRender\(delta\) \{\n {2}t1 = time\(\.1\)\n\}/)
+  assert.ok(NEW_PATTERN_SOURCE.endsWith('  hsv(h, s, v)\n}'))
+  assert.ok(isStarterSource(NEW_PATTERN_SOURCE))
+  assert.ok(!isStarterSource(NEW_PATTERN_SOURCE + '\n'))
+  assert.ok(!isStarterSource(''))
+})
+
+test('Preview settings: the unlit level for points the colour frame does not reach', async () => {
+  const { framePointRgb, PREVIEW_DEFAULTS } = await import('../src/app/mapPreview.ts')
+  assert.equal(PREVIEW_DEFAULTS.unlit, 64) // firmware 4's default
+  const frame = new Float32Array([1, 0, 0.5, 0, 1, 0]) // two pixels; the map has more points
+  assert.deepEqual(framePointRgb(frame, 0, 64), [255, 0, 186]) // gamma 1/2.2 on the frame's colours
+  assert.deepEqual(framePointRgb(frame, 1, 64), [0, 255, 0])
+  assert.deepEqual(framePointRgb(frame, 2, 64), [64, 64, 64]) // past the strip: the unlit level, as is
+  assert.deepEqual(framePointRgb(frame, 9, 0), [0, 0, 0])
+  assert.deepEqual(framePointRgb(frame, 9, 300), [255, 255, 255])
+})
+
+test('Preview settings: Spin X period times the nod, Spin Z period the turn', async () => {
+  const { spinAngles, PREVIEW_DEFAULTS } = await import('../src/app/mapPreview.ts')
+  assert.equal(PREVIEW_DEFAULTS.spinXPeriodMs, 20000) // firmware 4's defaults
+  assert.equal(PREVIEW_DEFAULTS.spinZPeriodMs, 25000)
+  const close = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`)
+  const [yaw0, pitch0] = spinAngles(0, 25000, 20000)
+  close(yaw0, 0)
+  close(pitch0, 0.3)
+  // A quarter of the Spin X period: the nod at its top; a quarter turn needs a quarter of Spin Z.
+  close(spinAngles(5000, 25000, 20000)[1], 0.3 + 1 / 6)
+  close(spinAngles(2500, 10000, 4000)[0], Math.PI / 2)
+  close(spinAngles(1000, 10000, 4000)[1], 0.3 + 1 / 6)
+  // Back where it started after a whole period.
+  close(spinAngles(4000, 10000, 4000)[1], 0.3)
+})

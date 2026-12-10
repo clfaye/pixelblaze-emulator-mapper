@@ -174,12 +174,18 @@ export const TIPS: Rule[] = [
   { sel: '.onlinelist label', tip: 'Tick to add it to your library. ▲ is its votes online.' },
 
   // ── Edit tab ──
-  { sel: '#openFile', tip: 'Open a pattern file (.js, .txt or .epe) into the editor.' },
-  { sel: '#editNew', tip: 'Clear the editor for a new pattern.' },
+  { sel: '#openFile, #pbOpenFile', tip: 'Open a pattern file (.js, .txt or .epe) into the editor.' },
+  {
+    sel: '#editNew, #pbEditNew',
+    tip: 'Start a new pattern from the Pixelblaze example (it plays at once; name it to save).',
+  },
   { sel: '#patternName, label[for="patternName"]', tip: 'The name it is saved under in the library.' },
   { sel: '#saveBtn', tip: 'Save the code to this pattern in the library.' },
   { sel: '#saveNewBtn', tip: 'Save it as a separate pattern, leaving the original as it was.' },
-  { sel: '#exportBtn', tip: 'Save the code as a file on this computer.' },
+  {
+    sel: '#exportBtn, #pbExportBtn',
+    tip: 'Save the pattern as an .epe file on this computer (opens on a Pixelblaze).',
+  },
   { sel: '#status', tip: 'The compiler’s result. An error shows here, with its line.' },
   { sel: '#varsToggle', tip: 'Show or hide the pattern’s exported variables, live. Off is a little faster.' },
   { sel: '#vars table', tip: 'The pattern’s exported variables, as they are right now.' },
@@ -244,7 +250,7 @@ export const TIPS: Rule[] = [
     tip: 'Default: a map as code. Layout: paste a grid of LED numbers. Coordinates: paste index, x, y rows.',
   },
   { sel: '#mapFromVideos', tip: 'Map your LEDs in 3D from a few phone videos (the Map from videos tab).' },
-  { sel: '#editHistoryBtn', tip: 'The editor keeps drafts as you type; restore one from here.' },
+  { sel: '#editHistoryBtn, #pbEditHistoryBtn', tip: 'The editor keeps drafts as you type; restore one from here.' },
   { sel: '#editSearch, #pbEditSearch', tip: 'Find a pattern by name and open it here (Ctrl+K).' },
   { sel: '#mapMode', tip: 'Fill stretches each axis to fill 0 to 1. Contain keeps the shape’s proportions.' },
 

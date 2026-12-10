@@ -47,7 +47,7 @@ import {
 } from './playlistModel.ts'
 import { sequencerRunning, setSequencerPaused } from './patternsTab.ts'
 import { renderAll } from './render.ts'
-import { activate, emu, rt } from './runtime.ts'
+import { activate, emu, previewMap, rt } from './runtime.ts'
 import { patternById, save, state } from './state.ts'
 import { onDevice, onTargetChange } from './target.ts'
 import { queuePreview, thumbKey } from './thumbs.ts'
@@ -679,18 +679,18 @@ function drawPreview(now: number): void {
     const g = lf?.geom
     pixels = g?.pixels ?? connection.device()?.pixelCount ?? 0
     if (g?.normMap && g.dims >= 2) {
-      world = g.normMap
-      count = g.pixels
+      world = g.whole?.world ?? g.normMap
+      count = g.whole?.count ?? g.pixels
       dims = g.dims
       ratio = g.ratio
     }
     colors = live && lf ? lf.colors : id ? previewFrame(devicePreview(id), pixels, now) : null
   } else {
     pixels = state.settings.pixelCount
-    const mapCount = rt.map ? Math.min(rt.map.length, pixels) : 0
-    if (mapCount > 0 && emu.mapDims >= 2) {
-      world = emu.normMap
-      count = mapCount
+    const whole = previewMap() // past the strip's end: the Unlit level
+    if (whole.count > 0 && emu.mapDims >= 2) {
+      world = whole.world
+      count = whole.count
       dims = emu.mapDims
       ratio = rt.mapRatio
     }
