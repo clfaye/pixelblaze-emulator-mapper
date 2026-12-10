@@ -43,7 +43,7 @@ function build(host: HTMLElement, tab: PaneTab): Pane {
   heading.append(src)
   const off = el('div', {
     cls: 'card small muted',
-    textContent: 'Connect a Pixelblaze (top right) to see its LEDs here, next to the emulator.',
+    textContent: 'Pick a Pixelblaze in the menu at the top left to see its LEDs here.',
   })
   const stripCanvas = el('canvas', { cls: 'view' })
   stripCanvas.setAttribute('aria-label', 'The Pixelblaze’s LEDs as a strip')
