@@ -1655,6 +1655,346 @@
       /* ── Patterns tab (firmware 4 look) ── */
       /* ── end Patterns tab ── */
       /* ── Playlist tab (firmware 4 look) ── */
+      #tab-playlist {
+        padding: 0 0 24px;
+      }
+      .pl4-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 16px;
+        padding: 8px 8px;
+        border-bottom: 1px solid rgba(236, 249, 255, 0.1);
+        font-size: 13px;
+      }
+      .pl4-filebar {
+        gap: 8px;
+        padding: 6px 6px 8px;
+        margin-bottom: 8px;
+      }
+      .pl4-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+      .pl4-bar .btn {
+        min-height: 26px;
+      }
+      .pl4-bar .btn:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      .pl4-name {
+        display: inline-flex;
+        align-items: center;
+        width: 262px;
+        height: 26px;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        background: var(--b1);
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .pl4-name span {
+        padding: 0 8px;
+        border-right: 1px solid var(--line);
+        white-space: nowrap;
+      }
+      .pl4-name input {
+        flex: 1;
+        min-width: 0;
+        border: 0;
+        background: none;
+        height: 24px;
+        padding: 0 6px;
+      }
+      .pl4-msg.err {
+        color: var(--danger);
+      }
+      .pl4-msg.ok {
+        color: var(--success);
+      }
+      .pl4-audioname {
+        max-width: 220px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .pl4-play {
+        width: 26px;
+        padding: 0;
+        font-size: 12px;
+      }
+      .pl4-time {
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .pl4-lbl {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--bc);
+      }
+      .pl4-lbl input[type='number'] {
+        width: 64px;
+        height: 26px;
+        padding: 0 6px;
+      }
+      .pl4-lbl input[type='range'] {
+        width: 130px;
+      }
+      .pl4-timeline {
+        position: relative;
+        margin: 10px 6px 0;
+        background: var(--b3);
+        overflow-x: auto;
+        overflow-y: hidden;
+        outline: none;
+        user-select: none;
+      }
+      .pl4-timeline:focus-visible {
+        box-shadow: 0 0 0 2px var(--primary);
+      }
+      .pl4-inner {
+        position: relative;
+        height: 200px;
+      }
+      .pl4-wave {
+        position: sticky;
+        left: 0;
+        top: 0;
+        display: block;
+        height: 110px;
+        cursor: pointer;
+      }
+      .pl4-clip {
+        position: absolute;
+        top: 118px;
+        height: 64px;
+        display: flex;
+        align-items: stretch;
+        overflow: hidden;
+        box-sizing: border-box;
+        border: 1px solid #0d1226;
+        background: #2c3e6b;
+        color: #e6e9f5;
+        font: 12px var(--sans);
+        cursor: grab;
+      }
+      .pl4-clip.odd {
+        background: #33447a;
+      }
+      .pl4-clip:hover,
+      .pl4-clip.dragging {
+        border: 2px solid #7aa2f7;
+      }
+      .pl4-clip.playing {
+        border: 2px solid var(--primary);
+      }
+      .pl4-clip.selected {
+        border: 2px solid #ffcf5c;
+      }
+      .pl4-clip.dragging {
+        z-index: 3;
+        opacity: 0.85;
+        cursor: grabbing;
+        transform: translateY(-4px);
+      }
+      .pl4-clip.removing {
+        background: #5a2323;
+        border: 3px solid #ff5f5f;
+        opacity: 0.6;
+      }
+      .pl4-clip .pl4-thumb {
+        flex: none;
+        width: 64px;
+        background-color: #000;
+        background-size: 64px 9600px;
+        image-rendering: pixelated;
+        animation: animateBackground 5s steps(149) infinite;
+      }
+      .pl4-clip .pl4-cliptext {
+        min-width: 0;
+        padding: 4px 6px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .pl4-clip .pl4-cliptext span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .pl4-clip .pl4-edge {
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: 7px;
+        cursor: col-resize;
+      }
+      .pl4-clip .pl4-ledge {
+        position: absolute;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        width: 6px;
+        cursor: col-resize;
+      }
+      .pl4-clip .pl4-edge:hover,
+      .pl4-clip .pl4-edge.on {
+        border-right: 3px solid #ffcf5c;
+      }
+      .pl4-clip .pl4-edge.roll {
+        cursor: ew-resize;
+        border-right-color: #5eead4;
+      }
+      .pl4-marker {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 11px;
+        margin-left: -5px;
+        z-index: 2;
+        cursor: grab;
+      }
+      .pl4-marker::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        top: 0;
+        border-left: 5px solid transparent;
+        border-right: 5px solid transparent;
+        border-top: 14px solid #c084fc;
+      }
+      .pl4-marker::after {
+        content: '';
+        position: absolute;
+        left: 5px;
+        top: 14px;
+        bottom: 0;
+        border-left: 1px dashed #c084fc;
+      }
+      .pl4-marker:hover::before {
+        border-top-color: #e9c6ff;
+      }
+      .pl4-marker:hover::after {
+        border-left: 2px dashed #e9c6ff;
+      }
+      .pl4-marker.selected::before {
+        border-top-color: #ffcf5c;
+      }
+      .pl4-marker.selected::after {
+        border-left: 2px dashed #ffcf5c;
+      }
+      .pl4-head {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 1px;
+        background: #ff5f5f;
+        z-index: 4;
+        pointer-events: none;
+      }
+      .pl4-drop {
+        position: absolute;
+        top: 114px;
+        height: 72px;
+        width: 3px;
+        margin-left: -1px;
+        background: #7aa2f7;
+        z-index: 4;
+        pointer-events: none;
+      }
+      .pl4-lower {
+        display: flex;
+        align-items: flex-start;
+        gap: 16px;
+        padding: 6px 6px 0;
+      }
+      .pl4-pats {
+        flex: 1;
+        min-width: 0;
+      }
+      .pl4-pats h2 {
+        margin: 12px 0 6px;
+        font-size: 14px;
+      }
+      .pl4-list {
+        display: grid;
+        gap: 4px;
+      }
+      .pl4-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 5px;
+        background: var(--b2);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 14px;
+      }
+      .pl4-row:hover {
+        border-color: rgba(236, 249, 255, 0.35);
+      }
+      .pl4-row.active {
+        border-color: var(--primary);
+      }
+      .pl4-row .pl4-thumb {
+        flex: none;
+        width: 52px;
+        height: 52px;
+        background-color: #000;
+        background-size: 52px 7800px;
+        image-rendering: pixelated;
+        animation: animateBackground 5s steps(149) infinite;
+      }
+      .pl4-row .pl4-rowname {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .pl4-side {
+        flex: none;
+        width: 314px;
+        padding-top: 10px;
+        position: sticky;
+        top: calc(var(--pin-h, 0px) + 8px);
+      }
+      .pl4-preview canvas {
+        display: block;
+        width: 100%;
+        aspect-ratio: 1;
+        background: #000;
+        border-radius: 4px;
+      }
+      .pl4-preview canvas#pl4StripView {
+        aspect-ratio: auto;
+        height: 120px;
+      }
+      .pl4-prevname {
+        margin-top: 6px;
+        min-height: 1.3em;
+      }
+      .pl4-help {
+        margin-top: 10px;
+        line-height: 1.4;
+      }
+      @media (max-width: 900px) {
+        .pl4-lower {
+          flex-direction: column-reverse;
+        }
+        .pl4-side {
+          position: static;
+          width: 100%;
+          max-width: 360px;
+        }
+      }
       /* ── end Playlist tab ── */
       /* ── Palettes tab (firmware 4 look) ── */
       /* ── end Palettes tab ── */
@@ -2019,7 +2359,102 @@
     </section>
 
     <!-- ───────────── Playlist (firmware 4: a timeline) ───────────── -->
-    <section id="tab-playlist" class="page wide" hidden></section>
+    <section id="tab-playlist" class="page wide" hidden>
+      <!-- Firmware 4's Playlist tab: a timeline of the playlist (the emulator's or the Pixelblaze's, whichever the
+           header picks), with a song and markers kept in this page. playlistTab.ts. -->
+      <div class="pl4-bar pl4-filebar">
+        <button
+          class="btn"
+          id="pl4Import"
+          type="button"
+          title="Read a playlist file (entries, markers, the song’s waveform)"
+        >
+          Import
+        </button>
+        <input id="pl4ImportFile" type="file" accept=".json,application/json" hidden />
+        <label class="pl4-name"
+          ><span>Playlist Name</span><input id="pl4Name" type="text" maxlength="99" aria-label="Playlist name"
+        /></label>
+        <button
+          class="btn"
+          id="pl4Export"
+          type="button"
+          title="Save this playlist, its markers and the song’s waveform to a file"
+        >
+          Export
+        </button>
+        <span id="pl4Msg" class="small muted pl4-msg" role="status"></span>
+      </div>
+      <div class="pl4-bar">
+        <span class="pl4-group">
+          <button
+            class="btn"
+            id="pl4OpenAudio"
+            type="button"
+            title="Open a song to time the playlist to (it stays in this app)"
+          >
+            Open audio file
+          </button>
+          <input id="pl4AudioFile" type="file" accept="audio/*" hidden />
+          <span id="pl4AudioName" class="small muted pl4-audioname"></span>
+        </span>
+        <span class="pl4-group">
+          <button class="btn pl4-play" id="pl4Play" type="button" title="Play (space)" aria-label="Play">▷</button>
+          <span id="pl4Time" class="pl4-time">0:00 / 0:00</span>
+          <button class="btn" id="pl4AddMarker" type="button" title="Place a marker at the playhead (m)">
+            Add marker
+          </button>
+        </span>
+        <span class="pl4-group">
+          <label class="pl4-lbl"
+            >Duration <input id="pl4Duration" type="number" min="0.1" step="0.1" value="30" title="Seconds"
+          /></label>
+          <button class="btn" id="pl4Apply" type="button" disabled title="Give the selected entries this duration">
+            Apply to selected
+          </button>
+          <button
+            class="btn"
+            id="pl4Fit"
+            type="button"
+            disabled
+            title="Make each selected entry end at the next marker"
+          >
+            Fit to markers
+          </button>
+        </span>
+        <label class="pl4-lbl"
+          >Zoom <input id="pl4Zoom" type="range" min="0.005" max="0.2" step="0.005" value="0.05"
+        /></label>
+      </div>
+      <div class="pl4-timeline" id="pl4Timeline" tabindex="0" aria-label="Playlist timeline">
+        <div class="pl4-inner" id="pl4Inner">
+          <canvas id="pl4Wave" class="pl4-wave" height="110"></canvas>
+          <div id="pl4Markers"></div>
+          <div id="pl4Clips"></div>
+          <div id="pl4Drop" class="pl4-drop" hidden></div>
+          <div id="pl4Head" class="pl4-head"></div>
+        </div>
+      </div>
+      <div class="pl4-lower">
+        <div class="pl4-pats">
+          <h2>Patterns</h2>
+          <div id="pl4Patterns" class="pl4-list"></div>
+        </div>
+        <div class="pl4-side">
+          <div class="pl4-preview">
+            <canvas id="pl4MapView" aria-label="The selected or playing pattern on the map (drag to rotate)"></canvas>
+            <canvas id="pl4StripView" aria-label="The selected or playing pattern" hidden></canvas>
+          </div>
+          <div id="pl4PrevName" class="small muted pl4-prevname"></div>
+          <p class="small muted pl4-help">
+            Click a pattern to add it at the end, or drag it onto the timeline. Drag an entry to move it, drag its right
+            edge to change how long it plays (Alt: trade time with the next one; edges snap to markers), drag it off the
+            timeline to remove it. Click above the entries to move the playhead. Keys on the timeline: space plays, m
+            adds a marker, Delete removes the selection, Ctrl+A selects all, Ctrl+wheel zooms.
+          </p>
+        </div>
+      </div>
+    </section>
 
     <!-- ───────────── Palettes (firmware 4) ───────────── -->
     <section id="tab-palettes" class="page" hidden></section>
