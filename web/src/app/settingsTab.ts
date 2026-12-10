@@ -24,7 +24,6 @@ export function loadSettingsForm(): void {
   mapText.value = state.mapText
   $<HTMLSelectElement>('mapMode').value = state.mapMode
   $<HTMLInputElement>('brightness').value = String(state.brightness)
-  $('brandName').textContent = s.name
   document.title = `Pixelblaze Emulator - ${s.name}`
 }
 export function bindSetting(id: string, apply: (v: string, checked: boolean) => void): void {
@@ -36,7 +35,6 @@ export function bindSetting(id: string, apply: (v: string, checked: boolean) => 
 }
 bindSetting('setName', (v) => {
   state.settings.name = v || 'Pixelblaze'
-  $('brandName').textContent = state.settings.name
   document.title = `Pixelblaze Emulator - ${state.settings.name}`
 })
 bindSetting('setPixels', (v) => {

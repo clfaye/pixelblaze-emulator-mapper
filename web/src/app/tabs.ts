@@ -1,4 +1,5 @@
-// Switching between the Patterns, Edit, Mapper, Settings and Map from videos tabs.
+// Switching between the tabs: firmware 4's (Patterns, Playlist, Palettes, Edit, Mapper, Controls, Settings, WiFi)
+// and Map from videos.
 
 import { $ } from './dom.ts'
 import { refreshGutter } from './editTab.ts'
@@ -6,7 +7,17 @@ import { refreshMapGutter } from './mapperTab.ts'
 import { renderAll } from './render.ts'
 import { rt } from './runtime.ts'
 
-export const TABS = ['patterns', 'edit', 'mapper', 'settings', 'videos'] as const
+export const TABS = [
+  'patterns',
+  'playlist',
+  'palettes',
+  'edit',
+  'mapper',
+  'controls',
+  'settings',
+  'wifi',
+  'videos',
+] as const
 export type Tab = (typeof TABS)[number]
 
 export function showTab(t: Tab): void {

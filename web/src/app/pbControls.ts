@@ -50,11 +50,41 @@ async function send(changes: DeviceControls, save: boolean): Promise<void> {
   }
 }
 
+/** The header's Speed and Palette (header.ts) follow these: told when they change. */
+export const fw4Listeners: (() => void)[] = []
+const fw4Changed = () => fw4Listeners.forEach((fn) => fn())
+
+/** Firmware 4: the playing pattern's speed and palette override on the Pixelblaze (null: not firmware 4, or nothing
+ * plays). */
+export function deviceFw4(): { speed: number; palette: number | null } | null {
+  if (connection.device()?.level !== 'v4' || !forId) return null
+  const s = values[SPEED]
+  const p = (values as Record<string, unknown>)[PALETTE]
+  return { speed: typeof s === 'number' ? s : 1, palette: typeof p === 'number' ? p : null }
+}
+
+/** Set the Pixelblaze's speed (sent live while dragging, saved on release) or palette (saved). */
+export function setDeviceFw4(key: 'speed' | 'palette', value: number | null, done = true): void {
+  if (key === 'speed') moved(SPEED, value ?? 1, done)
+  else {
+    ;(values as Record<string, unknown>)[PALETTE] = value
+    for (const p of allPanes()) syncPalette(p.controls, value)
+    void send({ [PALETTE]: value } as unknown as DeviceControls, true)
+    fw4Changed()
+  }
+}
+
+function syncPalette(box: HTMLElement, value: number | null): void {
+  const menu = box.querySelector<HTMLSelectElement>('select[data-pbctl="__palette"]')
+  if (menu && menu !== document.activeElement) menu.value = paletteChoice(value)
+}
+
 /** A control moved: send its value soon (throttled); ``done`` (released) also saves it. */
 function moved(name: string, value: number | number[], done: boolean): void {
   values[name] = value
   pending.set(name, value)
   for (const p of allPanes()) syncInputs(p.controls, name, value) // the same control on the other tabs
+  if (name === SPEED) fw4Changed()
   if (done) {
     clearTimeout(sendTimer)
     sendTimer = 0
@@ -111,6 +141,7 @@ function fw4Rows(box: HTMLElement): void {
   row.append(el('span', { textContent: 'Speed' }), input, out)
   const prow = el('label', { cls: 'control' })
   const menu = el('select', { title: 'Recolour patterns that use paint() or hsv() with a palette' })
+  menu.dataset.pbctl = PALETTE
   menu.append(
     el('option', { value: 'off', textContent: 'Off' }),
     el('option', { value: 'cycle', textContent: 'Cycle' })
@@ -120,11 +151,7 @@ function fw4Rows(box: HTMLElement): void {
   if (![...menu.options].some((o) => o.value === now))
     menu.append(el('option', { value: now, textContent: `Palette ${now}` })) // one made on the device
   menu.value = now
-  menu.addEventListener('change', () => {
-    const v = paletteValue(menu.value)
-    ;(values as Record<string, unknown>)[PALETTE] = v
-    void send({ [PALETTE]: v } as unknown as DeviceControls, true)
-  })
+  menu.addEventListener('change', () => setDeviceFw4('palette', paletteValue(menu.value)))
   prow.append(el('span', { textContent: 'Palette' }), menu, el('span'))
   box.append(row, prow)
 }
@@ -227,6 +254,7 @@ async function follow(): Promise<void> {
   }
   if (forId !== id) return
   for (const p of allPanes()) render(p.controls)
+  fw4Changed()
 }
 
 let noticeText = ''

@@ -30,13 +30,7 @@ export function setupDeviceBar(): void {
     menu.hidden = true
     btn.setAttribute('aria-expanded', 'false')
   }
-  btn.addEventListener('click', () => (menu.hidden ? openDeviceMenu() : close()))
-  document.addEventListener('click', (e) => {
-    if (!chip.contains(e.target as Node)) close()
-  })
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') close()
-  })
+  // Opening and closing the menu: header.ts (it also works without the desktop app).
 
   const status = (text: string, kind: '' | 'ok' | 'err' = '') => {
     const s = $('devMenuState')
@@ -112,12 +106,9 @@ export function setupDeviceBar(): void {
     const err = connection.error()
     chip.classList.toggle('on', !!dev)
     chip.classList.toggle('warn', !!dev && (!connection.usable() || !!err)) // basic (firmware 2.x) is fine
-    $('devChipText').textContent = dev
-      ? `${dev.name}${dev.activeProgramName ? ` · ${dev.activeProgramName}` : ''}`
-      : 'No Pixelblaze'
     btn.title = dev
       ? `${describe(dev)}${dev.activeProgramName ? `, playing "${dev.activeProgramName}"` : ''}${err ? `\nLast check failed: ${err}` : ''}`
-      : 'Connect to a Pixelblaze'
+      : 'Work on the emulator, or connect to a Pixelblaze'
     $('devDisconnect').hidden = !dev
     $('devRefresh').hidden = !dev
     if (dev && !dev.supported) status(`${describe(dev)}. ${whatWorks(dev)}`, dev.level === 'basic' ? '' : 'err')
@@ -125,6 +116,6 @@ export function setupDeviceBar(): void {
     else status(err || 'Not connected.', err ? 'err' : '')
   })
 
-  chip.hidden = false
+  $('devConnectBox').hidden = false
   void connection.resume()
 }

@@ -25,6 +25,7 @@ import { setupLiveView } from './liveView.ts'
 import { setupMcpTools } from './mcpTools.ts'
 import { setupEmuFirmware, setupFirmwareFollow } from './emuFirmware.ts'
 import { setupPortPanel } from './portPanel.ts'
+import { setupHeader } from './header.ts'
 
 // Keep --pin-h equal to the pinned header's height, so sticky panels sit just below it.
 {
@@ -120,3 +121,4 @@ whenDesktop(() =>
   })
 )
 whenDesktop(setupDeviceBar)
+setupHeader() // after the connection's listeners: the header follows the picked target

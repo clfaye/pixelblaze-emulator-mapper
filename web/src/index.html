@@ -6,22 +6,29 @@
     <title>Pixelblaze Emulator</title>
     <style>
       :root {
-        --nav-bg: #f8f8f8;
-        --nav-text: #555;
-        --nav-border: #e7e7e7;
-        --nav-active: #e7e7e7;
-        --bg: #111;
-        --panel: #1b1b1b;
-        --panel-2: #232323;
-        --line: #333;
-        --text: #ddd;
-        --muted: #999;
-        --primary: #337ab7;
-        --primary-hover: #286090;
-        --danger: #d9534f;
-        --success: #3c9a3c;
+        /* Firmware 4's page: daisyUI's dark theme (measured on a 4.0 device's page). */
+        --b1: #1d232a; /* page */
+        --b2: #191e24; /* raised: inputs, rows */
+        --b3: #15191e; /* sunken: buttons, header shadow */
+        --bc: #ecf9ff; /* text */
+        --nav-bg: var(--b1);
+        --nav-text: rgba(236, 249, 255, 0.6);
+        --nav-border: rgba(236, 249, 255, 0.1);
+        --nav-active: transparent;
+        --bg: var(--b1);
+        --panel: var(--b2);
+        --panel-2: #20262e;
+        --line: rgba(236, 249, 255, 0.14);
+        --text: var(--bc);
+        --muted: rgba(236, 249, 255, 0.6);
+        --primary: #605dff;
+        --primary-hover: #4f4bf0;
+        --danger: #ff627d;
+        --success: #00d390;
+        --warning: #fcb700;
         --code-bg: #2b2b2b;
         --mono: Menlo, Monaco, Consolas, 'Courier New', monospace;
+        --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', 'Noto Sans', Arial, sans-serif;
         color-scheme: dark;
       }
       * {
@@ -35,11 +42,7 @@
         margin: 0;
         background: var(--bg);
         color: var(--text);
-        font:
-          14px/1.42857 'Helvetica Neue',
-          Helvetica,
-          Arial,
-          sans-serif;
+        font: 14px/1.5 var(--sans);
       }
       /* ── top navigation (like the Pixelblaze web UI), pinned with the emulator strip ── */
       header.pinned {
@@ -1309,101 +1312,464 @@
           display: none;
         }
       }
+
+      /* ═══════════ Firmware 4's look (overrides the firmware 3 styles above) ═══════════ */
+      header.v4head {
+        background: var(--b1);
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+        border-bottom: 1px solid var(--nav-border);
+      }
+      .hrow {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 2px 8px 0;
+        min-height: 28px;
+      }
+      .logo {
+        font-size: 17px;
+        font-weight: 600;
+        letter-spacing: 0.2px;
+        color: var(--bc);
+        white-space: nowrap;
+      }
+      .devchip-btn {
+        background: none;
+        border: 0;
+        color: var(--muted);
+        font: 600 13px var(--sans);
+        padding: 2px 4px;
+        border-radius: 4px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .devchip-btn:hover {
+        color: var(--bc);
+        background: rgba(236, 249, 255, 0.06);
+      }
+      .devchip-btn .caret {
+        margin-left: 4px;
+        font-size: 10px;
+      }
+      .devchip {
+        position: relative;
+      }
+      .devchip .devmenu {
+        left: 0;
+        right: auto;
+        top: 100%;
+        width: 380px;
+        background: var(--b2);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+      }
+      .targets {
+        display: grid;
+        gap: 4px;
+        margin-bottom: 8px;
+      }
+      .targets .target {
+        text-align: left;
+        background: var(--b1);
+        color: var(--bc);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 6px 10px;
+        font: 13px var(--sans);
+        cursor: pointer;
+      }
+      .targets .target[aria-checked='true'] {
+        border-color: var(--primary);
+        box-shadow: inset 3px 0 0 var(--primary);
+      }
+      .hrow .nowbar {
+        flex: 1;
+        min-width: 0;
+        background: none;
+        border: 0;
+        padding: 0;
+        gap: 8px;
+      }
+      .hrow .nowbar.offtarget {
+        display: none !important;
+      }
+      .hrow .nowtags {
+        width: auto;
+        min-width: 0;
+      }
+      .hrow .strip {
+        height: 20px;
+      }
+      .hrow .nowbar .bulb {
+        color: var(--muted);
+        font-size: 15px;
+      }
+      .hrow .nowbar input[type='range'] {
+        width: 220px;
+      }
+      .hrow .navright {
+        margin-left: 0;
+        padding: 0 2px;
+        gap: 6px;
+        color: var(--muted);
+      }
+      .hdrstatus {
+        color: var(--success);
+        font-weight: bold;
+      }
+      .hrow2 {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        padding: 0 8px;
+        min-height: 26px;
+        font-size: 13px;
+      }
+      .hrow2 .emufw,
+      .hrow2 .emufw4 {
+        display: inline-flex;
+        align-items: center;
+        gap: 18px;
+        margin: 0;
+      }
+      .hrow2 .emufw4[hidden],
+      .hrow2 .emufw[hidden] {
+        display: none;
+      }
+      .hrow2 label {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--bc);
+      }
+      .hrow2 input[type='range'] {
+        width: 80px;
+      }
+      .hrow2 select {
+        background: transparent;
+        border: 0;
+        color: var(--bc);
+        font: 600 12px var(--sans);
+        padding: 0;
+      }
+      .hrow2 select option {
+        background: var(--b2);
+      }
+      nav.tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        padding: 6px 8px 0;
+        background: var(--b1);
+      }
+      nav.tabs button {
+        min-height: 0;
+        padding: 4px 8px 8px;
+        color: var(--muted);
+        font: 14px var(--sans);
+        border-bottom: 2px solid transparent;
+        background: none;
+      }
+      nav.tabs button:hover {
+        color: var(--bc);
+      }
+      nav.tabs button.active {
+        color: var(--bc);
+        background: none;
+        border-bottom-color: var(--bc);
+      }
+      input[type='range'] {
+        accent-color: var(--primary);
+      }
+      .btn {
+        background: var(--b3);
+        border: 1px solid rgba(0, 0, 0, 0.2);
+        color: var(--bc);
+        font: 600 12px var(--sans);
+        border-radius: 4px;
+        padding: 5px 10px;
+      }
+      .btn:hover {
+        background: #10141a;
+      }
+      .btn.primary,
+      .btn.active {
+        background: var(--primary);
+        border-color: var(--primary);
+        color: #fff;
+      }
+      .btn.primary:hover {
+        background: var(--primary-hover);
+      }
+      .btn.danger {
+        background: var(--b3);
+        color: var(--danger);
+      }
+      .btn.success {
+        background: var(--success);
+        color: #00261a;
+      }
+      .btn-group .btn.primary:not(.active) {
+        background: var(--b3);
+        border-color: rgba(0, 0, 0, 0.2);
+        color: var(--bc);
+      }
+      input[type='text'],
+      input[type='number'],
+      input[type='search'],
+      input[type='password'],
+      input:not([type]),
+      select,
+      textarea {
+        background: var(--b1);
+        color: var(--bc);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        font-family: var(--sans);
+      }
+      input:focus,
+      select:focus,
+      textarea:focus {
+        outline: 2px solid rgba(96, 93, 255, 0.6);
+        outline-offset: 1px;
+      }
+      h2 {
+        font: 600 15px var(--sans);
+        color: var(--bc);
+      }
+      h3 {
+        font: 600 14px var(--sans);
+      }
+      .card {
+        background: var(--b1);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+      }
+      .list {
+        border: 0;
+        background: none;
+        display: grid;
+        gap: 4px;
+      }
+      .item {
+        background: var(--b1);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+      }
+      .item.active {
+        border-color: var(--primary);
+        background: var(--b1);
+      }
+      .muted {
+        color: var(--muted);
+      }
+      .tag {
+        border-radius: 999px;
+      }
+      .ok {
+        color: var(--success);
+      }
+      .warn {
+        color: var(--warning);
+      }
+      .err {
+        color: var(--danger);
+      }
+      /* Sub-tabs inside a tab (Settings, Controls, Mapper, Edit's side panel), as on firmware 4's page. */
+      .subtabs {
+        display: flex;
+        gap: 18px;
+        margin: 0 0 10px;
+        font-size: 13px;
+      }
+      .subtabs button {
+        background: none;
+        border: 0;
+        border-bottom: 2px solid transparent;
+        color: var(--muted);
+        padding: 4px 2px 6px;
+        font: 13px var(--sans);
+        cursor: pointer;
+      }
+      .subtabs button:hover {
+        color: var(--bc);
+      }
+      .subtabs button.active {
+        color: var(--bc);
+        border-bottom-color: var(--bc);
+      }
+      /* A narrow centred page (Palettes, Controls, Settings, WiFi). */
+      .page.narrow {
+        max-width: 660px;
+        margin: 0 auto;
+      }
+      /* A toggle switch (daisyUI's), for checkboxes with class="toggle". */
+      input.toggle {
+        appearance: none;
+        width: 30px;
+        height: 18px;
+        border-radius: 999px;
+        background: rgba(236, 249, 255, 0.2);
+        position: relative;
+        cursor: pointer;
+        vertical-align: middle;
+        transition: background 0.15s;
+      }
+      input.toggle::after {
+        content: '';
+        position: absolute;
+        top: 3px;
+        left: 3px;
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: var(--bc);
+        transition: left 0.15s;
+      }
+      input.toggle:checked {
+        background: var(--primary);
+      }
+      input.toggle:checked::after {
+        left: 15px;
+      }
+      /* Icon buttons in list rows (add, edit, clone, download, share, delete). */
+      .iconbtn {
+        background: none;
+        border: 0;
+        color: var(--muted);
+        width: 24px;
+        height: 24px;
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 14px;
+        line-height: 1;
+      }
+      .iconbtn:hover {
+        color: var(--bc);
+        background: rgba(236, 249, 255, 0.08);
+      }
+      .iconbtn.danger:hover {
+        color: var(--danger);
+      }
     </style>
   </head>
   <body>
-    <!-- The tabs and the emulator strip stay at the top while the page scrolls. -->
-    <header class="pinned" id="pinnedTop">
-      <nav class="top">
-        <div class="brand">
-          <span><b>Pixelblaze</b> Emulator - <span id="brandName">Pixelblaze</span></span>
-        </div>
-        <div class="tabs" role="tablist">
-          <button data-tab="patterns" class="active" role="tab">Patterns</button>
-          <button data-tab="edit" role="tab">Edit</button>
-          <button data-tab="mapper" role="tab">Mapper</button>
-          <button data-tab="settings" role="tab">Settings</button>
-          <button data-tab="videos" role="tab" id="videosTabBtn" hidden>Map from videos</button>
-        </div>
-        <div class="navright"><span id="navStats">⏱ –</span></div>
-        <div class="devchip" id="devChip" hidden>
+    <!-- The header, laid out like firmware 4's page: the name (a menu: the emulator or the connected Pixelblaze), the
+         LEDs of what it plays, power, brightness and status; then speed and palette; then the tabs. header.ts. -->
+    <header class="pinned v4head" id="pinnedTop">
+      <div class="hrow">
+        <span class="logo" aria-label="Pixelblaze">P<span class="logo-i">i</span>xelblaze</span>
+        <div class="devchip" id="devChip">
           <button id="devChipBtn" class="devchip-btn" type="button" aria-haspopup="true" aria-expanded="false">
-            <span class="dot" aria-hidden="true"></span><span id="devChipText">No Pixelblaze</span>
+            <span class="sep">-</span> <span id="brandName">Emulator</span
+            ><span class="caret" aria-hidden="true">▾</span>
           </button>
           <div class="devmenu" id="devMenu" hidden>
-            <div class="devmenu-title">Pixelblaze</div>
-            <div id="devMenuState" class="small muted">Not connected.</div>
-            <div class="toolbar">
-              <input
-                id="devAddress"
-                type="text"
-                placeholder="IP address, e.g. 192.168.1.50"
-                aria-label="Pixelblaze address"
-              />
-              <button class="btn primary" id="devConnect" type="button">Connect</button>
+            <div class="devmenu-title">Work on</div>
+            <div class="targets" id="targetMenu" role="radiogroup" aria-label="Work on">
+              <button type="button" class="target" data-target="emulator" role="radio">
+                <b>Emulator</b> <span class="small muted">this app: your pattern library</span>
+              </button>
+              <button type="button" class="target" data-target="pixelblaze" role="radio" hidden>
+                <b id="targetDevName">Pixelblaze</b> <span class="small muted" id="targetDevInfo"></span>
+              </button>
             </div>
-            <div class="toolbar">
-              <button class="btn" id="devFind" type="button">Find on this network</button>
-              <span id="devFound" class="devfound"></span>
+            <div id="devConnectBox" hidden>
+              <div class="devmenu-title">Pixelblaze</div>
+              <div id="devMenuState" class="small muted">Not connected.</div>
+              <div class="toolbar">
+                <input
+                  id="devAddress"
+                  type="text"
+                  placeholder="IP address, e.g. 192.168.1.50"
+                  aria-label="Pixelblaze address"
+                />
+                <button class="btn primary" id="devConnect" type="button">Connect</button>
+              </div>
+              <div class="toolbar">
+                <button class="btn" id="devFind" type="button">Find on this network</button>
+                <span id="devFound" class="devfound"></span>
+              </div>
+              <div class="toolbar">
+                <button class="btn" id="devRefresh" type="button" hidden>Refresh</button>
+                <button class="btn danger" id="devDisconnect" type="button" hidden>Disconnect</button>
+              </div>
+              <p class="small muted" style="margin: 0">
+                Firmware 3.5 or later can be controlled. The app only talks to the Pixelblaze when you ask it to (and
+                checks what it's playing every 15 seconds).
+              </p>
             </div>
-            <div class="toolbar">
-              <button class="btn" id="devRefresh" type="button" hidden>Refresh</button>
-              <button class="btn danger" id="devDisconnect" type="button" hidden>Disconnect</button>
-            </div>
-            <p class="small muted" style="margin: 0">
-              Firmware 3.5 or later can be controlled. The app only talks to the Pixelblaze when you ask it to (and
-              checks what it's playing every 15 seconds).
-            </p>
           </div>
         </div>
-      </nav>
-      <div id="devStatusLine" class="devstatusline small muted" role="status" aria-live="polite" hidden></div>
-      <!-- The Pixelblaze's LEDs above the emulator's, each with its own brightness (desktop app, when connected). -->
-      <div class="nowbar" id="pbNowBar" hidden>
-        <span class="nowtags" id="pbNowTags"></span>
-        <div class="strip">
-          <canvas id="pbStrip1d" width="100" height="1" aria-hidden="true"></canvas>
-          <span class="name"
-            ><span class="where" title="What the connected Pixelblaze is playing">Pixelblaze</span
-            ><span id="pbNowName">–</span></span
+        <!-- The Pixelblaze's LEDs (shown when working on it). -->
+        <div class="nowbar" id="pbNowBar" hidden>
+          <span class="nowtags" id="pbNowTags"></span>
+          <div class="strip">
+            <canvas id="pbStrip1d" width="100" height="1" aria-hidden="true"></canvas>
+            <span class="name"
+              ><span class="where" title="What the connected Pixelblaze is playing">Pixelblaze</span
+              ><span id="pbNowName">–</span></span
+            >
+          </div>
+          <span class="nowstats small muted" id="pbNowStats"></span>
+          <button
+            id="pbPower"
+            class="powerbtn"
+            type="button"
+            hidden
+            aria-pressed="true"
+            title="Power: turns its LEDs off and on without changing the brightness (firmware 4)"
           >
+            ⏻
+          </button>
+          <span class="bulb" aria-hidden="true">☀</span>
+          <input
+            id="pbBrightness"
+            type="range"
+            min="0"
+            max="1"
+            step="0.01"
+            value="1"
+            aria-label="Pixelblaze brightness"
+          />
         </div>
-        <span class="nowstats small muted" id="pbNowStats"></span>
-        <button
-          id="pbPower"
-          class="powerbtn"
-          type="button"
-          hidden
-          aria-pressed="true"
-          title="Power: turns its LEDs off and on without changing the brightness (firmware 4)"
+        <!-- The emulator's LEDs (shown when working on the emulator). -->
+        <div class="nowbar" id="emuNowBar">
+          <span class="nowtags" id="emuNowTags"></span>
+          <div class="strip">
+            <canvas id="strip1d" width="100" height="1" aria-hidden="true"></canvas>
+            <span class="name"
+              ><span class="where" title="What this app is playing (not the Pixelblaze)">Emulator</span
+              ><span id="nowName">–</span></span
+            >
+          </div>
+          <span class="nowstats small muted" id="emuNowStats"></span>
+          <span class="bulb" aria-hidden="true">☀</span>
+          <input id="brightness" type="range" min="0" max="1" step="0.01" value="1" aria-label="Brightness" />
+        </div>
+        <span class="navright"
+          ><span id="hdrStatus" class="hdrstatus" title="">✓</span><span id="navStats">–</span></span
         >
-          ⏻
-        </button>
-        <span class="bulb" aria-hidden="true">💡</span>
-        <input
-          id="pbBrightness"
-          type="range"
-          min="0"
-          max="1"
-          step="0.01"
-          value="1"
-          aria-label="Pixelblaze brightness"
-        />
       </div>
-      <div class="nowbar">
-        <span class="nowtags" id="emuNowTags"></span>
-        <div class="strip">
-          <canvas id="strip1d" width="100" height="1" aria-hidden="true"></canvas>
-          <span class="name"
-            ><span class="where" title="What this app is playing (not the Pixelblaze)">Emulator</span
-            ><span id="nowName">–</span></span
-          >
-        </div>
-        <span class="nowstats small muted" id="emuNowStats"></span>
-        <span class="bulb" aria-hidden="true">💡</span>
-        <input id="brightness" type="range" min="0" max="1" step="0.01" value="1" aria-label="Brightness" />
-        <!-- ── Emulator firmware mode, speed and palette (emuFirmware.ts) ── -->
-        <span class="emufw">
+      <div class="hrow2">
+        <!-- Speed and palette of what plays: the emulator's (emuFirmware.ts) or the Pixelblaze's (header.ts). -->
+        <span class="emufw" id="emuFwBox">
+          <span id="emuFw4Ctl" class="emufw4" hidden>
+            <label title="Firmware 4’s speed for this pattern: scales time() and the phasors (double-click for 1×)"
+              >Speed
+              <input id="emuFwSpeed" type="range" min="0" max="1" step="0.005" value="0.5" aria-label="Speed" />
+              <span id="emuFwSpeedVal" class="small muted">1.0×</span></label
+            >
+            <label
+              >Palette
+              <select
+                id="emuFwPalette"
+                aria-label="Palette override"
+                title="Firmware 4’s palette override for this pattern: recolours paint() and hsv()"
+              ></select
+            ></label>
+          </span>
           <select
             id="emuFwSelect"
             aria-label="Emulator firmware"
@@ -1412,23 +1778,35 @@
             <option value="fw3">Firmware 3</option>
             <option value="fw4">Firmware 4</option>
           </select>
-          <span id="emuFw4Ctl" class="emufw4" hidden>
-            <label
-              class="small muted"
-              title="Firmware 4’s speed for this pattern: scales time() and the phasors (double-click for 1×)"
-              >Speed
-              <input id="emuFwSpeed" type="range" min="0" max="1" step="0.005" value="0.5" aria-label="Speed" />
-              <span id="emuFwSpeedVal">1.0×</span></label
-            >
-            <select
-              id="emuFwPalette"
-              aria-label="Palette override"
-              title="Firmware 4’s palette override for this pattern: recolours paint() and hsv()"
-            ></select>
-          </span>
         </span>
-        <!-- ── end emulator firmware ── -->
+        <span class="emufw4" id="pbHdrFw4" hidden>
+          <label title="The Pixelblaze's speed for this pattern: scales time() and the phasors"
+            >Speed
+            <input id="pbHdrSpeed" type="range" min="0" max="1" step="0.005" value="0.5" aria-label="Speed" />
+            <span id="pbHdrSpeedVal" class="small muted">1.0×</span></label
+          >
+          <label
+            >Palette
+            <select
+              id="pbHdrPalette"
+              aria-label="Palette override"
+              title="Recolour paint() and hsv() with a palette"
+            ></select
+          ></label>
+        </span>
       </div>
+      <nav class="tabs" role="tablist">
+        <button data-tab="patterns" class="active" role="tab">Patterns</button>
+        <button data-tab="playlist" role="tab">Playlist</button>
+        <button data-tab="palettes" role="tab">Palettes</button>
+        <button data-tab="edit" role="tab">Edit</button>
+        <button data-tab="mapper" role="tab">Mapper</button>
+        <button data-tab="controls" role="tab">Controls</button>
+        <button data-tab="settings" role="tab">Settings</button>
+        <button data-tab="wifi" role="tab" id="wifiTabBtn">WiFi</button>
+        <button data-tab="videos" role="tab" id="videosTabBtn" hidden>Map from videos</button>
+      </nav>
+      <div id="devStatusLine" class="devstatusline small muted" role="status" aria-live="polite" hidden></div>
       <!-- ── Emulator firmware notes: switched to match, a question, or the mismatch notice (emuFirmware.ts) ── -->
       <div id="emuFwLine" class="devstatusline small" role="status" aria-live="polite" hidden></div>
       <!-- ── end emulator firmware notes ── -->
@@ -1629,6 +2007,12 @@
         </aside>
       </div>
     </section>
+
+    <!-- ───────────── Playlist (firmware 4: a timeline) ───────────── -->
+    <section id="tab-playlist" class="page wide" hidden></section>
+
+    <!-- ───────────── Palettes (firmware 4) ───────────── -->
+    <section id="tab-palettes" class="page" hidden></section>
 
     <!-- ───────────── Edit ───────────── -->
     <section id="tab-edit" class="page wide" hidden>
@@ -1889,6 +2273,9 @@ export function render2D(index, x, y) {
       </div>
     </section>
 
+    <!-- ───────────── Controls (firmware 4: inputs, placement, remotes, OSC, DMX) ───────────── -->
+    <section id="tab-controls" class="page" hidden></section>
+
     <!-- ───────────── Settings ───────────── -->
     <section id="tab-settings" class="page" hidden>
       <h2>Settings</h2>
@@ -2039,6 +2426,9 @@ export function render2D(index, x, y) {
         </div>
       </div>
     </section>
+
+    <!-- ───────────── WiFi ───────────── -->
+    <section id="tab-wifi" class="page" hidden></section>
 
     <!-- ───────────── Map from videos (desktop app only) ───────────── -->
     <section id="tab-videos" class="page wide" hidden>
