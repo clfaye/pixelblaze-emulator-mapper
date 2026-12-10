@@ -1401,6 +1401,10 @@
       .hrow .strip {
         height: 20px;
       }
+      /* Firmware 4 shows just the pattern's name on its strip: the header's name already says which device. */
+      .hrow .strip .where {
+        display: none;
+      }
       .hrow .nowbar .bulb {
         color: var(--muted);
         font-size: 15px;
