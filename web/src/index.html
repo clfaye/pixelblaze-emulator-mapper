@@ -2359,6 +2359,525 @@
       }
       /* ── end Palettes tab ── */
       /* ── Edit and Mapper tab (firmware 4 look) ── */
+      /* The target (the header's menu) picks the emulator's or the Pixelblaze's editor, map and preview. */
+      body:not([data-target='pixelblaze']) #tab-edit .pb-only,
+      body:not([data-target='pixelblaze']) #tab-mapper .pb-only,
+      body[data-target='pixelblaze'] #tab-edit .emu-only,
+      body[data-target='pixelblaze'] #tab-mapper .emu-only,
+      #tab-edit [hidden],
+      #tab-mapper [hidden] {
+        display: none !important;
+      }
+      #tab-edit,
+      #tab-mapper {
+        padding: 8px 8px 0;
+      }
+      /* Left: the work; right: the Preview | Reference panel. Both fill the window's height. */
+      .v4split {
+        display: grid;
+        grid-template-columns: var(--split-cols, minmax(0, 1fr) clamp(320px, 24vw, 460px));
+        gap: 12px;
+        align-items: stretch;
+      }
+      .v4main,
+      .v4side {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-width: 0;
+        height: calc(100vh - var(--pin-h, 96px) - 14px);
+      }
+      .v4side {
+        border-left: 1px solid var(--line);
+        padding-left: 10px;
+        gap: 4px;
+      }
+      .v4side > .subtabs {
+        margin: 0 0 4px;
+      }
+      .v4sidepanel {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        padding: 2px 4px 16px 0;
+      }
+      .v4sidepanel[data-sidepanel='reference'] {
+        overflow: hidden;
+        gap: 8px;
+        padding-bottom: 4px;
+      }
+      /* The code editors: a status band on top (firmware 4's), the editor filling the rest. */
+      #tab-edit .edcode,
+      #tab-mapper .edcode {
+        flex: 1;
+        min-height: 260px;
+        display: flex;
+        flex-direction: column;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        overflow: hidden;
+        background: var(--code-bg);
+      }
+      #tab-edit .edcode .ace-host,
+      #tab-mapper .edcode .ace-host,
+      #tab-edit #code,
+      #tab-edit #pbCode,
+      #tab-mapper #mapText,
+      #tab-mapper #pbMapText {
+        flex: 1;
+        height: auto;
+        min-height: 0;
+      }
+      #tab-edit .status,
+      #tab-mapper .status {
+        margin: 0;
+        border: 0;
+        border-radius: 0;
+        padding: 3px 8px;
+        min-height: 22px;
+        text-align: center;
+        font: 12px var(--sans);
+        background: var(--primary);
+        color: #fff;
+        white-space: pre-wrap;
+      }
+      #tab-edit .status.muted,
+      #tab-mapper .status.muted {
+        background: rgba(96, 93, 255, 0.28);
+        color: var(--bc);
+      }
+      #tab-edit .status.err,
+      #tab-mapper .status.err {
+        background: var(--danger);
+        color: #fff;
+      }
+      #tab-edit .status.saved,
+      #tab-mapper .status.saved {
+        background: var(--success);
+        color: #00261a;
+      }
+      #tab-mapper .status.warn {
+        background: var(--warning);
+        color: #241c00;
+      }
+      #tab-mapper .status:empty {
+        display: none;
+      }
+      #tab-edit .status .btn,
+      #tab-mapper .status .btn {
+        margin-left: 6px;
+        padding: 1px 8px;
+      }
+      /* Edit's toolbar */
+      .edbar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        min-height: 34px;
+      }
+      .edbar .edtitle {
+        margin: 0 6px 0 0;
+        font: 600 16px var(--sans);
+        white-space: nowrap;
+        max-width: 260px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        display: block;
+      }
+      .edbar .edname {
+        width: 260px;
+        max-width: 100%;
+        padding: 5px 8px;
+      }
+      .edbar .edname.empty {
+        border-color: var(--danger);
+      }
+      .edbar .iconbtn,
+      .refhead .iconbtn {
+        width: 30px;
+        height: 28px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--b3);
+        border: 1px solid rgba(0, 0, 0, 0.2);
+        color: var(--bc);
+      }
+      .refhead .iconbtn {
+        background: none;
+        border: 0;
+        color: var(--muted);
+      }
+      .refhead .iconbtn.active {
+        color: var(--bc);
+        background: rgba(236, 249, 255, 0.1);
+      }
+      .edbar .iconbtn svg,
+      .refhead .iconbtn svg {
+        width: 15px;
+        height: 15px;
+        fill: currentColor;
+      }
+      .edswatch {
+        width: 28px;
+        height: 28px;
+        border-radius: 4px;
+        background: var(--b3) center / cover no-repeat;
+      }
+      /* "Restore unsaved pattern …?" and History */
+      .edrestore {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 8px;
+        flex-wrap: wrap;
+        font-size: 13px;
+      }
+      .edrestore-icon {
+        color: var(--muted);
+      }
+      .edhistory,
+      .edsearch {
+        padding: 10px;
+        max-height: 45vh;
+        overflow: auto;
+        flex: none;
+      }
+      .edsearch {
+        max-width: 520px;
+      }
+      .edsearch input {
+        width: 100%;
+        padding: 5px 8px;
+        margin-bottom: 8px;
+      }
+      .edhistory-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 8px;
+      }
+      .edhistory-head .btn {
+        margin-left: auto;
+      }
+      .edhistory-list,
+      .edsearchlist,
+      .refhits {
+        list-style: none;
+        margin: 0 0 8px;
+        padding: 0;
+        display: grid;
+        gap: 2px;
+      }
+      .edhistory-list li {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        gap: 10px;
+        align-items: center;
+        padding: 4px 6px;
+        border-radius: 4px;
+      }
+      .edhistory-list li:hover,
+      .edsearchlist li:hover,
+      .edsearchlist li:focus {
+        background: rgba(236, 249, 255, 0.06);
+        outline: none;
+      }
+      .edhistory-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .edhistory-acts {
+        display: flex;
+        gap: 4px;
+      }
+      .edsearchlist li {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding: 5px 8px;
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 13px;
+      }
+      .edsearchlist .tag {
+        margin-left: auto;
+      }
+      /* Side panel: the preview, Preview settings, controls and Vars Watch */
+      .v4side .preview-box {
+        border: 0;
+        border-radius: 8px;
+        overflow: hidden;
+        background: #000;
+        flex: none;
+      }
+      .v4side .preview-box.square,
+      .v4side #editMapBox,
+      .v4side .pbpane .preview-box.square {
+        width: 100%;
+        aspect-ratio: 1 / 1;
+        margin: 0;
+      }
+      .v4side .pbpane {
+        margin: 0;
+      }
+      .v4side .pbpane > h3:first-child {
+        font: 12px var(--sans);
+        color: var(--muted);
+        margin: 0 0 6px;
+      }
+      .v4side .viewbtns {
+        opacity: 0.35;
+        transition: opacity 0.15s;
+      }
+      .v4side .preview-box:hover .viewbtns {
+        opacity: 1;
+      }
+      .v4side h3.v4h {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin: 0 0 6px;
+        font: 600 15px var(--sans);
+      }
+      .v4collapse {
+        border: 1px solid rgba(236, 249, 255, 0.2);
+        border-radius: 8px;
+        flex: none;
+      }
+      .v4collapse > summary {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 12px 14px;
+        cursor: pointer;
+        list-style: none;
+        font: 600 13px var(--sans);
+      }
+      .v4collapse > summary::-webkit-details-marker {
+        display: none;
+      }
+      .v4collapse > summary::after {
+        content: '⌄';
+        font-size: 16px;
+        line-height: 1;
+        margin-top: -6px;
+        transition: transform 0.15s;
+      }
+      .v4collapse[open] > summary::after {
+        transform: rotate(180deg);
+        margin-top: 6px;
+      }
+      .v4collapse-title {
+        flex: 1;
+      }
+      .v4collapse-body {
+        padding: 0 14px 12px;
+        display: grid;
+        gap: 5px;
+      }
+      .v4collapse-body h4 {
+        margin: 8px 0 2px;
+        font: 600 11px var(--sans);
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .pset {
+        display: grid;
+        grid-template-columns: 16px 96px minmax(0, 1fr) 52px;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+      }
+      .pset-info {
+        color: var(--muted);
+        cursor: help;
+      }
+      .pset-label {
+        color: var(--muted);
+      }
+      .pset-val {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      /* Reference */
+      .refhead {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+      }
+      .refhead h2 {
+        flex: 1;
+        margin: 0;
+        font: 600 14px var(--sans);
+      }
+      .refsearch {
+        width: 100%;
+        padding: 5px 8px;
+      }
+      .refhits {
+        max-height: 30vh;
+        overflow: auto;
+      }
+      .refhit {
+        background: none;
+        border: 0;
+        color: var(--bc);
+        text-align: left;
+        width: 100%;
+        padding: 3px 6px;
+        border-radius: 4px;
+        cursor: pointer;
+        font: 13px var(--sans);
+      }
+      .refhit:hover {
+        background: rgba(236, 249, 255, 0.08);
+      }
+      .refhit.lvl3,
+      .refhit.lvl4 {
+        padding-left: 18px;
+        color: var(--muted);
+      }
+      .refdoc {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding-right: 8px;
+        font: 13px/1.55 var(--sans);
+        color: rgba(236, 249, 255, 0.85);
+      }
+      .refdoc h1 {
+        font: 600 17px var(--sans);
+        text-decoration: underline;
+        color: var(--bc);
+        margin: 22px 0 10px;
+      }
+      .refdoc h1:first-child {
+        margin-top: 4px;
+      }
+      .refdoc h3 {
+        font: 600 15px var(--sans);
+        margin: 18px 0 6px;
+      }
+      .refdoc h4 {
+        font: 600 13px var(--mono);
+        color: var(--bc);
+        margin: 14px 0 4px;
+      }
+      .refdoc a {
+        color: #8f8cff;
+      }
+      .refdoc code {
+        font: 12px var(--mono);
+        background: var(--b3);
+        border-radius: 3px;
+        padding: 1px 4px;
+      }
+      .refdoc pre {
+        background: var(--b3);
+        border-radius: 6px;
+        padding: 8px 10px;
+        overflow: auto;
+      }
+      .refdoc pre code {
+        padding: 0;
+        background: none;
+      }
+      .refdoc ol,
+      .refdoc ul {
+        padding-left: 22px;
+      }
+      /* Mapper */
+      .mapbar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .mapbar .subtabs {
+        margin: 0;
+      }
+      .mapbar-gap {
+        flex: 1;
+      }
+      .maprow {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .maprow select {
+        min-width: 240px;
+        padding: 5px 8px;
+      }
+      .mapview {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      textarea.maptable {
+        flex: 1;
+        min-height: 200px;
+        resize: none;
+        margin-top: -8px;
+        border-radius: 0 0 4px 4px;
+        background: var(--code-bg);
+        font: 13px/1.5 var(--mono);
+        tab-size: 8;
+        white-space: pre;
+        padding: 8px;
+      }
+      .mapextras {
+        flex: none;
+      }
+      .mapextras .btn {
+        font-weight: normal;
+      }
+      .maptoggle {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 8px;
+        font-size: 13px;
+      }
+      .v4label {
+        display: block;
+        font-size: 13px;
+        margin-bottom: 4px;
+      }
+      select.v4select {
+        width: 100%;
+        padding: 7px 10px;
+      }
+      #mapFitHint,
+      #mapShowHelp {
+        margin: 6px 0 0;
+      }
+      @media (max-width: 900px) {
+        .v4split {
+          grid-template-columns: 1fr;
+        }
+        .v4main,
+        .v4side {
+          height: auto;
+        }
+        .v4side {
+          border-left: 0;
+          padding-left: 0;
+        }
+        #tab-edit .edcode,
+        #tab-mapper .edcode,
+        textarea.maptable {
+          min-height: 60vh;
+        }
+      }
       /* ── end Edit and Mapper tab ── */
       /* ── Controls, Settings and WiFi tab (firmware 4 look) ── */
       /* ── end Controls, Settings and WiFi tab ── */
@@ -2889,104 +3408,190 @@
 
     <!-- ───────────── Edit ───────────── -->
     <section id="tab-edit" class="page wide" hidden>
-      <div class="editgrid">
-        <div class="cols">
-          <div>
-            <h2>Emulator editor <span class="muted small" id="editTitle">New Pattern</span></h2>
-            <div id="emuEditNotice" class="pbnotice small" hidden></div>
-            <div class="editor-wrap">
-              <div class="editor-head">
-                <button class="btn" id="openFile" type="button">Open file</button>
-                <input id="fileInput" type="file" accept=".js,.txt,.epe" hidden />
-                <button class="btn" id="editNew" type="button">New Pattern</button>
-                <label class="muted small" for="patternName">Name</label>
-                <input id="patternName" type="text" placeholder="Pattern name" />
-                <button class="btn primary" id="saveBtn" type="button">Save</button>
-                <button class="btn" id="saveNewBtn" type="button">Save as new</button>
-                <button class="btn" id="exportBtn" type="button">Export</button>
-              </div>
-              <div id="code" class="ace-host" aria-label="Pattern code"></div>
-              <div id="status" class="status">Enter code above. Everything you type is compiled on the fly.</div>
-            </div>
-            <div class="toolbar">
-              <button class="btn" id="editSendPb" type="button" hidden>Send to Pixelblaze</button>
-              <span class="small muted" id="editSendMsg"></span>
-            </div>
+      <!-- Firmware 4's Edit tab: a toolbar, the autosave bar, the status band and the editor on the left; Preview and
+           Reference in the side panel. It follows the target (the header's menu): the emulator's library patterns, or
+           the connected Pixelblaze's (pbEditor.ts). editTab.ts, editV4.ts, editHistory.ts, reference.ts. -->
+      <div class="editgrid v4split">
+        <div class="v4main">
+          <!-- The emulator's editor (library patterns) -->
+          <div class="edbar emu-only">
+            <h2 class="edtitle" id="editTitle">New Pattern</h2>
+            <button class="btn" id="openFile" type="button">Open file</button>
+            <input id="fileInput" type="file" accept=".js,.txt,.epe" hidden />
+            <button class="btn" id="editNew" type="button">+ New Pattern</button>
+            <button
+              class="iconbtn"
+              id="editSearch"
+              type="button"
+              title="Switch pattern (Ctrl+K)"
+              aria-label="Switch pattern"
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M11.7 10.3a6 6 0 1 0-1.4 1.4l3.6 3.6 1.4-1.4zM6.5 11a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z" />
+              </svg>
+            </button>
+            <input id="patternName" class="edname" type="text" placeholder="Name" aria-label="Pattern name" />
+            <span class="muted small">Preview</span>
+            <span class="edswatch" id="editSwatch" title="The pattern's preview (made when it is saved)"></span>
+            <button class="btn primary" id="saveBtn" type="button">Save New</button>
+            <button class="btn" id="saveNewBtn" type="button">Save as new</button>
+            <button
+              class="iconbtn"
+              id="exportBtn"
+              type="button"
+              title="Download the pattern (.js)"
+              aria-label="Download"
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M7 1h2v7.6l2.6-2.6 1.4 1.4L8 12.4 3 7.4 4.4 6 7 8.6zM2 13h12v2H2z" />
+              </svg>
+            </button>
+            <button
+              class="iconbtn"
+              id="editHistoryBtn"
+              type="button"
+              title="History: the editor's autosaved drafts"
+              aria-label="History"
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path
+                  d="M8 1a7 7 0 1 1-7 7h1.6A5.4 5.4 0 1 0 8 2.6zm-.8 3h1.6v3.7l2.7 1.6-.8 1.4-3.5-2.1zM1 2.5l3 3H1z"
+                />
+              </svg>
+            </button>
+            <button class="btn" id="editSendPb" type="button" hidden>Send to Pixelblaze</button>
+            <span class="small muted" id="editSendMsg"></span>
           </div>
-          <div>
-            <h2>Pixelblaze editor <span class="muted small" id="pbEditTitle"></span></h2>
-            <div id="pbEditOff" class="card small muted" hidden>
-              Connect a Pixelblaze (top right) to edit the pattern it plays here, next to the emulator.
+          <div class="edsearch card" id="editSearchBox" hidden>
+            <input
+              id="editSearchText"
+              type="search"
+              placeholder="Search patterns by name"
+              aria-label="Search patterns by name"
+            />
+            <ul class="edsearchlist" id="editSearchList"></ul>
+          </div>
+          <div class="edrestore emu-only" id="editRestore" hidden></div>
+          <div class="edhistory card emu-only" id="editHistory" hidden></div>
+          <div id="emuEditNotice" class="pbnotice small emu-only" hidden></div>
+          <div class="edcode emu-only">
+            <div id="status" class="status">Enter a pattern below.</div>
+            <div id="code" class="ace-host" aria-label="Pattern code"></div>
+          </div>
+
+          <!-- The Pixelblaze's editor (its own patterns, compiled with its own compiler): pbEditor.ts -->
+          <div class="edbar pb-only">
+            <h2 class="edtitle" id="pbEditTitle">Pixelblaze pattern</h2>
+            <button class="btn" id="pbEditReload" type="button" title="Open the pattern the Pixelblaze plays now">
+              Open what it plays
+            </button>
+            <button
+              class="iconbtn"
+              id="pbEditSearch"
+              type="button"
+              title="Switch pattern (Ctrl+K)"
+              aria-label="Switch pattern"
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M11.7 10.3a6 6 0 1 0-1.4 1.4l3.6 3.6 1.4-1.4zM6.5 11a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z" />
+              </svg>
+            </button>
+            <input id="pbEditName" class="edname" type="text" placeholder="Name" aria-label="Pattern name" />
+            <button class="btn primary" id="pbEditSave" type="button">Save</button>
+            <button class="btn" id="pbEditSendEmu" type="button">Send to emulator</button>
+            <span class="small muted" id="pbEditMsg"></span>
+          </div>
+          <div id="pbEditOff" class="card small muted pb-only" hidden>
+            Connect a Pixelblaze (the menu next to the name at the top) to edit its patterns here.
+          </div>
+          <div id="pbEditBox" class="edcode pb-only" hidden>
+            <div id="pbStatus" class="status muted">
+              Empty. Click Edit on a Pixelblaze pattern (Patterns tab), search (the magnifier), or Open what it plays.
             </div>
-            <div id="pbEditBox" hidden>
-              <div class="editor-wrap">
-                <div class="editor-head">
-                  <label class="muted small" for="pbEditName">Name</label>
-                  <input id="pbEditName" type="text" placeholder="Pattern name" />
-                  <button class="btn primary" id="pbEditSave" type="button">Save</button>
-                  <button class="btn" id="pbEditReload" type="button" title="Open the pattern the Pixelblaze plays now">
-                    Open what it plays
+            <div id="pbCode" class="ace-host" aria-label="Pixelblaze pattern code"></div>
+          </div>
+        </div>
+
+        <aside class="v4side" data-side-host="edit">
+          <nav class="subtabs" role="tablist" aria-label="Side panel">
+            <button type="button" class="active" data-side="preview" role="tab">Preview</button>
+            <button type="button" data-side="reference" role="tab">Reference</button>
+          </nav>
+          <div class="v4sidepanel" data-sidepanel="preview">
+            <div class="pbpane pb-only" id="pbPane-edit"></div>
+            <div class="emu-only">
+              <div class="preview-box" id="editStripBox">
+                <canvas id="editView" class="view" aria-label="Pattern preview"></canvas>
+              </div>
+              <!-- With a 2D or 3D map: the same device-style renderer and camera as the Mapper preview. -->
+              <div class="preview-box square" id="editMapBox" hidden>
+                <canvas id="editMapView" class="view" aria-label="Pattern preview on the map (drag to rotate)"></canvas>
+                <div class="viewbtns" id="editViewBtns" role="group" aria-label="View">
+                  <button
+                    type="button"
+                    data-view="front"
+                    title="Look at the front (from +z: z points toward the front)"
+                  >
+                    Front
+                  </button>
+                  <button type="button" data-view="back" title="Look at the back (from -z)">Back</button>
+                  <button type="button" data-view="top" title="Look down from the top (from +y: y points up)">
+                    Top
+                  </button>
+                  <button type="button" data-view="bottom" title="Look up from the bottom (from -y)">Bottom</button>
+                  <button type="button" data-view="left" title="Look at the left side (from -x)">Left</button>
+                  <button type="button" data-view="right" title="Look at the right side (from +x)">Right</button>
+                  <button
+                    type="button"
+                    data-view="spin"
+                    title="Spin slowly, like the Pixelblaze preview (also: double-click the preview)"
+                  >
+                    Spin
                   </button>
                 </div>
-                <div id="pbCode" class="ace-host" aria-label="Pixelblaze pattern code"></div>
-                <div id="pbStatus" class="status">
-                  Empty. Click Edit on a Pixelblaze pattern (Patterns tab), or Open what it plays.
-                </div>
               </div>
-              <div class="toolbar">
-                <button class="btn" id="pbEditSendEmu" type="button">Send to emulator</button>
-                <span class="small muted" id="pbEditMsg"></span>
-              </div>
+              <div class="audiobar" data-audio-bar hidden></div>
+            </div>
+            <details class="v4collapse" data-preview-settings></details>
+            <div class="emu-only">
+              <h3 class="v4h">Controls</h3>
+              <div class="controls" id="editControls"></div>
+              <h3 class="v4h">
+                Vars Watch <button class="btn xs success" id="varsToggle" type="button">Enabled</button>
+              </h3>
+              <div id="vars"></div>
             </div>
           </div>
-        </div>
-        <div>
-          <div class="pbpane" id="pbPane-edit"></div>
-          <h3>Emulator preview</h3>
-          <div class="preview-box" id="editStripBox">
-            <canvas id="editView" class="view" aria-label="Pattern preview"></canvas>
-          </div>
-          <!-- With a 2D or 3D map: the same device-style renderer and camera as the Mapper preview. -->
-          <div class="preview-box square" id="editMapBox" hidden>
-            <canvas id="editMapView" class="view" aria-label="Pattern preview on the map (drag to rotate)"></canvas>
-            <div class="viewbtns" id="editViewBtns" role="group" aria-label="View">
-              <button type="button" data-view="front" title="Look at the front (from +z: z points toward the front)">
-                Front
-              </button>
-              <button type="button" data-view="back" title="Look at the back (from -z)">Back</button>
-              <button type="button" data-view="top" title="Look down from the top (from +y: y points up)">Top</button>
-              <button type="button" data-view="bottom" title="Look up from the bottom (from -y)">Bottom</button>
-              <button type="button" data-view="left" title="Look at the left side (from -x)">Left</button>
-              <button type="button" data-view="right" title="Look at the right side (from +x)">Right</button>
-              <button
-                type="button"
-                data-view="spin"
-                title="Spin slowly, like the Pixelblaze preview (also: double-click the preview)"
-              >
-                Spin
-              </button>
-            </div>
-          </div>
-          <div class="audiobar" data-audio-bar hidden></div>
-          <h3>Controls</h3>
-          <div class="controls" id="editControls"></div>
-          <h3 style="display: flex; align-items: center; gap: 8px">
-            Vars Watch <button class="btn xs success" id="varsToggle" type="button">Enabled</button>
-          </h3>
-          <div id="vars"></div>
-        </div>
+          <div class="v4sidepanel" data-sidepanel="reference" data-reference="language" hidden></div>
+        </aside>
       </div>
     </section>
 
     <!-- ───────────── Mapper ───────────── -->
     <section id="tab-mapper" class="page wide" hidden>
-      <div class="mapgrid">
-        <div class="cols">
-          <div>
-            <h2>Emulator pixel mapper</h2>
-            <!-- Same layout as the device's Mapper tab: example picker, editor + Save, Fill / Contain. -->
-            <div class="toolbar">
-              <select id="mapExample" aria-label="Map example">
+      <!-- Firmware 4's Mapper tab: Default (examples + the map editor), Layout (a pasted grid of LED indices) and
+           Coordinates (pasted index, x, y rows), with Save; Preview and Reference in the side panel. It follows the
+           target: the emulator's map, or the connected Pixelblaze's (deviceMaps.ts). mapperTab.ts, mapperViews.ts. -->
+      <div class="mapgrid v4split">
+        <div class="v4main">
+          <div class="mapbar">
+            <nav class="subtabs" id="mapViews" role="tablist" aria-label="Ways to make a map">
+              <button type="button" class="active" data-mapview="default" role="tab">Default</button>
+              <button type="button" data-mapview="layout" role="tab">Layout</button>
+              <button type="button" data-mapview="coordinates" role="tab">Coordinates</button>
+            </nav>
+            <span class="mapbar-gap"></span>
+            <button class="btn success emu-only" id="saveMap" type="button">Saved</button>
+            <button class="btn success pb-only" id="pbMapSave" type="button" title="Save this map on the Pixelblaze">
+              Save to Pixelblaze
+            </button>
+          </div>
+
+          <!-- Default: an example picker and the map editor (a JSON array or a map function) -->
+          <div class="mapview" data-mapview-panel="default">
+            <div class="maprow">
+              <span class="muted small">Examples:</span>
+              <select id="mapExample" aria-label="Example map">
                 <optgroup label="Pixelblaze examples">
                   <option value="ring">Ring</option>
                   <option value="matrix">Matrix</option>
@@ -2995,154 +3600,150 @@
                   <option value="walled">Walled Cube</option>
                 </optgroup>
               </select>
-              <button class="btn success" id="loadMapExample" type="button">Load Example</button>
-              <button
-                class="btn"
-                id="mapOpen"
-                type="button"
-                title="A map file: a JSON array of points, or a map function"
-              >
-                Open map file…
-              </button>
-              <input id="mapFile" type="file" accept=".json,.txt,.js" hidden />
-              <button class="btn" id="mapSaveFile" type="button">Save map file…</button>
-              <span id="mapDevBox" hidden>
-                <button class="btn" id="mapToDev" type="button">Send to Pixelblaze</button>
-              </span>
+              <button class="btn" id="loadMapExample" type="button">Load</button>
             </div>
-            <div class="small muted" id="mapXferMsg"></div>
-            <div class="editor-wrap">
+            <div class="edcode emu-only">
+              <div id="mapStatus" class="status mapstatus"></div>
               <div id="mapText" class="ace-host" aria-label="Pixel map"></div>
             </div>
-            <div id="mapStatus" class="mapstatus"></div>
-            <div class="toolbar mapfit">
-              <button class="btn" id="saveMap" type="button">Save</button>
-              <label class="small muted"
-                >Scaling
-                <select id="mapMode" aria-label="The emulator's map scaling">
-                  <option value="fill">Fill</option>
-                  <option value="contain">Contain</option>
-                </select></label
-              >
+            <div id="pbMapOff" class="card small muted pb-only" hidden>
+              Connect a Pixelblaze (the menu next to the name at the top) to see and change its map here.
+            </div>
+            <div id="pbMapBox" class="edcode pb-only" hidden>
+              <div id="pbMapStatus" class="status mapstatus"></div>
+              <div id="pbMapText" class="ace-host" aria-label="The Pixelblaze's pixel map"></div>
             </div>
           </div>
-          <div>
-            <h2>Pixelblaze pixel mapper <span class="muted small" id="pbMapName"></span></h2>
-            <div id="pbMapOff" class="card small muted" hidden>
-              Connect a Pixelblaze (top right) to see and change its map here, next to the emulator's.
-            </div>
-            <div id="pbMapBox" hidden>
-              <div class="toolbar">
-                <button class="btn" id="mapFromDev" type="button">Send to emulator</button>
-                <button class="btn" id="pbMapRefresh" type="button">Refresh</button>
-              </div>
-              <div class="small muted" id="mapDevState"></div>
-              <div class="editor-wrap">
-                <div id="pbMapText" class="ace-host" aria-label="The Pixelblaze's pixel map"></div>
-              </div>
-              <div id="pbMapStatus" class="mapstatus"></div>
-              <div class="toolbar mapfit">
-                <button class="btn" id="pbMapSave" type="button">Save to Pixelblaze</button>
-                <label class="small muted"
-                  >Scaling
-                  <select id="pbMapMode" aria-label="The Pixelblaze's map scaling">
-                    <option value="fill">Fill</option>
-                    <option value="contain">Contain</option>
-                  </select></label
-                >
-              </div>
-            </div>
-          </div>
-          <div class="mapfitnotes">
-            <p class="mapnote">Map coordinates are scaled into world units: a 1×1 world for 2D maps, 1×1×1 for 3D.</p>
-            <ul class="mapnote">
-              <li>Fill: each axis is stretched or squeezed to fill the whole world.</li>
-              <li>
-                Contain: the aspect ratio is kept, and the map is scaled so its largest dimension fills the world.
-              </li>
-            </ul>
-          </div>
-        </div>
-        <div>
-          <div class="pbpane" id="pbPane-mapper"></div>
-          <h3>Emulator preview</h3>
-          <div class="preview-box square">
-            <canvas id="mapView" class="view" aria-label="Map preview (drag to rotate)"></canvas>
-            <div class="viewbtns" id="viewBtns" role="group" aria-label="View">
-              <button type="button" data-view="front" title="Look at the front (from +z: z points toward the front)">
-                Front
-              </button>
-              <button type="button" data-view="back" title="Look at the back (from -z)">Back</button>
-              <button type="button" data-view="top" title="Look down from the top (from +y: y points up)">Top</button>
-              <button type="button" data-view="bottom" title="Look up from the bottom (from -y)">Bottom</button>
-              <button type="button" data-view="left" title="Look at the left side (from -x)">Left</button>
-              <button type="button" data-view="right" title="Look at the right side (from +x)">Right</button>
-              <button
-                type="button"
-                data-view="spin"
-                title="Spin slowly, like the Pixelblaze Mapper (also: double-click the preview)"
-              >
-                Spin
-              </button>
-            </div>
-          </div>
-          <div class="toolbar previewmode">
-            <div class="btn-group" id="mapShow" role="radiogroup" aria-label="Preview shows">
-              <button class="btn" data-show="rainbow" type="button" role="radio">Rainbow</button>
-              <button class="btn" data-show="pattern" type="button" role="radio">Pattern</button>
-            </div>
-            <span class="muted small" id="mapShowName"></span>
-          </div>
-          <p class="mapnote" id="mapShowHelp"></p>
-          <div id="mapControlsBox" hidden>
-            <div class="controls" id="mapControls"></div>
-          </div>
-        </div>
-      </div>
 
-      <div class="mapdocs">
-        <h3>How pixel maps work</h3>
-        <p>
-          A pixel map tells patterns where each LED physically is, so a 2D or 3D pattern can follow the real shape of a
-          matrix, ring, costume or anything else. Give every pixel a pair of coordinates for 2D, or three for 3D.
-        </p>
-        <p>
-          Once a map is saved, patterns that export <code>render2D(index, x, y)</code> or
-          <code>render3D(index, x, y, z)</code> use it in place of <code>render(index)</code>. Many patterns provide all
-          three so they work on any layout.
-        </p>
-        <h3>World units</h3>
-        <p>
-          Enter coordinates in whatever units are convenient (inches, millimeters, grid steps). They are scaled to
-          values from 0 to 1 using the map's own extent, with Fill or Contain above deciding how each axis is scaled.
-        </p>
-        <h3>Editing a map</h3>
-        <p>
-          Valid changes in the editor are applied straight away, so the preview and the playing pattern update as you
-          type. Click <b>Save</b> to keep the map; until then, reloading the page brings back the last saved map.
-        </p>
-        <h3>JSON array</h3>
-        <p>
-          One entry per pixel, each an array of x, y and optionally z. Four pixels at the corners of a square, going
-          clockwise from the top left:
-        </p>
-        <pre>[[0, 0], [10, 0], [10, 10], [0, 10]]</pre>
-        <h3>JavaScript function</h3>
-        <p>
-          For repeating or computed layouts, write a function that takes <code>pixelCount</code> and returns the array.
-          It runs once in your browser as ordinary JavaScript, not the Pixelblaze language, so use
-          <code>Math.sin()</code> rather than <code>sin()</code>. If the map depends on <code>pixelCount</code>, save
-          the map again after changing the pixel count in Settings. The examples above are all written this way.
-        </p>
-        <h3>Using the map in a pattern</h3>
-        <p>
-          In the pattern (Edit tab), <code>x</code>, <code>y</code> and <code>z</code> arrive in world units from 0 to
-          1. For example, this colors a 2D map by position:
-        </p>
-        <pre>
-export function render2D(index, x, y) {
-  hsv(x, 1, y)
-}</pre>
+          <!-- Layout and Coordinates: pasted tables that become the map (mapperViews.ts) -->
+          <div class="mapview" data-mapview-panel="layout" hidden>
+            <div class="maprow">
+              <button class="btn" type="button" data-maptable-example>Load layout example</button>
+              <button class="btn" type="button" data-maptable-clear hidden>Clear</button>
+            </div>
+            <div class="status mapstatus" data-maptable-status></div>
+            <textarea
+              class="maptable"
+              id="mapLayoutText"
+              spellcheck="false"
+              aria-label="LED index grid"
+              placeholder="Paste a grid: one row per line, one LED index per tab-separated column, positioned where it sits.
+
+Leave a cell blank where there is no LED."
+            ></textarea>
+          </div>
+          <div class="mapview" data-mapview-panel="coordinates" hidden>
+            <div class="maprow">
+              <button class="btn" type="button" data-maptable-example>Load coordinates example</button>
+              <button class="btn" type="button" data-maptable-clear hidden>Clear</button>
+            </div>
+            <div class="status mapstatus" data-maptable-status></div>
+            <textarea
+              class="maptable"
+              id="mapCoordsText"
+              spellcheck="false"
+              aria-label="LED index, x, y table"
+              placeholder="Paste one row per LED: index, x, y (and z for a 3D map), tab-separated.
+
+A header row is fine; anything that isn't three or four numbers is skipped."
+            ></textarea>
+          </div>
+
+          <!-- The app's extras: map files, the map to and from the Pixelblaze, Map from videos -->
+          <div class="maprow mapextras emu-only">
+            <button
+              class="btn"
+              id="mapOpen"
+              type="button"
+              title="A map file: a JSON array of points, or a map function"
+            >
+              Open map file…
+            </button>
+            <input id="mapFile" type="file" accept=".json,.txt,.js" hidden />
+            <button class="btn" id="mapSaveFile" type="button">Save map file…</button>
+            <span id="mapDevBox" hidden>
+              <button class="btn" id="mapToDev" type="button">Send to Pixelblaze</button>
+            </span>
+            <button
+              class="btn"
+              id="mapFromVideos"
+              type="button"
+              title="Map your LEDs in 3D from a few phone videos"
+              hidden
+            >
+              Map from videos…
+            </button>
+          </div>
+          <div class="small muted emu-only" id="mapXferMsg"></div>
+          <div class="maprow mapextras pb-only">
+            <button class="btn" id="mapFromDev" type="button">Send to emulator</button>
+            <button class="btn" id="pbMapRefresh" type="button">Read it again</button>
+            <span class="small muted" id="mapDevState"></span>
+          </div>
+        </div>
+
+        <aside class="v4side" data-side-host="mapper">
+          <nav class="subtabs" role="tablist" aria-label="Side panel">
+            <button type="button" class="active" data-side="preview" role="tab">Preview</button>
+            <button type="button" data-side="reference" role="tab">Reference</button>
+          </nav>
+          <div class="v4sidepanel" data-sidepanel="preview">
+            <span class="muted small" id="mapCountLine">No pixels mapped</span>
+            <div class="pbpane pb-only" id="pbPane-mapper"></div>
+            <div class="emu-only">
+              <div class="preview-box square mapprev">
+                <canvas id="mapView" class="view" aria-label="Map preview (drag to rotate)"></canvas>
+                <div class="viewbtns" id="viewBtns" role="group" aria-label="View">
+                  <button
+                    type="button"
+                    data-view="front"
+                    title="Look at the front (from +z: z points toward the front)"
+                  >
+                    Front
+                  </button>
+                  <button type="button" data-view="back" title="Look at the back (from -z)">Back</button>
+                  <button type="button" data-view="top" title="Look down from the top (from +y: y points up)">
+                    Top
+                  </button>
+                  <button type="button" data-view="bottom" title="Look up from the bottom (from -y)">Bottom</button>
+                  <button type="button" data-view="left" title="Look at the left side (from -x)">Left</button>
+                  <button type="button" data-view="right" title="Look at the right side (from +x)">Right</button>
+                  <button
+                    type="button"
+                    data-view="spin"
+                    title="Spin slowly, like the Pixelblaze Mapper (also: double-click the preview)"
+                  >
+                    Spin
+                  </button>
+                </div>
+              </div>
+              <label class="maptoggle" id="mapShow">
+                <span>Current Pattern</span>
+                <input type="checkbox" class="toggle" id="mapShowRainbow" aria-label="Show the rainbow test pattern" />
+                <span>Rainbow</span>
+              </label>
+              <div class="small muted" id="mapShowName"></div>
+              <p class="small muted" id="mapShowHelp"></p>
+              <div id="mapControlsBox" hidden>
+                <div class="controls" id="mapControls"></div>
+              </div>
+            </div>
+            <details class="v4collapse" data-preview-settings></details>
+            <div>
+              <label class="v4label" for="mapMode">Scaling</label>
+              <select id="mapMode" class="v4select emu-only" aria-label="The emulator's map scaling">
+                <option value="fill">Fill</option>
+                <option value="contain">Contain</option>
+              </select>
+              <select id="pbMapMode" class="v4select pb-only" aria-label="The Pixelblaze's map scaling">
+                <option value="fill">Fill</option>
+                <option value="contain">Contain</option>
+              </select>
+              <p class="small muted" id="mapFitHint"></p>
+            </div>
+          </div>
+          <div class="v4sidepanel" data-sidepanel="reference" data-reference="mapper" hidden></div>
+        </aside>
       </div>
     </section>
 

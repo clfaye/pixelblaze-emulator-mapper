@@ -93,6 +93,10 @@ the most popular ones into the user's own library when it first starts, and othe
   is included (the stock patterns and map shapes above are content, not app code).
 - When connected, the app runs the pattern compiler that ships inside your Pixelblaze's own web page (ElectroMage's
   code), downloaded from the device at that moment and run in a sandbox. It is not included in this project.
+- The Edit and Mapper tabs' Reference panels show ElectroMage's Pixelblaze Language Reference and Pixel Mapper
+  Reference, and the Mapper offers its five example maps and its Layout example, as a Pixelblaze running firmware
+  4.0 ships them in its web page (`web/src/app/referenceDocs.json`, `mapperTab.ts`, `mapTables.ts`). They are
+  ElectroMage's documentation and examples, kept as they are.
 - Pixelblaze is a trademark of ElectroMage. This project is independent and not affiliated with or endorsed by
   ElectroMage. The emulator recreates the Pixelblaze language and web interface from public documentation and
   measurements of a real device, to help people preview patterns.

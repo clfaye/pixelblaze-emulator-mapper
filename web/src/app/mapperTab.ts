@@ -7,80 +7,125 @@ import { renderAll } from './render.ts'
 import { applyMapText, emu, rt } from './runtime.ts'
 import { type State, save, state } from './state.ts'
 import stockMaps from './stockMaps.json'
+import { onDevice } from './target.ts'
 
-// The same five examples the device's Mapper offers, written as mapper functions.
+// The five examples firmware 4's Mapper offers, as its page has them (ElectroMage's code; they run as plain,
+// non-strict JavaScript, like on the device).
 export const MAP_EXAMPLES: Record<string, string> = {
+  // Ring
   ring: `function (pixelCount) {
-  // A ring: pixels evenly spaced around a circle, starting at the right and going around
-  var map = []
-  for (var i = 0; i < pixelCount; i++) {
-    var angle = i / pixelCount * Math.PI * 2
-    map.push([Math.cos(angle), Math.sin(angle)])
+  var map = [];
+  for (i = 0; i < pixelCount; i++) {
+    c = i / pixelCount * Math.PI * 2
+    map.push([Math.cos(c), Math.sin(c)])
   }
   return map
 }`,
+  // Matrix
   matrix: `function (pixelCount) {
-  // A 2D matrix with zigzag (serpentine) wiring. width = pixels per row; rows are added
-  // until pixelCount is used up.
-  var width = 8
+  width = 8
   var map = []
-  for (var i = 0; i < pixelCount; i++) {
-    var y = Math.floor(i / width)
-    var x = i % width
-    if (y % 2 == 1) x = width - 1 - x // every other row runs backwards
+  for (i = 0; i < pixelCount; i++) {
+    y = Math.floor(i / width)
+    x = i % width
+    x = y % 2 == 1 ? width - 1 - x : x //zigzag
     map.push([x, y])
   }
   return map
 }`,
+  // Multiple Panel Matrix
   panels: `function (pixelCount) {
-  // Four 8x8 matrix panels arranged in a 2x2 square, chained in reading order:
-  // top left, top right, bottom left, bottom right. Each panel is wired row by row.
-  var panelSize = 8
-  var panelsAcross = 2
-  var panelCount = 4
-  var map = []
-  for (var panel = 0; panel < panelCount; panel++) {
-    var left = (panel % panelsAcross) * panelSize
-    var top = Math.floor(panel / panelsAcross) * panelSize
-    for (var row = 0; row < panelSize; row++) {
-      for (var col = 0; col < panelSize; col++) {
-        map.push([left + col, top + row])
+  //set zigzag to true if every other LED row travels in reverse
+  //if they are all straight across, set it to false
+  zigzag = false
+
+  //rotate a point (x, y), along a center (cx, cy), by an angle in degrees
+  function rotate(cx, cy, x, y, angle) {
+    var radians = (Math.PI / 180) * angle,
+        cos = Math.cos(radians),
+        sin = Math.sin(radians),
+        nx = (cos * (x - cx)) + (sin * (y - cy)) + cx,
+        ny = (cos * (y - cy)) - (sin * (x - cx)) + cy;
+    return [nx, ny];
+  }
+
+  //create a set of coordinates for a matrix panel
+  //sized (w, h), rotated by an angle, and offset by (sx, sy)
+  function panel(w, h, sx, sy, angle) {
+    var x, x2, y, p, map = []
+    for (y = 0; y < h; y++) {
+      for (x = 0; x < w; x++) {
+        //for zigzag, flip direction every other row
+        if (zigzag && y % 2 == 1)
+          x2 = w - 1 - x
+        else
+          x2 = x
+        p = rotate((w-1)/2, (h-1)/2, x2, y, angle);
+        p[0] += sx
+        p[1] += sy
+        map.push(p)
       }
     }
+    return map;
   }
+
+  //assemble one or more panels
+  var map = [];
+
+  map = map.concat(panel(8, 8, 0, 0, 0))
+  map = map.concat(panel(8, 8, 8, 0, 0))
+  map = map.concat(panel(8, 8, 0, 8, 0))
+  map = map.concat(panel(8, 8, 8, 8, 0))
+
   return map
 }`,
+  // Volumetric Cube
   cube: `function (pixelCount) {
-  // A volumetric cube: 8x8 layers stacked along z, as many layers as pixelCount needs.
-  // Rows zigzag within each layer, and every other layer runs its rows in reverse,
-  // so the strip snakes continuously through the volume.
-  var size = 8
+  width = 8
   var map = []
-  for (var i = 0; i < pixelCount; i++) {
-    var z = Math.floor(i / (size * size))
-    var j = i % (size * size)
-    var row = Math.floor(j / size)
-    var y = z % 2 == 0 ? row : size - 1 - row
-    var x = j % size
-    if (y % 2 == 1) x = size - 1 - x
+  for (i = 0; i < pixelCount; i++) {
+    z = Math.floor(i / (width * width))
+    y = Math.floor(i / width) % width
+    x = i % width
+    y = z % 2 == 1 ? width - 1 - y : y //zigzag
+    x = y % 2 == 1 ? width - 1 - x : x //zigzag
     map.push([x, y, z])
   }
   return map
 }`,
+  // Walled Cube
   walled: `function (pixelCount) {
-  // A walled cube: five 8x8 panels on the outside of a cube (pixel positions 0..7 inside,
-  // panels sit 0.75 outside it). First the back wall, then the left, bottom, right and top
-  // walls, which wrap around the cube as one continuous band.
-  var size = 8
-  var out = size - 1 + 0.75 // far side
-  var near = -0.75          // near side
+  width = 8
+  //generate a 2d matrix in 3d space
+  //targets is an array of source coordinates 0 = fixed, 1 = row, 2 = column
+  //e.g. [1,2,0] will generate rows = x, cols = y, and z is fixed (at zero)
+  //sign indicates direction so -2 is columns in reverse order
+  //offsets lets you translate the coordinates by some offset
+  function side(targets, offsets) {
+    var matrix = [], coords, row, col
+    for (i = 0; i < width * width; i++) {
+      row = Math.floor(i / width)
+      col = i % width
+      // col = row % 2 == 1 ? width - 1 - col : col //zigzag
+      coords = [0, row, col]
+      matrix.push(targets.map(function (target, index) {
+        var coord = coords[Math.abs(target)]
+        if (target < 0)
+          coord = width - 1 - coord
+        return coord + offsets[index]
+      }))
+    }
+    return matrix
+  }
+
   var map = []
-  var a, b
-  for (a = 0; a < size; a++) for (b = 0; b < size; b++) map.push([b, a, out])                 // back
-  for (a = 0; a < size; a++) for (b = 0; b < size; b++) map.push([near, a, b])                // left
-  for (a = 0; a < size; a++) for (b = 0; b < size; b++) map.push([a, out, b])                 // bottom
-  for (a = size - 1; a >= 0; a--) for (b = 0; b < size; b++) map.push([out, a, b])            // right
-  for (a = size - 1; a >= 0; a--) for (b = 0; b < size; b++) map.push([a, near, b])           // top
+  var gap = .75
+  map = map.concat(side([2, 1, 0], [0, 0, width - 1 + gap]))
+  map = map.concat(side([0, 1, 2], [-gap, 0, 0]))
+  map = map.concat(side([1, 0, 2], [0, width - 1 + gap, 0]))
+  map = map.concat(side([0, -1, 2], [width - 1 + gap, 0, 0]))
+  map = map.concat(side([-1, 0, 2], [0, -gap, 0]))
+
   return map
 }`,
 }
@@ -98,10 +143,16 @@ export const mapText = {
 export function refreshMapGutter(): void {
   mapEditor.resize()
 }
-export function setMapStatus(ok: boolean, text: string): void {
+/** The status band over the map editor (firmware 4's: blue while live, red for a problem, green once saved). */
+export function setMapStatus(ok: boolean, text: string, tone: 'live' | 'saved' | 'muted' = 'live'): void {
   const st = $('mapStatus')
-  st.className = 'mapstatus ' + (ok ? 'ok' : 'err')
+  st.className = 'status mapstatus ' + (ok ? (tone === 'live' ? 'ok' : tone) : 'err')
   st.textContent = text
+}
+/** "700 pixels mapped and live.", as the device says it. */
+export function mapLiveText(): string {
+  const n = rt.map?.length ?? 0
+  return n ? `${n.toLocaleString()} pixels mapped and live.` : 'No map. Enter one below, or load an example.'
 }
 /** Like the device: valid edits go live right away (preview and pattern); Save keeps them. */
 export function applyMapLive(): void {
@@ -110,7 +161,22 @@ export function applyMapLive(): void {
     setMapStatus(false, err)
     return
   }
-  setMapStatus(true, rt.mapDirty ? 'Looks ok, pixel map is live! (not saved yet)' : 'Looks ok, pixel map is live!')
+  setMapStatus(true, mapLiveText(), rt.map?.length ? 'live' : 'muted')
+}
+/** Where a map made elsewhere on the tab (an example, a pasted table) goes when the target is the Pixelblaze: its
+ * map editor (deviceMaps.ts sets this). */
+export const deviceMapSink: { put: ((text: string) => void) | null } = { put: null }
+
+/** Put map source into the target's map editor: the emulator's (live at once, kept by Save) or the Pixelblaze's. */
+export function putMapSource(text: string): void {
+  if (onDevice() && deviceMapSink.put) {
+    deviceMapSink.put(text)
+    return
+  }
+  mapText.value = text
+  rt.mapDirty = true
+  refreshMapGutter()
+  applyMapLive()
 }
 let mapTimer = 0
 mapEditor.onChange(() => {
@@ -141,10 +207,8 @@ mapEditor.onSave(() => saveMap())
   }
 }
 $('loadMapExample').addEventListener('click', () => {
-  mapText.value = MAP_EXAMPLES[$<HTMLSelectElement>('mapExample').value] ?? ''
-  rt.mapDirty = true
-  refreshMapGutter()
-  applyMapLive()
+  const source = MAP_EXAMPLES[$<HTMLSelectElement>('mapExample').value]
+  if (source) putMapSource(source)
 })
 export function saveMap(): void {
   const err = applyMapText(mapText.value)
@@ -156,7 +220,7 @@ export function saveMap(): void {
   rt.mapDirty = false
   save()
   restart() // patterns that size arrays from the map start fresh, as after a save on the device
-  setMapStatus(true, 'Looks ok, pixel map is live!')
+  setMapStatus(true, 'Saved. This map is what the emulator will start up with.', 'saved')
   renderAll()
 }
 $('saveMap').addEventListener('click', saveMap)

@@ -210,7 +210,7 @@ export const TIPS: Rule[] = [
   },
   { sel: '#devSendMap', tip: 'Send the new map to the Pixelblaze and save it there.' },
   { sel: '#scanCopyMap', tip: 'Copy the map, to paste into the Pixelblaze’s Mapper tab.' },
-  { sel: '#mapExample', tip: 'A ready-made map shape. Click Load Example to use it.' },
+  { sel: '#mapExample', tip: 'A ready-made map shape. Click Load to use it.' },
   { sel: '#loadMapExample', tip: 'Put the chosen example in the map editor (replaces what is there).' },
   { sel: '#mapSaveFile', tip: 'Save the map as a file on this computer.' },
   { sel: '#mapFromDev', tip: 'Make the emulator’s map the same as this one (and save it).' },
@@ -237,10 +237,16 @@ export const TIPS: Rule[] = [
   { sel: '#saveMap', tip: 'Keep this map (it is used until you save, but only kept once saved).' },
   { sel: '#mapView', tip: 'Your map. Drag to rotate, scroll to zoom, double-click to spin.' },
   {
-    sel: '#mapShow button[data-show="rainbow"]',
-    tip: 'A test rainbow along the strip from pixel 0, with a pulse running in wiring order, to check the map.',
+    sel: '#mapShow',
+    tip: 'Rainbow: a test rainbow along the strip from pixel 0, with a pulse running in wiring order, to check the map. Current Pattern: the playing pattern on the map.',
   },
-  { sel: '#mapShow button[data-show="pattern"]', tip: 'Show the playing pattern on the map.' },
+  {
+    sel: '#mapViews',
+    tip: 'Default: a map as code. Layout: paste a grid of LED numbers. Coordinates: paste index, x, y rows.',
+  },
+  { sel: '#mapFromVideos', tip: 'Map your LEDs in 3D from a few phone videos (the Map from videos tab).' },
+  { sel: '#editHistoryBtn', tip: 'The editor keeps drafts as you type; restore one from here.' },
+  { sel: '#editSearch, #pbEditSearch', tip: 'Find a pattern by name and open it here (Ctrl+K).' },
   { sel: '#mapMode', tip: 'Fill stretches each axis to fill 0 to 1. Contain keeps the shape’s proportions.' },
 
   // ── Settings tab ──

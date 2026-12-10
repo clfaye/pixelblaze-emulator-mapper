@@ -73,7 +73,8 @@ export function parseMap(text: string, pixelCount: number): number[][] {
   } else {
     let fn: unknown
     try {
-      fn = new Function(`"use strict"; return (${t});`)()
+      // Not strict, like the device's page: its own examples assign undeclared names (`width = 8`, `for (i = 0; …`).
+      fn = new Function(`return (${t});`)()
     } catch (e) {
       throw new Error(`Mapper function has a syntax error: ${(e as Error).message}`)
     }

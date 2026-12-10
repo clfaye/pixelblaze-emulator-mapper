@@ -42,6 +42,7 @@ import { setupPalettesTab } from './palettesTab.ts'
   track('pinnedTop', '--pin-h')
 }
 import { setupMapFiles } from './mapFiles.ts'
+import { setupEditMapperV4 } from './editMapperV4.ts'
 import { frame } from './frame.ts'
 import { mapText, refreshMapGutter, saveMap } from './mapperTab.ts'
 import { renderAll, renderMapShow } from './render.ts'
@@ -67,6 +68,7 @@ setupTips()
 setupSplitters()
 if (seedStockPatterns()) renderAll()
 setupMapFiles()
+setupEditMapperV4() // firmware 4's Edit and Mapper layouts: side panels, autosave history, Layout / Coordinates
 showTab(startTab)
 requestAnimationFrame(frame)
 

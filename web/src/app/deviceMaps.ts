@@ -7,7 +7,7 @@ import { api, message } from './bridge.ts'
 import { connection } from './connection.ts'
 import { $ } from './dom.ts'
 import { loadMapText, mapXferSay } from './mapFiles.ts'
-import { mapText, saveMap } from './mapperTab.ts'
+import { deviceMapSink, mapText, saveMap } from './mapperTab.ts'
 import { createCodeEditor } from './codeEditor.ts'
 import { parseMap } from './layouts.ts'
 import { rt } from './runtime.ts'
@@ -19,9 +19,15 @@ export const pbMapEditor = createCodeEditor($('pbMapText'), { pixelblaze: false 
 let pbLoadedFor = ''
 let pbDirty = false
 
-function pbStatus(ok: boolean, text: string): void {
+let summary: { count: number; dims: number } = { count: 0, dims: 0 }
+/** The Pixelblaze's map as last read or saved (the Mapper's "700 pixels mapped in 3D"). */
+export const deviceMapSummary = (): { count: number; dims: number } => summary
+/** The Pixelblaze's map editor has changes not saved on it. */
+export const deviceMapDirty = (): boolean => pbDirty
+
+function pbStatus(ok: boolean, text: string, tone: 'ok' | 'saved' | 'muted' = 'ok'): void {
   const st = $('pbMapStatus')
-  st.className = 'mapstatus ' + (ok ? 'ok' : 'err')
+  st.className = 'status mapstatus ' + (ok ? (text ? tone : 'muted') : 'err')
   st.textContent = text
 }
 
@@ -53,7 +59,10 @@ function pbPoints(): number[][] | null {
   try {
     const pts = parseMap(text, dev.pixelCount)
     const dims = pts.some((p) => p.length >= 3) ? 3 : 2
-    pbStatus(true, `Looks ok: ${pts.length} points, ${dims}D${pbDirty ? ' (not saved to the Pixelblaze yet)' : ''}.`)
+    pbStatus(
+      true,
+      `${pts.length.toLocaleString()} pixels mapped in ${dims}D${pbDirty ? ': not saved on the Pixelblaze yet' : ''}.`
+    )
     return pts
   } catch (e) {
     pbStatus(false, message(e))
@@ -77,6 +86,7 @@ async function loadDeviceMap(force = false): Promise<void> {
     const m = await api().device_map(dev.address)
     startupReached('map', dev.address)
     pbLoadedFor = dev.address
+    summary = { count: m.count, dims: m.dims }
     line.textContent = m.count
       ? `${dev.name} has a ${m.count}-point ${m.dims}D map (${m.fit === 'contain' ? 'Contain' : 'Fill'}).`
       : `${dev.name} has no map.`
@@ -132,7 +142,12 @@ async function saveOnDevice(): Promise<void> {
     pbStatus(true, `Saving the map on ${dev.name}…`)
     const n = await api().device_send_map(dev.address, points, fit, pbMapEditor.getValue())
     pbDirty = false
-    pbStatus(true, `Saved: ${dev.name} now has this ${n}-point map (${fit === 'contain' ? 'Contain' : 'Fill'}).`)
+    summary = { count: n, dims: points.some((p) => p.length >= 3) ? 3 : 2 }
+    pbStatus(
+      true,
+      `Saved: ${dev.name} now has this ${n}-point map (${fit === 'contain' ? 'Contain' : 'Fill'}).`,
+      'saved'
+    )
     await connection.refresh()
     reloadLiveMap() // the Pixelblaze preview uses its new map
     void loadDeviceMap(true)
@@ -179,6 +194,13 @@ async function sendToDevice(fixCount = false): Promise<void> {
 }
 
 export function setupDeviceMaps(): void {
+  // Examples and pasted tables (Layout, Coordinates) go into this editor while the Pixelblaze is the target.
+  deviceMapSink.put = (text) => {
+    pbMapEditor.setValue(text)
+    pbDirty = true
+    pbMapEditor.resize()
+    pbPoints()
+  }
   $('mapFromDev').addEventListener('click', () => sendToEmulator())
   $('mapToDev').addEventListener('click', () => void sendToDevice())
   $('pbMapSave').addEventListener('click', () => void saveOnDevice())
@@ -204,7 +226,6 @@ export function setupDeviceMaps(): void {
     fitSel.disabled = usable && !connection.full()
     fitSel.title = fitSel.disabled ? `Firmware ${dev?.firmware ?? ''} always stretches each axis (Fill)` : ''
     if (fitSel.disabled) fitSel.value = 'fill'
-    $('pbMapName').textContent = dev?.name ?? ''
     const key = dev && usable ? dev.address : ''
     if (key !== pbLoadedFor && key) {
       pbDirty = false
