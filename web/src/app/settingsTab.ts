@@ -1,6 +1,10 @@
-// Settings tab: pixel count, display options, backup and reset.
+// Settings tab, laid out as firmware 4's: sub-tabs over one centred column. With the Emulator target it shows the
+// emulator's own settings (Controller, LEDs, Backup); with the Pixelblaze target, the Pixelblaze's (deviceSettings.ts).
+// The App sub-tab (preview display, hover tips, AI connector, support) is there for both.
 
 import { $, download } from './dom.ts'
+import { onDevice, onTargetChange } from './target.ts'
+import { subTabs } from './v4sections.ts'
 import { boot } from './boot.ts'
 import { mapText } from './mapperTab.ts'
 import { restart } from './patternsTab.ts'
@@ -14,7 +18,7 @@ export function loadSettingsForm(): void {
   $<HTMLInputElement>('setPixels').value = String(s.pixelCount)
   $<HTMLSelectElement>('setLedType').value = s.ledType
   $<HTMLSelectElement>('setOrder').value = s.colorOrder
-  $<HTMLInputElement>('setMaxBright').value = String(s.maxBrightness)
+  $<HTMLInputElement>('setMaxBright').value = String(Math.round(s.maxBrightness * 100))
   $<HTMLSelectElement>('setView').value = s.view
   $<HTMLInputElement>('setDot').value = String(s.dotScale)
   $<HTMLInputElement>('setGamma').checked = s.gamma
@@ -47,7 +51,11 @@ bindSetting('setPixels', (v) => {
 })
 bindSetting('setLedType', (v) => (state.settings.ledType = v))
 bindSetting('setOrder', (v) => (state.settings.colorOrder = v))
-bindSetting('setMaxBright', (v) => (state.settings.maxBrightness = Number(v)))
+// Shown as a percentage, like the device's "Limit brightness"; kept as a fraction (at least 5%).
+bindSetting('setMaxBright', (v) => {
+  const pct = Number(v)
+  if (Number.isFinite(pct) && v !== '') state.settings.maxBrightness = Math.max(0.05, Math.min(1, pct / 100))
+})
 bindSetting('setView', (v) => (state.settings.view = v as Settings['view']))
 bindSetting('setDot', (v) => (state.settings.dotScale = Number(v)))
 bindSetting('setGamma', (_v, c) => {
@@ -89,3 +97,21 @@ $('resetBtn').addEventListener('click', () => {
   replaceState(defaultState())
   boot()
 })
+
+// ── layout: follow the header's target; sub-tabs for the sections shown ──────────────────────
+const page = $('tab-settings')
+const tabs = subTabs(page, $('setSubtabs'))
+/** Rebuild the sub-tab bar (after sections were shown or hidden). */
+export const refreshSettingsTabs = (): void => tabs.refresh()
+function followTarget(): void {
+  const dev = onDevice()
+  $('emuSettings').hidden = dev
+  $('devSettings').hidden = !dev
+  tabs.refresh()
+}
+onTargetChange(followTarget)
+followTarget()
+// The bar can only be built while the tab is visible (hidden sections get no sub-tab).
+new MutationObserver(() => {
+  if (!page.hidden) tabs.refresh()
+}).observe(page, { attributes: true, attributeFilter: ['hidden'] })

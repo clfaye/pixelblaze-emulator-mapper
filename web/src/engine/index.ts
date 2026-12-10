@@ -39,3 +39,4 @@ export {
   paletteSet,
   setPaletteSet,
 } from './palettes.ts'
+export { PlacedInputs, type InputKind, type PlacedInput } from './inputs.ts'

@@ -3307,6 +3307,392 @@
       }
       /* ── end Edit and Mapper tab ── */
       /* ── Controls, Settings and WiFi tab (firmware 4 look) ── */
+      /* One centred column under a sticky sub-tab bar (v4sections.ts); a section is a heading with a rule. */
+      .v4page {
+        max-width: none;
+        padding-top: 0;
+      }
+      .v4subnav {
+        position: sticky;
+        top: var(--pin-h, 0px);
+        z-index: 5;
+        background: var(--b1);
+        max-width: 640px;
+        margin: 0 auto 6px;
+        padding: 10px 10px 0;
+      }
+      .v4subnav:empty {
+        display: none;
+      }
+      .v4body {
+        max-width: 420px;
+        margin: 0 auto;
+        padding-bottom: 50vh; /* room to scroll the last section to the top, as the device page has */
+      }
+      .v4body.v4wide {
+        max-width: 628px;
+      }
+      #tab-wifi .v4body {
+        max-width: 512px;
+        padding: 18px 0 40px;
+      }
+      .v4sec {
+        margin: 0 0 26px;
+      }
+      .v4sec > h4,
+      .v4sec h5 {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font: 600 13px var(--sans);
+        color: var(--bc);
+        margin: 0 0 12px;
+        padding-bottom: 4px;
+        border-bottom: 1px solid rgba(236, 249, 255, 0.2);
+      }
+      .v4sec h5 {
+        font-weight: 500;
+        border-bottom-color: var(--line);
+        margin-top: 14px;
+      }
+      .v4field {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 5px;
+        margin: 0 0 16px;
+        font-size: 13px;
+        color: var(--bc);
+      }
+      .v4field > label:not(.v4check) {
+        font-size: 13px;
+      }
+      .v4field > input:not([type='checkbox']):not([type='range']),
+      .v4field > select,
+      .v4join > input,
+      .v4unit {
+        height: 32px;
+        box-sizing: border-box;
+        padding: 0 10px;
+        font-size: 12px;
+        width: 100%;
+      }
+      .v4field > input[type='range'] {
+        width: 100%;
+      }
+      /* The Controls tab's settings are short fields, as on the device (OSC port w-32, DMX w-48). */
+      .v4wide .v4field > input:not([type='checkbox']):not([type='range']),
+      .v4wide .v4field > select {
+        width: 192px;
+      }
+      .v4wide .v4field > #osc-port {
+        width: 128px;
+      }
+      .v4hint {
+        margin: 0;
+        font-size: 12px;
+        line-height: 1.4;
+        color: var(--muted);
+      }
+      .v4hint.err {
+        color: var(--danger);
+      }
+      .v4hint.warn {
+        color: var(--warning);
+      }
+      .v4hint.ok {
+        color: var(--success);
+      }
+      .v4check {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      .v4check input[type='checkbox'] {
+        width: 16px;
+        height: 16px;
+        margin: 0;
+        accent-color: var(--primary);
+      }
+      .v4unit {
+        display: flex;
+        align-items: center;
+        background: var(--b1);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+      }
+      .v4unit input {
+        flex: 1;
+        min-width: 0;
+        border: 0;
+        background: none;
+        height: 30px;
+        padding: 0;
+        font-size: 12px;
+      }
+      .v4unit input:focus {
+        outline: none;
+      }
+      .v4unit i {
+        font-style: normal;
+        color: var(--muted);
+      }
+      .v4btns {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      .v4inline {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 13px;
+      }
+      .v4inline input {
+        height: 28px;
+        padding: 0 6px;
+        width: 84px;
+        box-sizing: border-box;
+      }
+      .v4join {
+        display: flex;
+      }
+      .v4join > input {
+        border-radius: 4px 0 0 4px;
+      }
+      .v4join > .btn {
+        border-radius: 0 4px 4px 0;
+        min-width: 56px;
+      }
+      .v4box {
+        border: 1px solid rgba(236, 249, 255, 0.2);
+        border-radius: 6px;
+        padding: 8px 10px;
+        font-size: 13px;
+      }
+      .v4who {
+        margin: 12px 0 0;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      #devSetStatus {
+        margin: 2px 0 14px;
+      }
+      #devSettingsOff {
+        margin-top: 16px;
+      }
+      .v4body .devprogress {
+        width: 100%;
+      }
+      .backupsum {
+        margin-top: 10px;
+        display: grid;
+        gap: 6px;
+      }
+      .btn.ghost {
+        background: none;
+        border-color: transparent;
+      }
+      .btn.ghost:hover {
+        background: rgba(236, 249, 255, 0.08);
+      }
+      /* Controls tab: groups with "+ Add", items with a live control on the right, the placement map. */
+      .ctlgroup {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 13px;
+        padding: 10px 0 4px;
+        border-bottom: 1px solid var(--line);
+      }
+      .ctllist {
+        display: grid;
+        gap: 4px;
+        margin: 6px 0 4px;
+      }
+      .ctlitem {
+        position: relative;
+        border: 1px solid rgba(236, 249, 255, 0.2);
+        border-radius: 6px;
+        padding: 4px 10px;
+        font-size: 13px;
+      }
+      .ctlitem summary {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 26px;
+        cursor: pointer;
+        list-style: none;
+        padding-right: 150px;
+      }
+      .ctlitem summary::-webkit-details-marker {
+        display: none;
+      }
+      .ctlitem summary::before {
+        content: '▷';
+        font-size: 10px;
+        color: var(--muted);
+      }
+      .ctlitem details[open] summary::before {
+        content: '▽';
+      }
+      .ctlitem summary b {
+        font-weight: 500;
+      }
+      .ctllive {
+        position: absolute;
+        right: 8px;
+        top: 5px;
+        display: flex;
+        align-items: center;
+      }
+      .ctllive input[type='range'] {
+        width: 130px;
+      }
+      .ctllive .btn.active {
+        background: var(--primary);
+        border-color: var(--primary);
+      }
+      .ctlmore {
+        padding: 8px 0 4px 18px;
+      }
+      .tagx {
+        display: inline-block;
+        font-size: 11px;
+        padding: 0 5px;
+        border-radius: 3px;
+        background: rgba(236, 249, 255, 0.1);
+        color: var(--muted);
+        font-family: var(--mono, monospace);
+      }
+      .tagx.warn {
+        color: var(--warning);
+      }
+      .ctlplace {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        font-size: 13px;
+        padding: 4px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .ctlplace b {
+        font-weight: 500;
+        width: 110px;
+      }
+      .ctlplace .iconbtn {
+        margin-left: auto;
+      }
+      .ctlmap {
+        display: block;
+        width: 100%;
+        height: 300px;
+        margin: 6px 0;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        touch-action: none;
+        cursor: grab;
+      }
+      .ctlbind {
+        margin: 6px 0 0;
+        padding: 0;
+        list-style: none;
+        display: grid;
+        gap: 3px;
+        font-size: 12px;
+      }
+      /* WiFi tab */
+      .wifistat {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 2px 12px;
+        margin: 0 0 16px;
+        font-size: 13px;
+      }
+      .wifistat dt {
+        color: var(--muted);
+      }
+      .wifistat dd {
+        margin: 0;
+        font-variant-numeric: tabular-nums;
+      }
+      .wifinets {
+        border: 1px solid rgba(236, 249, 255, 0.2);
+        border-radius: 8px;
+        margin: 0 0 16px;
+      }
+      .wifinets header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 6px 8px 6px 12px;
+        border-bottom: 1px solid rgba(236, 249, 255, 0.2);
+      }
+      .wifinets h5 {
+        margin: 0;
+        font: 500 13px var(--sans);
+      }
+      .wifinets ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        max-height: 256px;
+        overflow-y: auto;
+      }
+      .wifinets li button {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        padding: 8px 12px;
+        background: none;
+        border: 0;
+        color: var(--bc);
+        font: 13px var(--sans);
+        text-align: left;
+        cursor: pointer;
+      }
+      .wifinets li button:hover {
+        background: var(--b2);
+      }
+      .wifinets li button .ssid {
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .wifinets .v4hint {
+        padding: 8px 12px;
+      }
+      .wifibars {
+        display: inline-flex;
+        align-items: flex-end;
+        gap: 2px;
+        height: 12px;
+      }
+      .wifibars i {
+        width: 3px;
+        background: rgba(236, 249, 255, 0.2);
+        border-radius: 1px;
+      }
+      .wifibars i:nth-child(1) {
+        height: 4px;
+      }
+      .wifibars i:nth-child(2) {
+        height: 6px;
+      }
+      .wifibars i:nth-child(3) {
+        height: 9px;
+      }
+      .wifibars i:nth-child(4) {
+        height: 12px;
+      }
+      .wifibars i.on {
+        background: var(--bc);
+      }
       /* ── end Controls, Settings and WiFi tab ── */
     </style>
   </head>
@@ -4205,27 +4591,50 @@ A header row is fine; anything that isn't three or four numbers is skipped."
       </div>
     </section>
 
-    <!-- ───────────── Controls (firmware 4: inputs, placement, remotes, OSC, DMX) ───────────── -->
-    <section id="tab-controls" class="page" hidden></section>
+    <!-- ───────────── Controls (firmware 4: inputs, placement, remotes, OSC, DMX; built by controlsTab.ts) ───────────── -->
+    <section id="tab-controls" class="page v4page" hidden>
+      <nav class="subtabs v4subnav" id="ctlSubtabs" aria-label="Controls sections"></nav>
+      <div class="v4body v4wide" id="ctlBody"></div>
+    </section>
 
-    <!-- ───────────── Settings ───────────── -->
-    <section id="tab-settings" class="page" hidden>
-      <h2>Settings</h2>
-      <div id="settingsCols">
-        <div id="appSettingsCol">
-          <h3 id="appSettingsTitle" hidden>Emulator settings</h3>
-          <div class="card">
-            <div class="form">
-              <label for="setName">Name</label><input id="setName" type="text" /> <label for="setPixels">Pixels</label
-              ><input id="setPixels" type="number" min="1" max="10000" />
-              <div class="hint muted small">Number of LEDs. Patterns restart when this changes.</div>
+    <!-- ───────────── Settings (firmware 4: sub-tabs over one column; follows the header's target) ───────────── -->
+    <section id="tab-settings" class="page v4page" hidden>
+      <nav class="subtabs v4subnav" id="setSubtabs" aria-label="Settings sections"></nav>
+      <div class="v4body">
+        <!-- The emulator's own settings (Emulator target) -->
+        <div id="emuSettings">
+          <section class="v4sec" data-sub="Controller">
+            <h4>Controller</h4>
+            <div class="v4field">
+              <label for="setName">Name</label><input id="setName" type="text" placeholder="Name your emulator" />
+              <p class="v4hint">Shown in the header and the window title, as a Pixelblaze shows its name.</p>
+            </div>
+          </section>
+          <section class="v4sec" data-sub="LEDs">
+            <h4>LEDs</h4>
+            <div class="v4field">
+              <label for="setMaxBright">Limit brightness</label>
+              <span class="v4unit"><input id="setMaxBright" type="number" min="5" max="100" step="1" /><i>%</i></span>
+              <p class="v4hint">
+                A ceiling on the overall brightness slider, which is how output is held under what the power supply can
+                deliver.
+              </p>
+            </div>
+            <div class="v4field">
               <label for="setLedType">LED type</label>
               <select id="setLedType">
                 <option>WS2812/SK6812/NeoPixel</option>
                 <option>APA102/SK9822/DotStar</option>
                 <option>Output Expander</option>
               </select>
-              <div class="hint muted small">Shown for familiarity; the emulator draws colors directly.</div>
+              <p class="v4hint">Shown for familiarity; the emulator draws colors directly.</p>
+            </div>
+            <div class="v4field">
+              <label for="setPixels">Pixels</label
+              ><input id="setPixels" type="number" min="1" max="10000" placeholder="Number of pixels" />
+              <p class="v4hint">Number of LEDs. Patterns restart when this changes.</p>
+            </div>
+            <div class="v4field">
               <label for="setOrder">Color order</label>
               <select id="setOrder">
                 <option>GRB</option>
@@ -4235,24 +4644,59 @@ A header row is fine; anything that isn't three or four numbers is skipped."
                 <option>RBG</option>
                 <option>GBR</option>
               </select>
-              <label for="setMaxBright">Brightness limit</label
-              ><input id="setMaxBright" type="range" min="0.05" max="1" step="0.01" />
+              <p class="v4hint">The order the LEDs expect their channels in. The emulator shows colors as asked.</p>
             </div>
-          </div>
-          <h3>Display</h3>
-          <div class="card">
-            <div class="form">
-              <label for="setView">View</label>
+          </section>
+          <section class="v4sec" data-sub="Backup">
+            <h4>Backup</h4>
+            <div class="v4field">
+              <div class="v4btns">
+                <button class="btn primary" id="backupBtn" type="button">Download backup</button>
+                <button class="btn" id="restoreBtn" type="button">Restore from backup</button>
+                <input id="restoreFile" type="file" accept=".json" hidden />
+                <button class="btn danger" id="resetBtn" type="button">Reset to examples</button>
+              </div>
+              <p class="v4hint">
+                Patterns, playlist, map and settings are kept on this computer. A backup file moves them to another
+                computer or browser.
+              </p>
+            </div>
+          </section>
+        </div>
+        <!-- The connected Pixelblaze's settings (Pixelblaze target; sections built by deviceSettings.ts) -->
+        <div id="devSettings" hidden>
+          <p class="v4hint" id="devSettingsOff">
+            Connect to a Pixelblaze (the "- name" menu in the header) to see and change its settings and backups.
+          </p>
+          <p class="v4who" id="devSetWho"></p>
+          <p class="small muted" id="devSetStatus"></p>
+          <div id="devSettingsBox"></div>
+          <div id="devBackupCard"></div>
+        </div>
+        <!-- This app's own settings (both targets) -->
+        <div id="appSettings">
+          <section class="v4sec" data-sub="App">
+            <h4>App</h4>
+            <div class="v4field">
+              <label for="setView">Preview view</label>
               <select id="setView">
                 <option value="auto">Auto (from map)</option>
                 <option value="1d">Strip</option>
                 <option value="2d">2D</option>
                 <option value="3d">3D</option>
               </select>
+            </div>
+            <div class="v4field">
               <label for="setDot">Dot size</label><input id="setDot" type="range" min="0.3" max="2.5" step="0.05" />
-              <label for="setGamma">LED-like brightness</label><input id="setGamma" type="checkbox" />
-              <div class="hint muted small">Brightens dim colors to look more like real LEDs than a monitor.</div>
-              <label for="setOff">Show unlit pixels</label><input id="setOff" type="checkbox" />
+            </div>
+            <div class="v4field">
+              <label class="v4check"><input id="setGamma" type="checkbox" /> LED-like brightness</label>
+              <p class="v4hint">Brightens dim colors to look more like real LEDs than a monitor.</p>
+            </div>
+            <div class="v4field">
+              <label class="v4check"><input id="setOff" type="checkbox" /> Show unlit pixels</label>
+            </div>
+            <div class="v4field">
               <label for="setSpeed">Simulation speed</label>
               <select id="setSpeed">
                 <option value="0.25">0.25×</option>
@@ -4261,106 +4705,81 @@ A header row is fine; anything that isn't three or four numbers is skipped."
                 <option value="2">2×</option>
                 <option value="4">4×</option>
               </select>
-              <label for="setTips">Hover tips</label><input id="setTips" type="checkbox" />
+              <p class="v4hint">Runs the emulator's patterns slower or faster than real time.</p>
             </div>
-          </div>
-          <h3>Backup of this app</h3>
-          <div class="card">
-            <div class="toolbar">
-              <button class="btn" id="backupBtn" type="button">Download backup</button>
-              <button class="btn" id="restoreBtn" type="button">Restore from backup</button>
-              <input id="restoreFile" type="file" accept=".json" hidden />
-              <button class="btn danger" id="resetBtn" type="button">Reset to examples</button>
+            <div class="v4field">
+              <label class="v4check"><input id="setTips" type="checkbox" /> Hover tips</label>
+              <p class="v4hint">Show a short note when the mouse rests on a control.</p>
             </div>
-            <p class="muted small" style="margin: 0">
-              Patterns, playlist, map and settings are kept on this computer. A backup file moves them to another
-              computer or browser.
-            </p>
-          </div>
-          <div id="aiBox" hidden>
-            <h3>AI connector</h3>
-            <div class="card">
-              <label class="small"
+          </section>
+          <section class="v4sec" data-sub="App" id="aiBox" hidden>
+            <h4>AI connector</h4>
+            <div class="v4field">
+              <label class="v4check"
                 ><input type="checkbox" id="aiOn" /> Let AI tools (Claude Code, Cursor, VS Code…) work this app</label
               >
-              <p class="muted small">
+              <p class="v4hint">
                 Uses MCP (Model Context Protocol). An AI tool on this computer can then read and change your pattern
                 library, try patterns, look at the preview and set the map. There is no access to the Pixelblaze's WiFi
                 or settings. Only this computer can connect, with the token below.
               </p>
-              <label class="small"
+            </div>
+            <div class="v4field">
+              <label class="v4check"
                 ><input type="checkbox" id="aiAskFirst" /> Ask me before the AI plays, saves or deletes patterns, or
                 sends a map, on the Pixelblaze</label
               >
-              <div class="small" id="aiState"></div>
-              <div id="aiDetails" hidden>
-                <div class="small">Address: <code id="aiUrl"></code></div>
-                <div class="toolbar small">
-                  Token: <code id="aiToken"></code>
-                  <button class="btn xs" id="aiShowToken" type="button">Show</button>
-                  <button
-                    class="btn xs"
-                    id="aiNewToken"
-                    type="button"
-                    title="Make a new token; old setups stop working"
-                  >
-                    New token
-                  </button>
-                </div>
-                <div class="toolbar">
-                  <button
-                    class="btn xs primary"
-                    id="aiCopyClaude"
-                    type="button"
-                    title="A command to run once in a terminal"
-                  >
-                    Copy Claude Code command
-                  </button>
-                  <button
-                    class="btn xs"
-                    id="aiCopyJson"
-                    type="button"
-                    title="For tools set up with an mcpServers JSON file"
-                  >
-                    Copy JSON settings
-                  </button>
-                </div>
-                <p class="muted small" style="margin: 0">
-                  Keep the token private: anyone with it can use the connector while the app is open.
-                </p>
-              </div>
-              <span class="small" id="aiMsg"></span>
             </div>
-          </div>
-          <div id="supportBox" hidden>
-            <h3>Support</h3>
-            <div class="card">
+            <div class="small" id="aiState"></div>
+            <div id="aiDetails" hidden>
+              <div class="small">Address: <code id="aiUrl"></code></div>
+              <div class="toolbar small">
+                Token: <code id="aiToken"></code>
+                <button class="btn xs" id="aiShowToken" type="button">Show</button>
+                <button class="btn xs" id="aiNewToken" type="button" title="Make a new token; old setups stop working">
+                  New token
+                </button>
+              </div>
               <div class="toolbar">
+                <button
+                  class="btn xs primary"
+                  id="aiCopyClaude"
+                  type="button"
+                  title="A command to run once in a terminal"
+                >
+                  Copy Claude Code command
+                </button>
+                <button
+                  class="btn xs"
+                  id="aiCopyJson"
+                  type="button"
+                  title="For tools set up with an mcpServers JSON file"
+                >
+                  Copy JSON settings
+                </button>
+              </div>
+              <p class="v4hint">Keep the token private: anyone with it can use the connector while the app is open.</p>
+            </div>
+            <span class="small" id="aiMsg"></span>
+          </section>
+          <section class="v4sec" data-sub="App" id="supportBox" hidden>
+            <h4>Support</h4>
+            <div class="v4field">
+              <div class="v4btns">
                 <button class="btn" id="diagBtn" type="button">Copy diagnostics</button>
                 <span class="muted small" id="diagStatus"></span>
               </div>
-              <p class="muted small" style="margin: 0">
-                Copies the app and library versions and the recent log, to paste into a bug report.
-              </p>
+              <p class="v4hint">Copies the app and library versions and the recent log, to paste into a bug report.</p>
             </div>
-          </div>
-        </div>
-        <div id="devSettingsCol" hidden>
-          <h3>Pixelblaze settings <span class="muted" id="devSetWho"></span></h3>
-          <div class="card muted" id="devSettingsOff">
-            Connect to a Pixelblaze (the chip in the top bar) to see and change its settings, WiFi and backups.
-          </div>
-          <div id="devSettingsBox" hidden>
-            <div class="small" id="devSetStatus"></div>
-            <div class="card" id="devWifiCard"></div>
-            <div class="card" id="devBackupCard"></div>
-          </div>
+          </section>
         </div>
       </div>
     </section>
 
-    <!-- ───────────── WiFi ───────────── -->
-    <section id="tab-wifi" class="page" hidden></section>
+    <!-- ───────────── WiFi (the connected Pixelblaze's; built by wifiTab.ts) ───────────── -->
+    <section id="tab-wifi" class="page v4page" hidden>
+      <div class="v4body" id="devWifiCard"></div>
+    </section>
 
     <!-- ───────────── Map from videos (desktop app only) ───────────── -->
     <section id="tab-videos" class="page wide" hidden>

@@ -3,6 +3,7 @@
 import { CodeGen } from './codegen.ts'
 import { hsvToRgb } from './color.ts'
 import { PatternError } from './errors.ts'
+import { PlacedInputs } from './inputs.ts'
 import { type NumberMode, ONE, fdiv, fmod, fmul, fromFixed, toFixed } from './fixed.ts'
 import { tokenize } from './lexer.ts'
 import { overrideColor, paletteAt, paletteSet } from './palettes.ts'
@@ -130,6 +131,8 @@ export class PixelblazeEmulator {
   paletteOverride: number | null = null
   /** Firmware 4's sound helpers (agc, tempo, beatConfidence, spectralFlux), updated each frame in fw4 mode. */
   readonly soundAnalysis = new SoundAnalysis()
+  /** Firmware 4's placed inputs (buttons, analog, touch, rotary), fed by the page's Controls tab. */
+  readonly inputs = new PlacedInputs()
 
   private mod: CompiledPattern | null = null
   private source = ''
@@ -238,6 +241,7 @@ export class PixelblazeEmulator {
     this.particles.reset()
     this.prngSeedValue = 0
     this.soundAnalysis.reset()
+    this.inputs.resetEvents()
   }
 
   private pickRender(): void {
@@ -393,6 +397,7 @@ export class PixelblazeEmulator {
   /** Firmware 4: once per frame, before the pattern runs: speed-scaled time, sound analysis, the beat. */
   private advanceFw4(deltaMs: number): void {
     this.frameNo++
+    this.inputs.frame(this.timeMs)
     const speed = Math.max(SPEED_MIN, Math.min(SPEED_MAX, this.speed || 1))
     const dtS = (deltaMs * speed) / 1000
     this.patternMs += deltaMs * speed
@@ -935,7 +940,6 @@ export class PixelblazeEmulator {
       phasor(scale, phase, self.phasorPhase(s, rate))
     const per = (seconds: number) => (seconds === 0 || !Number.isFinite(seconds) ? 0 : 1 / seconds)
     const coords = (c: PbValue[]) => c.map(num)
-    const zero = () => 0
     return {
       // math on floats
       abs: (a = 0) => Math.abs(a),
@@ -1039,26 +1043,8 @@ export class PixelblazeEmulator {
       },
       particlesProximity: (p = 0, ...c: PbValue[]) => fr(self.particles.proximity(p, coords(c))),
       particlesDensity: (p = 0, limit = 0, ...c: PbValue[]) => fr(self.particles.density(p, limit, coords(c))),
-      // placed inputs: none placed in the emulator, so every count is 0 and every read 0
-      touchCount: zero,
-      touch: zero,
-      touchX: zero,
-      touchY: zero,
-      analogCount: zero,
-      analog: zero,
-      analogX: zero,
-      analogY: zero,
-      buttonCount: zero,
-      buttonIsDown: zero,
-      buttonIsHeld: zero,
-      buttonClickedEvent: zero,
-      buttonHoldEvent: zero,
-      buttonX: zero,
-      buttonY: zero,
-      rotaryCount: zero,
-      rotary: zero,
-      rotaryX: zero,
-      rotaryY: zero,
+      // placed inputs (buttons, analog, touch, rotary): the Controls tab places them (inputs.ts)
+      ...self.inputs.builtins(fr),
     }
   }
 }

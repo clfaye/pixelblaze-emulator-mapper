@@ -28,6 +28,8 @@ import { setupPortPanel } from './portPanel.ts'
 import { setupHeader } from './header.ts'
 import { setupPlaylistTab } from './playlistTab.ts'
 import { setupPalettesTab } from './palettesTab.ts'
+import { setupControlsTab } from './controlsTab.ts'
+import { setupWifiTab } from './wifiTab.ts'
 
 // Keep --pin-h equal to the pinned header's height, so sticky panels sit just below it.
 {
@@ -69,6 +71,8 @@ setupSplitters()
 if (seedStockPatterns()) renderAll()
 setupMapFiles()
 setupEditMapperV4() // firmware 4's Edit and Mapper layouts: side panels, autosave history, Layout / Coordinates
+setupControlsTab() // Controls: the emulator's placed inputs, or the Pixelblaze's controls
+setupWifiTab() // WiFi: the Pixelblaze's (a note on the emulator)
 showTab(startTab)
 requestAnimationFrame(frame)
 
