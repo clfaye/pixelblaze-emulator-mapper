@@ -1,5 +1,6 @@
 // Edit tab: the pattern editor, compiled on the fly like the device's.
 
+import { askDiscard, needsName } from './editGuards.ts'
 import { NEW_PATTERN_SOURCE } from './editHistoryText.ts'
 import { readPatternFile, toEpe } from './patternFiles.ts'
 import { createCodeEditor } from './codeEditor.ts'
@@ -110,7 +111,8 @@ $('patternName').addEventListener('input', () => {
 })
 
 export function savePattern(asNew: boolean): void {
-  const name = $<HTMLInputElement>('patternName').value.trim() || 'Untitled pattern'
+  const name = $<HTMLInputElement>('patternName').value.trim()
+  if (!name) return setStatus(false, 'Give the pattern a name first.') // as firmware 4: no saving without one
   $<HTMLInputElement>('patternName').value = name
   let p = asNew ? undefined : patternById(rt.editingId)
   if (p) {
@@ -139,7 +141,15 @@ export function savePattern(asNew: boolean): void {
 }
 $('saveBtn').addEventListener('click', () => savePattern(false))
 $('saveNewBtn').addEventListener('click', () => savePattern(true))
-$('editNew').addEventListener('click', newEditorBuffer)
+$('editNew').addEventListener('click', async () => {
+  const name = $<HTMLInputElement>('patternName').value
+  if (await askDiscard($('editNew'), rt.editDirty, name, 'A new pattern')) newEditorBuffer()
+})
+needsName($<HTMLInputElement>('patternName'), [
+  $<HTMLButtonElement>('saveBtn'),
+  $<HTMLButtonElement>('saveNewBtn'),
+  $<HTMLButtonElement>('exportBtn'),
+])
 $('exportBtn').addEventListener('click', () => {
   // As firmware 4's download button: an .epe (name, id, code, preview) named after the pattern.
   const name = $<HTMLInputElement>('patternName').value.trim()

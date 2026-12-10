@@ -21,6 +21,7 @@ import {
   reloadDevicePatterns,
 } from './devicePatterns.ts'
 import { type EditHistory, createEditHistory } from './editHistory.ts'
+import { askDiscard, needsName } from './editGuards.ts'
 import { NEW_PATTERN_SOURCE } from './editHistoryText.ts'
 import { code, loadIntoEditor } from './editTab.ts'
 import { readPatternFile, toEpe } from './patternFiles.ts'
@@ -163,7 +164,8 @@ function exportPattern(): void {
 async function saveOnDevice(): Promise<void> {
   const dev = connection.device()
   if (!dev) return
-  const name = nameBox().value.trim() || 'Untitled pattern'
+  const name = nameBox().value.trim()
+  if (!name) return status(false, 'Give the pattern a name first.') // as firmware 4: no saving without one
   try {
     status(true, `Saving "${name}" on ${dev.name}…`)
     const bytecode = await connection.compile(editor.getValue())
@@ -336,7 +338,10 @@ export function setupPbEditor(): void {
     history?.remember()
   })
   $('pbEditSave').addEventListener('click', () => void saveOnDevice())
-  $('pbEditNew').addEventListener('click', newPattern)
+  $('pbEditNew').addEventListener('click', async () => {
+    if (await askDiscard($('pbEditNew'), dirty, nameBox().value, 'A new pattern')) newPattern()
+  })
+  needsName(nameBox(), [$<HTMLButtonElement>('pbEditSave'), $<HTMLButtonElement>('pbExportBtn')])
   $('pbOpenFile').addEventListener('click', () => $<HTMLInputElement>('pbFileInput').click())
   $<HTMLInputElement>('pbFileInput').addEventListener('change', (e) => {
     const input = e.target as HTMLInputElement
