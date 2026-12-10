@@ -39,6 +39,30 @@ def _wait(cond: Callable[[], Any], timeout: float, step: float = 0.25) -> bool:
     return False
 
 
+def _row(box: str, name: str) -> str:
+    """JavaScript for the Patterns tab's row (firmware 4 layout: .pt-row with a .pt-title) whose name starts so."""
+    return (
+        f"[...document.querySelectorAll('#{box} .pt-row')]"
+        f".find(r => r.querySelector('.pt-title').textContent.startsWith({json.dumps(name)}))"
+    )
+
+
+def _click_icon(row: str, label_start: str) -> str:
+    """JavaScript clicking a row's icon button by the start of its label (aria-label, as screen readers read it)."""
+    return (
+        f"[...{row}.querySelectorAll('button')]"
+        f".find(b => (b.getAttribute('aria-label') || '').startsWith({json.dumps(label_start)})).click()"
+    )
+
+
+def _pick_target(js: Callable[[str], Any], target: str) -> None:
+    """Pick the Emulator or the connected Pixelblaze in the upper-left menu."""
+    if target == "emulator":
+        js("document.querySelector('#targetMenu .target[data-target=emulator]').click()")
+    else:
+        js("document.querySelector('#devRows .devrow.connected button.target').click()")
+
+
 def _library_and_map_round_trip(
     js: Callable[[str], Any], pb: Any, check: Callable[..., None], info: dict[str, Any]
 ) -> None:
@@ -47,24 +71,26 @@ def _library_and_map_round_trip(
     Only touches a pattern the test creates itself on the device (and deletes it again).
     """
     js("document.querySelector('[data-tab=patterns]').click()")
+    _pick_target(js, "pixelblaze")
     check(
         "device patterns listed",
-        _wait(lambda: js("document.querySelectorAll('#devPatternList .item').length") > 0, 20),
-        js("document.querySelectorAll('#devPatternList .item').length"),
+        _wait(lambda: js("document.querySelectorAll('#devPatternList .pt-row').length") > 0, 20),
+        js("document.querySelectorAll('#devPatternList .pt-row').length"),
     )
-    lib_before = js("document.querySelectorAll('#patternList .item').length")
+    lib_before = js("document.querySelectorAll('#patternList .pt-row').length")
+    # The first device pattern not in the library yet: its "Copy … to your library" icon.
     js(
-        "[...document.querySelectorAll('#devPatternList .item')].find(r => r.querySelector('button')"
-        " && [...r.querySelectorAll('button')].some(b => b.textContent === 'Copy to library'))"
-        "?.querySelectorAll('button').forEach(b => { if (b.textContent === 'Copy to library') b.click() })"
+        "[...document.querySelectorAll('#devPatternList .pt-row button')]"
+        ".find(b => !b.disabled && /^Copy .* to your library/.test(b.getAttribute('aria-label') || ''))?.click()"
     )
     check(
         "device pattern copied to the library",
-        _wait(lambda: js("document.querySelectorAll('#patternList .item').length") == lib_before + 1, 20),
+        _wait(lambda: js("document.querySelectorAll('#patternList .pt-row').length") == lib_before + 1, 20),
         js("document.getElementById('devPatternsMsg').textContent"),
     )
 
-    # A new library pattern, saved on the device through the Pixelblaze menu.
+    # A new library pattern, saved on the device with its row's send icon (Patterns tab, on the Emulator).
+    _pick_target(js, "emulator")
     name = f"Mapper UI test {int(time.time())}"
     source = "export function render(index) { hsv(index / pixelCount, 1, 0.3) }"
     js("document.getElementById('newPattern').click()")
@@ -73,16 +99,15 @@ def _library_and_map_round_trip(
     js("document.getElementById('saveBtn').click()")
     js("document.querySelector('[data-tab=patterns]').click()")
     device_before = len(pb.programs())
-    row = f"[...document.querySelectorAll('#patternList .item')].find(r => r.querySelector('.pname').textContent.startsWith({json.dumps(name)}))"
-    js(
-        f"(() => {{ const r = {row}; const m = [...r.querySelectorAll('details.menu')].find(d => d.querySelector('summary').textContent.startsWith('Pixelblaze')); m.open = true; [...m.querySelectorAll('button')].find(b => b.textContent.startsWith('Save it there')).click() }})()"
-    )
+    row = _row("patternList", name)
+    _wait(lambda: js(f"!!{row}"), 10)
+    js(_click_icon(row, f"Save {name} on "))
     saved = _wait(lambda: len(pb.programs()) == device_before + 1, 30, 1.0)
     pid = next((i for i, n in pb.programs() if n == name), None)
     check(
         "library pattern saved on the device",
         saved and pid is not None,
-        js("document.getElementById('importMsg').textContent"),
+        js(f"{row}?.querySelector('.pt-note')?.textContent"),
     )
     if pid:
         check("saved source matches", pb.pattern(pid).source == source)
@@ -90,19 +115,27 @@ def _library_and_map_round_trip(
             "library shows it as on the Pixelblaze",
             _wait(lambda: "on Pixelblaze" in (js(f"{row}.textContent") or ""), 10),
         )
-        drow = f"[...document.querySelectorAll('#devPatternList .item')].find(r => r.querySelector('.pname').textContent.startsWith({json.dumps(name)}))"
+        _pick_target(js, "pixelblaze")
+        drow = _row("devPatternList", name)
+        _wait(lambda: js(f"!!{drow}"), 10)
+        js(_click_icon(drow, f"Delete {name}"))
         js(f"[...{drow}.querySelectorAll('button')].find(b => b.textContent === 'Delete').click()")
-        js(f"[...{drow}.querySelectorAll('button')].find(b => b.textContent === 'Delete from Pixelblaze').click()")
         check("test pattern deleted from the device", _wait(lambda: all(i != pid for i, _ in pb.programs()), 15, 1.0))
         info["device_pattern_test"] = name
 
     # The device's map into this app's Mapper.
     js("document.querySelector('[data-tab=mapper]').click()")
     js("ace.edit(document.getElementById('mapText')).setValue('', -1)")
+    # On the Pixelblaze, the Mapper shows its map editor; "Send to the emulator" copies that into the emulator's.
+    _wait(lambda: js("!document.getElementById('mapFromDev').disabled"), 20)
     js("document.getElementById('mapFromDev').click()")
-    got = _wait(lambda: "Loaded" in (js("document.getElementById('mapXferMsg').textContent") or ""), 20)
+    got = _wait(lambda: "emulator now has" in (js("document.getElementById('mapXferMsg').textContent") or ""), 20)
     entries = js("JSON.parse(ace.edit(document.getElementById('mapText')).getValue()).length") if got else 0
-    check("device map loaded into the Mapper", got and entries == len(decode_points(pb)), entries)
+    check(
+        "device map loaded into the Mapper",
+        got and entries == len(decode_points(pb)),
+        [js("document.getElementById('mapXferMsg').textContent"), entries],
+    )
 
 
 def decode_points(pb: Any) -> list[Any]:
@@ -155,14 +188,28 @@ def run_ui_test(
                 60,
             )
             playing = pb.info()
+            scan_msg = js("document.getElementById('devScanMsg').textContent") or ""
+            # Firmware 2.x reports no pattern names: there, the app saying it plays and the id changing must do.
             check(
                 "scan pattern plays on the device",
-                (playing.active_program_name or "").startswith("Mapper scan"),
-                [js("document.getElementById('devScanMsg').textContent"), playing.active_program_name],
+                (playing.active_program_name or "").startswith("Mapper scan")
+                or (
+                    playing.active_program_name is None
+                    and "laying" in scan_msg
+                    and playing.active_program_id != before.active_program_id
+                ),
+                [scan_msg, playing.active_program_name, playing.active_program_id],
             )
             js("document.getElementById('devScanStop').click()")
             _wait(lambda: "Back to" in (js("document.getElementById('devScanMsg').textContent") or ""), 15)
-            check("stop restores the previous pattern", pb.info().active_program_id == before.active_program_id)
+            # (Firmware 2.x reports the switch a moment later.)
+            back = _wait(lambda: pb.info().active_program_id == before.active_program_id, 10, 1.0)
+            after = pb.info().active_program_id
+            check(
+                "stop restores the previous pattern",
+                back,
+                [js("document.getElementById('devScanMsg').textContent"), before.active_program_id, after],
+            )
 
         js("document.getElementById('scanImport').click()")
         done = _wait(
@@ -205,9 +252,12 @@ def run_ui_test(
         )
         js("document.getElementById('scanSendEmu').click()")
         time.sleep(1.0)
+        map_status = js("document.getElementById('mapStatus').textContent") or ""
         check(
             "map sent to the emulator",
-            "pixel map is live" in (js("document.getElementById('mapStatus').textContent") or ""),
+            js("ace.edit(document.getElementById('mapText')).getValue()") != map_before
+            and ("mapped and live" in map_status or "map is what the emulator will start up with" in map_status),
+            map_status,
         )
         if trimmed:
             count = int(js("document.getElementById('setPixels').value"))

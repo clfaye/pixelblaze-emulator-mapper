@@ -6,13 +6,38 @@
 
 import { type DeviceInfo, api, message } from './bridge.ts'
 import { connection } from './connection.ts'
-import { describeDevice, deviceRows } from './deviceList.ts'
+import { type DeviceRow, describeDevice, deviceRows } from './deviceList.ts'
 import { $, el } from './dom.ts'
 import { onTargetChange, setTarget, target } from './target.ts'
 
 export { noRouterAddress } from './deviceList.ts'
 
 const AUTO_SEARCH_MS = 60_000
+
+// What the menu knows (module-wide, so the AI connector sees the same list and picks the same way).
+let found: DeviceInfo[] = []
+const seen = new Map<string, DeviceInfo>()
+let searched = false
+let picker: ((addr: string) => Promise<string>) | null = null
+
+/** The menu's Pixelblaze rows, as the menu shows them (connected one first). */
+export function knownPixelblazes(): DeviceRow[] {
+  const dev = connection.device()
+  return deviceRows({
+    connected: dev,
+    connectedError: connection.error() && dev ? connection.error() : '',
+    found,
+    seen: [...seen.values()],
+    remembered: connection.rememberedAddress(),
+    searched,
+  })
+}
+
+/** Work on the Pixelblaze at ``addr``, as clicking its row in the menu does: connect if needed (disconnecting
+ * another), then switch the app to it. Resolves to '' when it is picked, or what went wrong. */
+export function pickPixelblaze(addr: string): Promise<string> {
+  return picker ? picker(addr) : Promise.resolve('The Pixelblaze menu is not ready yet.')
+}
 
 export function openDeviceMenu(): void {
   $('devMenu').hidden = false
@@ -28,9 +53,6 @@ export function setupDeviceBar(): void {
   const findBtn = $<HTMLButtonElement>('devFind')
   const address = $<HTMLInputElement>('devAddress')
 
-  let found: DeviceInfo[] = []
-  const seen = new Map<string, DeviceInfo>()
-  let searched = false
   let searching = false
   let lastSearchAt = 0
   let connecting = ''
@@ -50,14 +72,7 @@ export function setupDeviceBar(): void {
 
   function render(): void {
     const dev = connection.device()
-    const rows = deviceRows({
-      connected: dev,
-      connectedError: connection.error() && dev ? connection.error() : '',
-      found,
-      seen: [...seen.values()],
-      remembered: connection.rememberedAddress(),
-      searched,
-    })
+    const rows = knownPixelblazes()
     const picked = target() === 'pixelblaze' && connection.usable() ? dev?.address : ''
     const sig = JSON.stringify([rows, picked, connecting])
     if (sig === shownSig) return
@@ -105,15 +120,17 @@ export function setupDeviceBar(): void {
     )
   }
 
-  /** Work on the Pixelblaze at ``addr``: connect if needed (disconnecting another), then switch the app to it. */
-  async function pick(addr: string): Promise<void> {
+  /** Work on the Pixelblaze at ``addr``: connect if needed (disconnecting another), then switch the app to it.
+   * Resolves to '' when picked, or what went wrong (also shown in the menu). */
+  async function pick(addr: string): Promise<string> {
     addr = addr.trim()
-    if (!addr || connecting) return
+    if (!addr) return 'No address given.'
+    if (connecting) return `Still connecting to ${connecting}; try again in a moment.`
     const dev = connection.device()
     if (dev?.address === addr && connection.usable()) {
       setTarget('pixelblaze')
       close()
-      return
+      return ''
     }
     connecting = addr
     picks++
@@ -121,15 +138,22 @@ export function setupDeviceBar(): void {
     render()
     const got = await connection.connect(addr)
     connecting = ''
+    let error = ''
     if (got && connection.usable()) {
       setTarget('pixelblaze') // a deliberate pick switches, even to the unit that was connected before
       address.value = ''
       status('')
       close()
-    } else if (got) status(`${describeDevice(got)}: this app can't work with it.`, 'err')
-    else status(connection.connectError() || `Couldn't reach ${addr}.`, 'err')
+    } else {
+      error = got
+        ? `${describeDevice(got)}: this app can't work with it.`
+        : connection.connectError() || `Couldn't reach ${addr}.`
+      status(error, 'err')
+    }
     render()
+    return error
   }
+  picker = pick
 
   async function search(): Promise<void> {
     if (searching) return

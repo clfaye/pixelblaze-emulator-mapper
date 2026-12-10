@@ -2,19 +2,33 @@
 // window.pbMcp.call(id, name, args); the answer goes back through api().mcp_result(id, json). Answers are
 // {text}, {data}, {image, text} or {error}. The tool list and descriptions live in mcp_tools.py.
 //
+// The tools follow the app's target, the upper-left menu's pick (target.ts): the Emulator or a Pixelblaze.
+// capture_preview, get_pixel_colors, list_palettes and set_speed_palette work on the picked one; set_target picks,
+// the same way the menu does (deviceBar.ts). Library patterns play in the emulator, so tools that play one there
+// switch the app to the emulator first, where the user sees it.
+//
 // Safety: tools that change the Pixelblaze ask the user in the window first (askUser below; the user can
-// turn that off in Settings > AI connector); deleting a
-// pattern the AI didn't add asks too. A map change by the AI can be undone from the Mapper. There is deliberately no tool for WiFi or device settings.
+// turn that off in Settings > AI connector); its settings, WiFi and firmware ask every time ({ always: true }), and
+// no tool takes a WiFi password (the user types it in the window). Deleting a pattern the AI didn't add asks too. A
+// map change by the AI can be undone from the Mapper.
 
 import { api, message } from './bridge.ts'
 import { connection, deviceKey } from './connection.ts'
 import { syncControlInputs, controlKey } from './controls.ts'
 import { copyText } from './desktop.ts'
+import { knownPixelblazes, pickPixelblaze } from './deviceBar.ts'
+import { deviceList, saveThere, sendNote } from './devicePatterns.ts'
 import { reloadDevicePlaylist } from './devicePlaylist.ts'
 import { $, el } from './dom.ts'
 import { code, runEditor, setStatus, updateEditTitle, loadIntoEditor } from './editTab.ts'
-import { previewSource, liveFrame, reloadLiveMap, setSource } from './liveView.ts'
-import { setTarget } from './target.ts'
+import { emuMode, setEmuFw4 } from './emuFirmware.ts'
+import { fw4Extras } from './fw4Controls.ts'
+import { liveFrame, reloadLiveMap, setSource } from './liveView.ts'
+import { paletteArg, paletteText, speedArg } from './mcpArgs.ts'
+import { cleanEmuPalettes, enabledPalettes, paletteEntries } from './paletteList.ts'
+import { paletteMenu } from './palettesTab.ts'
+import { deviceFw4, setDeviceFw4 } from './pbControls.ts'
+import { onDevice, setTarget } from './target.ts'
 import { type PaneTab, devicePreviewCanvas } from './devicePreviews.ts'
 import { MAP_EXAMPLES, mapText, refreshMapGutter, saveMap, setMapStatus } from './mapperTab.ts'
 import { kindsOf, libraryTags, renderPatternList, tagText } from './patternsTab.ts'
@@ -66,6 +80,33 @@ function patternInfo(p: SavedPattern): Record<string, unknown> {
 function findPattern(a: Args): SavedPattern {
   const id = str(a, 'id', true)
   return patternById(id) ?? fail(`There is no library pattern with id ${id}; list_patterns shows the ids.`)
+}
+
+/** Read an argument with a helper that throws plain Errors (mcpArgs.ts), as a tool error. */
+function arg<T>(read: () => T): T {
+  try {
+    return read()
+  } catch (e) {
+    return fail(message(e))
+  }
+}
+
+/** Is the app working on the Pixelblaze (picked in the upper-left menu, connected and usable)? The previews the
+ * tools look at follow this. */
+const onPixelblaze = (): boolean => onDevice() && connection.usable()
+
+/** Library patterns play in the emulator: switch the app there (as picking Emulator in the menu does) so the user
+ * sees it. Returns a sentence to add to the answer when it switched. */
+function toEmulator(): string {
+  if (!onDevice()) return ''
+  setTarget('emulator')
+  setSource('emulator')
+  return ' The app was working on the Pixelblaze; it now shows the Emulator (set_target pixelblaze goes back).'
+}
+
+/** The playing pattern's speed and palette in the emulator (firmware 4 mode), or null in firmware 3 mode. */
+function emuFw4Now(): { speed: number; palette: number | null } | null {
+  return emuMode() === 'fw4' ? fw4Extras(state.controls[controlKey()]) : null
 }
 
 const nextFrame = (): Promise<void> => new Promise((r) => requestAnimationFrame(() => r()))
@@ -180,8 +221,14 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
     const dev = connection.device()
     const active = patternById(state.activeId)
     const saved = state.controls[controlKey()] ?? {}
+    const emuX = emuFw4Now()
+    const pbX = dev ? deviceFw4() : null
     return {
       data: {
+        target:
+          onPixelblaze() && dev
+            ? { what: 'pixelblaze', name: dev.name, address: dev.address }
+            : { what: 'emulator', name: 'Emulator' },
         tab: rt.currentTab,
         playing: rt.editorLive
           ? { what: 'the Edit tab’s code (not saved)', name: rt.liveName }
@@ -190,11 +237,15 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
             : null,
         patternError: rt.runtimeError,
         controls: emu.controls.map((c) => ({ name: c.name, kind: c.kind, label: c.label, value: saved[c.name] })),
+        emulatorFirmware: emuMode() === 'fw4' ? 'firmware 4 (32-bit floats)' : 'firmware 3 (16.16 fixed point)',
+        ...(emuX
+          ? { emulatorSpeed: emuX.speed, emulatorPalette: paletteText(emuX.palette, paletteMenu('emulator')) }
+          : {}),
         pixelCount: state.settings.pixelCount,
         map: rt.map
           ? { points: rt.map.length, dims: emu.mapDims, fit: state.mapMode, unsavedEdits: rt.mapDirty }
           : null,
-        previewSource: previewSource(),
+        previewSource: onPixelblaze() ? 'pixelblaze' : 'emulator',
         frameRate: $('navStats').textContent?.replace(/[^\d.]/g, '') || null,
         libraryPatterns: state.patterns.length,
         editorHasUnsavedChanges: rt.editDirty && code.value !== lastDraft,
@@ -207,10 +258,19 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
               pixelCount: dev.pixelCount,
               playing: dev.activeProgramName,
               mapFit: dev.mapFit,
+              ...(pbX ? { speed: pbX.speed, palette: paletteText(pbX.palette, paletteMenu('pixelblaze')) } : {}),
             }
           : connection.error()
             ? { error: connection.error() }
             : null,
+        knownPixelblazes: knownPixelblazes().map((r) => ({
+          name: r.name,
+          address: r.address,
+          connected: r.connected,
+          canPick: r.usable,
+          detail: r.detail,
+          ...(r.warn ? { warning: r.warn } : {}),
+        })),
       },
     }
   },
@@ -260,7 +320,7 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
     await nextFrame()
     await nextFrame()
     const tab = rt.currentTab as PaneTab
-    const device = previewSource() === 'pixelblaze' ? devicePreviewCanvas(tab) : null
+    const device = onPixelblaze() ? devicePreviewCanvas(tab) : null
     const id =
       rt.currentTab === 'mapper'
         ? 'mapView'
@@ -293,7 +353,7 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
 
   get_pixel_colors(a) {
     const limit = Math.max(1, Math.min(10000, Number(a.limit) || 10000))
-    const live = previewSource() === 'pixelblaze' ? liveFrame() : null
+    const live = onPixelblaze() ? liveFrame() : null
     const colors = live ? live.colors : emu.colors
     const n = Math.min(limit, Math.floor(colors.length / 3))
     const out: number[][] = []
@@ -368,6 +428,7 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
       const err = e as Error & { line?: number }
       return { error: `It doesn't compile${err.line ? ` (line ${err.line})` : ''}: ${err.message}` }
     }
+    const switched = toEmulator() // on the Pixelblaze, the Edit tab shows its editor instead
     rt.editingId = null
     lastDraft = source
     code.value = source
@@ -376,13 +437,15 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
     updateEditTitle()
     runEditor()
     setStatus(true, 'Playing code from the AI connector (not saved).')
-    return { text: `Playing "${name}" in the emulator (Edit tab, not saved).` }
+    return { text: `Playing "${name}" in the emulator (Edit tab, not saved).${switched}` }
   },
 
   play_pattern(a) {
     const p = findPattern(a)
+    const switched = toEmulator()
     activate(p.id)
-    return { text: rt.runtimeError ? `Playing "${p.name}", but: ${rt.runtimeError}` : `Playing "${p.name}".` }
+    const how = rt.runtimeError ? `, but: ${rt.runtimeError}` : '.'
+    return { text: `Playing "${p.name}" in the emulator${how}${switched}` }
   },
 
   save_pattern(a) {
@@ -414,9 +477,10 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
       lastDraft = null
       loadIntoEditor(p)
     }
+    const switched = toEmulator()
     activate(p.id)
     renderPatternList()
-    return { data: { saved: true, ...patternInfo(p) } }
+    return { data: { saved: true, ...patternInfo(p), ...(switched ? { note: switched.trim() } : {}) } }
   },
 
   async delete_pattern(a) {
@@ -447,7 +511,8 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
     ;(state.controls[key] ??= {})[name] = values
     save()
     syncControlInputs(name, values)
-    return { text: `Set ${name} to ${values.join(', ')}.` }
+    const where = onPixelblaze() ? ' in the emulator (the app is working on the Pixelblaze, whose controls stay)' : ''
+    return { text: `Set ${name} to ${values.join(', ')}${where}.` }
   },
 
   set_map(a) {
@@ -489,11 +554,32 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
     const s = str(a, 'source', true)
     if (s !== 'emulator' && s !== 'pixelblaze') fail('source is emulator or pixelblaze.')
     if (s === 'pixelblaze' && !connection.usable()) fail('No usable Pixelblaze is connected.')
+    // The previews follow the target, as every tab does: this is set_target for the connected Pixelblaze.
     setSource(s as 'emulator' | 'pixelblaze')
-    if (s === 'pixelblaze') setTarget('pixelblaze') // its live view runs only while it is picked
+    setTarget(s as 'emulator' | 'pixelblaze')
     return {
-      text: `capture_preview and get_pixel_colors now look at the ${s === 'pixelblaze' ? 'Pixelblaze preview (its live LEDs); the app now works on the Pixelblaze' : 'Emulator preview'}.`,
+      text: `capture_preview and get_pixel_colors now look at the ${s === 'pixelblaze' ? 'Pixelblaze preview (its live LEDs); the app now works on the Pixelblaze' : 'Emulator preview; the app now works on the Emulator'}.`,
     }
+  },
+
+  async set_target(a) {
+    const t = str(a, 'target', true)
+    if (t === 'emulator') {
+      setTarget('emulator')
+      setSource('emulator')
+      return { text: 'The app now works on the Emulator: every tab shows it.' }
+    }
+    if (t !== 'pixelblaze') fail('target is emulator or pixelblaze.')
+    let address = str(a, 'address').trim()
+    if (address && !/^[\w.:-]+$/.test(address)) fail('That doesn’t look like an IP address or host name.')
+    address ||= connection.device()?.address ?? connection.rememberedAddress()
+    if (!address)
+      fail('No Pixelblaze is connected or remembered: give its address (get_status lists the ones the app knows).')
+    const err = await pickPixelblaze(address)
+    if (err) fail(err)
+    setSource('pixelblaze')
+    const dev = connection.device()!
+    return { text: `The app now works on ${dev.name} (${dev.address}, firmware ${dev.firmware}): every tab shows it.` }
   },
 
   show_tab(a) {
@@ -508,7 +594,10 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
     if (!/^[\w.:-]+$/.test(address)) fail('That doesn’t look like an IP address or host name.')
     const dev = await connection.connect(address)
     if (!dev) fail(`Couldn’t connect to ${address}: ${connection.connectError() || 'no answer'}`)
-    if (connection.usable()) setTarget('pixelblaze') // the app now works on it, as picking it in the menu does
+    if (connection.usable()) {
+      setTarget('pixelblaze') // the app now works on it, as picking it in the menu does
+      setSource('pixelblaze')
+    }
     return {
       data: { name: dev!.name, address: dev!.address, pixelCount: dev!.pixelCount, playing: dev!.activeProgramName },
     }
@@ -549,20 +638,16 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
   async save_to_device(a) {
     const dev = device(true)
     const p = findPattern(a)
-    const key = deviceKey(dev)
-    const list = await api().device_patterns(dev.address)
-    const existing = p.devices?.[key]
-    const replace = existing && list.some((x) => x.id === existing) ? existing : null
+    const existing = p.devices?.[deviceKey(dev)]
+    const replace = !!existing && deviceList().some((x) => x.id === existing)
     await mustAllow(
       'device-save',
       `${replace ? 'Update' : 'Save'} "${p.name}" on ${dev.name}?`,
       `The AI connector wants to ${replace ? 'replace its copy among' : 'add it to'} your Pixelblaze’s saved patterns.`
     )
-    const bytecode = await connection.compile(p.source)
-    const pid = await api().device_save_pattern(dev.address, p.name, p.source, bytecode, p.preview ?? '', replace)
-    p.devices = { ...(p.devices ?? {}), [key]: pid }
-    save()
-    renderPatternList()
+    // The Patterns tab's own way (its send icon): one send at a time, and the pattern's row says how it goes.
+    const pid = await saveThere(p)
+    if (!pid) fail(sendNote(p.id) || `"${p.name}" was not saved on ${dev.name} (it may still be on its way).`)
     return { text: `${replace ? 'Updated' : 'Saved'} "${p.name}" on ${dev.name}.` }
   },
 
@@ -646,6 +731,105 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
     await connection.refresh()
     reloadLiveMap()
     return { text: `${dev.name} now has this ${n}-point map (${state.mapMode}).` }
+  },
+
+  // -- firmware 4: the emulator's mode, speed and palette, palettes ----------------------------------------------
+  set_emulator_firmware(a) {
+    const raw = str(a, 'mode', true).toLowerCase()
+    const mode =
+      raw === 'fw4' || raw === '4' ? 'fw4' : raw === 'fw3' || raw === '3' ? 'fw3' : fail('mode is fw3 or fw4.')
+    // As choosing it in the top bar's menu (emuFirmware.ts): saved, kept as the user's choice, restarts what plays.
+    const sel = $<HTMLSelectElement>('emuFwSelect')
+    if (sel.value !== mode) {
+      sel.value = mode
+      sel.dispatchEvent(new Event('change'))
+    }
+    const where = onPixelblaze()
+      ? ' (The app is working on the Pixelblaze; set_target emulator shows the emulator.)'
+      : ''
+    return {
+      text:
+        (mode === 'fw4'
+          ? 'The emulator runs as firmware 4: 32-bit floats, firmware 4’s functions, Speed and Palette.'
+          : 'The emulator runs as firmware 3: 16.16 fixed point, as on Pixelblaze 2.x and 3.x.') + where,
+    }
+  },
+
+  async set_speed_palette(a) {
+    const hasSpeed = a.speed !== undefined && a.speed !== null && a.speed !== ''
+    const hasPalette = a.palette !== undefined && a.palette !== ''
+    if (!hasSpeed && !hasPalette) fail('Give speed, palette or both.')
+    const speed = hasSpeed ? arg(() => speedArg(a.speed)) : undefined
+    if (onPixelblaze()) {
+      const dev = device(true)
+      if (dev.level !== 'v4') fail(`${dev.name} runs firmware ${dev.firmware}; Speed and Palette come with firmware 4.`)
+      if (!deviceFw4()) fail(`${dev.name}'s controls aren't read yet (or nothing plays); try again in a moment.`)
+      let enabled = paletteMenu('pixelblaze')
+      if (hasPalette && !enabled.length) enabled = enabledPalettes(await api().device_palettes(dev.address))
+      const palette = hasPalette ? arg(() => paletteArg(a.palette, enabled)) : undefined
+      const what = [
+        speed !== undefined ? `speed ${speed}x` : '',
+        palette !== undefined ? `palette ${paletteText(palette, enabled)}` : '',
+      ]
+        .filter(Boolean)
+        .join(' and ')
+      await mustAllow(
+        'device-fw4',
+        `Change ${dev.name}'s ${what}?`,
+        `The AI connector wants to set ${what} for "${dev.activeProgramName ?? 'the playing pattern'}" on your Pixelblaze (saved with that pattern, as its own Speed and Palette do).`
+      )
+      if (speed !== undefined) setDeviceFw4('speed', speed, true)
+      if (palette !== undefined) setDeviceFw4('palette', palette)
+      return { text: `Set ${what} on ${dev.name} for "${dev.activeProgramName ?? 'the playing pattern'}".` }
+    }
+    if (emuMode() !== 'fw4')
+      fail('The emulator runs as firmware 3, which has no Speed or Palette: set_emulator_firmware fw4 first.')
+    const enabled = paletteMenu('emulator')
+    const palette = hasPalette ? arg(() => paletteArg(a.palette, enabled)) : undefined
+    if (speed !== undefined) setEmuFw4('speed', speed)
+    if (palette !== undefined) setEmuFw4('palette', palette)
+    const now = emuFw4Now()!
+    return {
+      text: `The emulator plays ${rt.liveName || 'its pattern'} at ${now.speed}x, palette ${paletteText(now.palette, enabled)}.`,
+    }
+  },
+
+  async list_palettes() {
+    let on = 'Emulator'
+    let entries: ReturnType<typeof paletteEntries>
+    let now: { speed: number; palette: number | null } | null
+    if (onPixelblaze()) {
+      const dev = device(true)
+      if (dev.level !== 'v4')
+        fail(
+          `${dev.name} runs firmware ${dev.firmware}: palettes come with firmware 4. set_target emulator for the emulator's.`
+        )
+      on = dev.name
+      entries = paletteEntries(await api().device_palettes(dev.address))
+      now = deviceFw4()
+    } else {
+      entries = paletteEntries(cleanEmuPalettes(state.palettes))
+      now = emuFw4Now()
+    }
+    const all = entries.map((e) => [e.paletteId, e.name] as const)
+    return {
+      data: {
+        on,
+        palettes: entries.map((e) => ({
+          id: e.paletteId,
+          name: e.name,
+          builtIn: !e.user,
+          enabled: e.enabled,
+          stops: e.stops.length / 4,
+        })),
+        playingPattern: now ? { speed: now.speed, palette: paletteText(now.palette, all) } : null,
+        ...(now
+          ? {}
+          : on === 'Emulator'
+            ? { note: 'The emulator runs as firmware 3: set_emulator_firmware fw4 to use Speed and Palette.' }
+            : { note: `${on}'s Speed and Palette aren't read yet (or nothing plays).` }),
+      },
+    }
   },
 
   // -- the Pixelblaze's own settings, WiFi and firmware (always asked, every time) ------------------------
