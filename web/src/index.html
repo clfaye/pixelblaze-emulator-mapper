@@ -1239,11 +1239,6 @@
       #importMsg.err {
         color: #ff7b72;
       }
-      .devfound {
-        display: inline-flex;
-        gap: 4px;
-        flex-wrap: wrap;
-      }
       .byhand {
         margin-top: 6px;
       }
@@ -1378,6 +1373,40 @@
         padding: 6px 10px;
         font: 13px var(--sans);
         cursor: pointer;
+      }
+      .devrows {
+        display: grid;
+        gap: 4px;
+      }
+      .devrow {
+        position: relative;
+      }
+      .devrow .target {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        width: 100%;
+      }
+      .devrow.connected .target {
+        padding-right: 90px;
+      }
+      .devrow .target.unusable {
+        cursor: default;
+        opacity: 0.6;
+        background: none;
+        border-style: dashed;
+      }
+      .devrow .devrow-disc {
+        position: absolute;
+        right: 6px;
+        top: 6px;
+      }
+      .devrow .tag.on {
+        color: var(--success);
+        margin-left: 4px;
+      }
+      #devConnectBox .toolbar {
+        margin-top: 6px;
       }
       .targets .target[aria-checked='true'] {
         border-color: var(--primary);
@@ -3717,33 +3746,25 @@
               <button type="button" class="target" data-target="emulator" role="radio">
                 <b>Emulator</b> <span class="small muted">this app: your pattern library</span>
               </button>
-              <button type="button" class="target" data-target="pixelblaze" role="radio" hidden>
-                <b id="targetDevName">Pixelblaze</b> <span class="small muted" id="targetDevInfo"></span>
-              </button>
+              <div id="devRows" class="devrows"></div>
             </div>
             <div id="devConnectBox" hidden>
-              <div class="devmenu-title">Pixelblaze</div>
-              <div id="devMenuState" class="small muted">Not connected.</div>
+              <div class="toolbar">
+                <button class="btn xs" id="devFind" type="button">Find on this network</button>
+                <span id="devMenuState" class="small muted"></span>
+              </div>
               <div class="toolbar">
                 <input
                   id="devAddress"
                   type="text"
-                  placeholder="IP address, e.g. 192.168.1.50"
+                  placeholder="Or its IP address, e.g. 192.168.1.50"
                   aria-label="Pixelblaze address"
                 />
-                <button class="btn primary" id="devConnect" type="button">Connect</button>
-              </div>
-              <div class="toolbar">
-                <button class="btn" id="devFind" type="button">Find on this network</button>
-                <span id="devFound" class="devfound"></span>
-              </div>
-              <div class="toolbar">
-                <button class="btn" id="devRefresh" type="button" hidden>Refresh</button>
-                <button class="btn danger" id="devDisconnect" type="button" hidden>Disconnect</button>
+                <button class="btn xs" id="devConnect" type="button">Connect</button>
               </div>
               <p class="small muted" style="margin: 0">
-                Firmware 3.5 or later can be controlled. The app only talks to the Pixelblaze when you ask it to (and
-                checks what it's playing every 15 seconds).
+                The app works on one Pixelblaze at a time: picking another disconnects the first. While the emulator is
+                picked it only checks every 15 seconds that the Pixelblaze is there and what it plays.
               </p>
             </div>
           </div>

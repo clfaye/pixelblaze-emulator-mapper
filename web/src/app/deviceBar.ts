@@ -1,17 +1,18 @@
-// The Pixelblaze chip in the top bar: shows which device is connected and what it is playing, and
-// opens a small panel to find, connect, refresh or disconnect. Desktop app only.
+// The header menu's Pixelblazes (desktop app only): under "Work on", after the emulator, every Pixelblaze the app
+// knows (the connected one, the last search's results, the ones used this session, the last one used), each with
+// its firmware, what works and what's wrong (deviceList.ts). Clicking one connects if needed and switches the whole
+// app to it; Find on this network refreshes the list (also on its own when the menu opens, at most once a minute);
+// the address box connects to one the search doesn't find. Opening and closing the menu: header.ts.
 
 import { type DeviceInfo, api, message } from './bridge.ts'
 import { connection } from './connection.ts'
-import { $ } from './dom.ts'
-import { whatWorks } from './firmwareText.ts'
+import { describeDevice, deviceRows } from './deviceList.ts'
+import { $, el } from './dom.ts'
+import { onTargetChange, setTarget, target } from './target.ts'
 
-function describe(d: DeviceInfo): string {
-  return `${d.name} at ${d.address}: ${d.pixelCount} pixels, firmware ${d.firmware}`
-}
+export { noRouterAddress } from './deviceList.ts'
 
-/** A device that gave itself a fallback address (169.254.x.x): it joined WiFi but the router gave it none. */
-export const noRouterAddress = (address: string): boolean => address.startsWith('169.254.')
+const AUTO_SEARCH_MS = 60_000
 
 export function openDeviceMenu(): void {
   $('devMenu').hidden = false
@@ -23,99 +24,165 @@ export function setupDeviceBar(): void {
   const chip = $('devChip')
   const menu = $('devMenu')
   const btn = $('devChipBtn')
+  const rowsBox = $('devRows')
+  const findBtn = $<HTMLButtonElement>('devFind')
   const address = $<HTMLInputElement>('devAddress')
-  address.value = connection.rememberedAddress()
+
+  let found: DeviceInfo[] = []
+  const seen = new Map<string, DeviceInfo>()
+  let searched = false
+  let searching = false
+  let lastSearchAt = 0
+  let connecting = ''
+  let picks = 0 // connects started (a search's result line doesn't replace what a later connect said)
+  let shownSig = ''
 
   const close = () => {
     menu.hidden = true
     btn.setAttribute('aria-expanded', 'false')
   }
-  // Opening and closing the menu: header.ts (it also works without the desktop app).
 
   const status = (text: string, kind: '' | 'ok' | 'err' = '') => {
     const s = $('devMenuState')
     s.textContent = text
-    s.className = 'small ' + (kind || 'muted')
+    s.className = 'small ' + (kind === 'err' ? 'warn' : kind || 'muted')
   }
 
-  async function connect(addr: string): Promise<void> {
-    status(`Connecting to ${addr}…`)
-    const dev = await connection.connect(addr)
-    if (dev) {
-      address.value = dev.address
+  function render(): void {
+    const dev = connection.device()
+    const rows = deviceRows({
+      connected: dev,
+      connectedError: connection.error() && dev ? connection.error() : '',
+      found,
+      seen: [...seen.values()],
+      remembered: connection.rememberedAddress(),
+      searched,
+    })
+    const picked = target() === 'pixelblaze' && connection.usable() ? dev?.address : ''
+    const sig = JSON.stringify([rows, picked, connecting])
+    if (sig === shownSig) return
+    shownSig = sig
+    rowsBox.replaceChildren(
+      ...rows.map((r) => {
+        const box = el('div', { cls: 'devrow' + (r.connected ? ' connected' : '') })
+        const head = el('span', {})
+        head.append(el('b', { textContent: r.name }), ' ', el('span', { cls: 'small muted', textContent: r.address }))
+        if (r.connected) head.append(el('span', { cls: 'tag on', textContent: 'connected' }))
+        const detail = el('span', {
+          cls: 'small ' + (r.problem ? 'warn' : 'muted'),
+          textContent: connecting === r.address ? 'Connecting…' : r.detail,
+        })
+        const parts: HTMLElement[] = [head, detail]
+        if (r.warn) parts.push(el('span', { cls: 'small warn', textContent: r.warn }))
+        let item: HTMLElement
+        if (r.usable) {
+          const b = el('button', { cls: 'target', type: 'button' })
+          b.setAttribute('role', 'radio')
+          b.setAttribute('aria-checked', String(r.address === picked))
+          b.title = r.connected ? r.title : `${r.title}\nClick to connect and work on it.`
+          b.addEventListener('click', () => void pick(r.address))
+          item = b
+        } else {
+          item = el('div', { cls: 'target unusable' })
+          item.setAttribute('role', 'radio')
+          item.setAttribute('aria-disabled', 'true')
+          item.setAttribute('aria-checked', 'false')
+          item.title = r.title
+        }
+        item.append(...parts)
+        box.append(item)
+        if (r.connected) {
+          const disc = el('button', { cls: 'btn xs devrow-disc', type: 'button', textContent: 'Disconnect' })
+          disc.title = 'Stop talking to this Pixelblaze and work on the emulator. It keeps playing what it plays.'
+          disc.addEventListener('click', (e) => {
+            e.stopPropagation()
+            connection.disconnect()
+          })
+          box.append(disc)
+        }
+        return box
+      })
+    )
+  }
+
+  /** Work on the Pixelblaze at ``addr``: connect if needed (disconnecting another), then switch the app to it. */
+  async function pick(addr: string): Promise<void> {
+    addr = addr.trim()
+    if (!addr || connecting) return
+    const dev = connection.device()
+    if (dev?.address === addr && connection.usable()) {
+      setTarget('pixelblaze')
       close()
+      return
     }
+    connecting = addr
+    picks++
+    status(`Connecting to ${addr}…`)
+    render()
+    const got = await connection.connect(addr)
+    connecting = ''
+    if (got && connection.usable()) {
+      setTarget('pixelblaze') // a deliberate pick switches, even to the unit that was connected before
+      address.value = ''
+      status('')
+      close()
+    } else if (got) status(`${describeDevice(got)}: this app can't work with it.`, 'err')
+    else status(connection.connectError() || `Couldn't reach ${addr}.`, 'err')
+    render()
   }
 
-  $('devConnect').addEventListener('click', () => void connect(address.value))
-  address.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') void connect(address.value)
-  })
-  $('devDisconnect').addEventListener('click', () => {
-    connection.disconnect()
-    close()
-  })
-  $('devRefresh').addEventListener('click', () => void connection.refresh())
-  $('devFind').addEventListener('click', async () => {
-    const box = $('devFound')
-    box.textContent = ''
+  async function search(): Promise<void> {
+    if (searching) return
+    searching = true
+    lastSearchAt = Date.now()
+    const picksBefore = picks
+    findBtn.disabled = true
     status('Looking for Pixelblazes on this network…')
-    let found: DeviceInfo[]
     try {
       found = await api().device_find()
+      searched = true
+      if (picks === picksBefore)
+        status(
+          found.length
+            ? `Found ${found.length === 1 ? 'one' : found.length}.`
+            : "Didn't find any. Make sure this computer is on the same network, or type the address.",
+          found.length ? '' : 'err'
+        )
     } catch (e) {
       status(message(e), 'err')
-      return
+    } finally {
+      searching = false
+      findBtn.disabled = false
+      render()
     }
-    if (!found.length) {
-      status("Didn't find any. Make sure this computer is on the same network, or type the address.", 'err')
-      return
-    }
-    status(found.length === 1 ? 'Found one:' : `Found ${found.length}:`)
-    for (const d of found) {
-      const b = document.createElement('button')
-      b.className = 'btn xs' + (d.supported ? '' : ' muted')
-      b.type = 'button'
-      const limit = d.supported
-        ? ''
-        : d.error
-          ? ': not reachable'
-          : d.level === 'basic'
-            ? `, firmware ${d.firmware}: no playlist`
-            : `, firmware ${d.firmware}: can't connect`
-      b.textContent = `${d.name} (${d.address})${limit}`
-      b.title = [describe(d), whatWorks(d)].filter(Boolean).join('\n')
-      b.disabled = d.level === 'none'
-      b.addEventListener('click', () => void connect(d.address))
-      box.appendChild(b)
-      if (noRouterAddress(d.address))
-        box.appendChild(
-          Object.assign(document.createElement('div'), {
-            className: 'small warn',
-            textContent: `${d.name} joined the WiFi but got no address from the router (${d.address}), so most devices can't reach it. Restart it (power off and on) to ask the router again.`,
-          })
-        )
-      else if (!d.supported)
-        box.appendChild(
-          Object.assign(document.createElement('div'), { className: 'small muted', textContent: whatWorks(d) })
-        )
-    }
+  }
+
+  findBtn.addEventListener('click', () => void search())
+  $('devConnect').addEventListener('click', () => void pick(address.value))
+  address.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') void pick(address.value)
   })
+  // Opening the menu refreshes the list if no search ran in the last minute (header.ts opens it: look once it has).
+  btn.addEventListener('click', () =>
+    window.setTimeout(() => {
+      if (!menu.hidden && Date.now() - lastSearchAt > AUTO_SEARCH_MS) void search()
+    })
+  )
 
   connection.onChange((dev) => {
     const err = connection.error()
+    if (dev && dev.level !== 'none') seen.set(dev.address, dev)
     chip.classList.toggle('on', !!dev)
     chip.classList.toggle('warn', !!dev && (!connection.usable() || !!err)) // basic (firmware 2.x) is fine
     btn.title = dev
-      ? `${describe(dev)}${dev.activeProgramName ? `, playing "${dev.activeProgramName}"` : ''}${err ? `\nLast check failed: ${err}` : ''}`
+      ? `${describeDevice(dev)}${dev.activeProgramName ? `, playing "${dev.activeProgramName}"` : ''}${err ? `\nLast check failed: ${err}` : ''}`
       : 'Work on the emulator, or connect to a Pixelblaze'
-    $('devDisconnect').hidden = !dev
-    $('devRefresh').hidden = !dev
-    if (dev && !dev.supported) status(`${describe(dev)}. ${whatWorks(dev)}`, dev.level === 'basic' ? '' : 'err')
-    else if (dev) status(`Connected: ${describe(dev)}${err ? `. Last check failed: ${err}` : ''}`, err ? 'err' : 'ok')
-    else status(err || 'Not connected.', err ? 'err' : '')
+    if (!dev && err && !connecting) status(err, 'err')
+    render()
   })
+  onTargetChange(render)
 
   $('devConnectBox').hidden = false
+  render()
   void connection.resume()
 }

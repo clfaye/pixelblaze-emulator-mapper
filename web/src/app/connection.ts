@@ -14,6 +14,7 @@ type Listener = (dev: DeviceInfo | null) => void
 
 let current: DeviceInfo | null = null
 let lastError = ''
+let connectError = '' // why the last connect() failed
 const listeners = new Set<Listener>()
 let poll = 0
 
@@ -50,6 +51,8 @@ export const connection = {
   /** Connected to one this app can do everything with (firmware 3.5+). */
   full: (): boolean => !!current?.supported,
   error: (): string => lastError,
+  /** Why the last connect() failed ('' if it worked). */
+  connectError: (): string => connectError,
   rememberedAddress: (): string => load(ADDRESS_KEY) ?? '',
   /** Where to look up a pattern's name when the device doesn't give it (its pattern list). */
   setNameLookup(fn: (id: string) => string | undefined): void {
@@ -64,6 +67,7 @@ export const connection = {
   async connect(address: string): Promise<DeviceInfo | null> {
     address = address.trim()
     if (!address) return null
+    connectError = ''
     try {
       current = await api().device_info(address)
       lastError = ''
@@ -72,8 +76,14 @@ export const connection = {
       window.clearInterval(poll)
       poll = window.setInterval(() => void connection.refresh(), 15000)
     } catch (e) {
+      connectError = message(e)
+      // Another Pixelblaze that works stays connected (a mistyped address doesn't cost it); else not connected.
+      if (current && current.address !== address) {
+        emit()
+        return null
+      }
       current = null
-      lastError = message(e)
+      lastError = connectError
     }
     emit()
     return current

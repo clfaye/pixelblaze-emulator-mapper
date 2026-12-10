@@ -38,13 +38,16 @@ export const TIPS: Rule[] = [
   },
   { sel: '#navStats', tip: 'Frames per second the emulator is drawing.' },
   { sel: '.brand', tip: 'The app, and the name set in Settings.' },
-  { sel: '#devChipBtn', tip: 'The Pixelblaze this app talks to. Click to connect, find one, or disconnect.' },
+  {
+    sel: '#devChipBtn',
+    tip: 'What every tab shows: the emulator or a Pixelblaze. Click to switch, find Pixelblazes or connect to one.',
+  },
   { sel: '#devAddress', tip: 'The Pixelblaze’s IP address on your network, as shown on its own web page.' },
-  { sel: '#devConnect', tip: 'Connect to the Pixelblaze at this address.' },
-  { sel: '#devFind', tip: 'Look for Pixelblazes on this network (they must have discovery turned on).' },
-  { sel: '#devFound button', tip: 'Connect to this Pixelblaze.' },
-  { sel: '#devRefresh', tip: 'Read the Pixelblaze’s name, pixel count and what it plays again.' },
-  { sel: '#devDisconnect', tip: 'Stop talking to this Pixelblaze. It keeps playing what it plays.' },
+  { sel: '#devConnect', tip: 'Connect to the Pixelblaze at this address and work on it.' },
+  {
+    sel: '#devFind',
+    tip: 'Look for Pixelblazes on this network again and update the list (they must have discovery turned on).',
+  },
   { sel: '#brightness', tip: 'Brightness of the emulator’s preview (not the Pixelblaze).' },
   {
     sel: '#pbBrightness',

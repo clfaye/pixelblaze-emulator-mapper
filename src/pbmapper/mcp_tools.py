@@ -271,7 +271,8 @@ TOOLS: list[dict[str, Any]] = [
         "set_preview_source",
         "Look at the emulator or the Pixelblaze",
         "Which preview capture_preview and get_pixel_colors look at: the Emulator preview, or the Pixelblaze"
-        " preview (the connected Pixelblaze's live LEDs on its own map). Both always show on screen.",
+        " preview (the connected Pixelblaze's live LEDs on its own map). Picking pixelblaze also switches the app"
+        " to the Pixelblaze (its live view runs only while it is picked).",
         {"source": {"type": "string", "enum": ["emulator", "pixelblaze"]}},
         ["source"],
     ),
