@@ -43,6 +43,7 @@ import { setSendPortedToPixelblaze } from './portPanel.ts'
 import { type IconName, moreMenu } from './patternIcons.ts'
 import { type PreviewGeometry, previewThumb } from './patternPreviews.ts'
 import { toEpe } from './patternFiles.ts'
+import { type SharePattern, openShare, sharePayload } from './patternShare.ts'
 import { onTargetChange, target } from './target.ts'
 
 let list: { id: string; name: string }[] = []
@@ -340,6 +341,9 @@ function render(): void {
         ...Object.values(EXTRA_ICONS).flatMap((ic) => icons.get(ic) ?? []),
         toLib,
         rowButton('download', `Export ${p.name} (.epe)`, () => void exportOne(p.id, p.name)),
+        rowButton('share', `Share ${p.name} to the online pattern library (you review it there first)`, () =>
+          openShare(p.name, () => shareOne(p.id, p.name))
+        ),
         ...(menuItems.length ? [moreMenu(`More for ${p.name}`, menuItems)] : []),
         rowButton(
           'trash',
@@ -379,6 +383,20 @@ async function exportOne(id: string, name: string): Promise<void> {
   } catch (e) {
     say(`Couldn't export ${name}: ${message(e)}`, 'err')
   }
+}
+
+/** A Pixelblaze pattern as firmware 4 shares it: code, stored preview and control values. */
+async function shareOne(id: string, name: string): Promise<SharePattern> {
+  const dev = connection.device()
+  const full = await devicePattern(id)
+  if (!full) throw new Error(`${name} isn't on the Pixelblaze any more.`)
+  let controls: Record<string, number | number[]> = {}
+  try {
+    if (dev) controls = await api().device_controls(dev.address, id)
+  } catch {
+    /* shared without its control values */
+  }
+  return sharePayload({ name: full.name || name, id, source: full.source, preview: full.preview, controls })
 }
 
 async function play(id: string, name: string): Promise<void> {

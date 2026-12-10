@@ -17,6 +17,7 @@ import { compileBadge, compilesIn } from './fwBadges.ts'
 import { type IconName, fillIcons, iconButton, moreMenu, setIcon } from './patternIcons.ts'
 import { PLAYLIST_MAX, dropIndex, matchesSearch, moveItem } from './patternFilter.ts'
 import { type PreviewGeometry, previewThumb } from './patternPreviews.ts'
+import { openShare, sharePayload } from './patternShare.ts'
 import { onTargetChange, target } from './target.ts'
 import { keepExisting, selectRange, toggleSelected } from './librarySend.ts'
 
@@ -503,6 +504,19 @@ export function renderPatternList(): void {
           'download',
           `Export ${p.name} (.epe, opens on a Pixelblaze's page)`,
           () => void download(`${safeFile(p.name)}.epe`, toEpe(p), 'application/json')
+        ),
+        rowButton('share', `Share ${p.name} to the online pattern library (you review it there first)`, () =>
+          openShare(p.name, () =>
+            Promise.resolve(
+              sharePayload({
+                name: p.name,
+                id: p.id,
+                source: p.source,
+                preview: p.preview,
+                controls: state.controls[p.id],
+              })
+            )
+          )
         ),
         ...libraryRowActs.flatMap((acts) => acts(p)),
         moreMenu(`More for ${p.name}`, [
