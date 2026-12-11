@@ -1,4 +1,4 @@
-// Draggable dividers between side-by-side panes (Patterns, Edit, Mapper, Settings). Dragging sets the
+// Draggable dividers between side-by-side panes (Patterns, Edit, Mapper, Input emulator, Settings). Dragging sets the
 // grid's --split-cols to two fr columns, remembered per divider; double-click puts the layout back.
 // The divider sits in the gap between the two columns and hides when the window is narrow enough for
 // the panes to stack (the CSS media query then wins over --split-cols).
@@ -94,10 +94,14 @@ const q = (sel: string) => document.querySelector<HTMLElement>(sel)
 
 /** The dividers on the Patterns, Edit and Mapper tabs (Settings adds its own once it's built). */
 export function setupSplitters(): void {
-  const pat = q('#tab-patterns .patgrid')
-  if (pat) addSplitter('patterns', pat, () => q('#tab-patterns .patmain'))
-  const cols = q('#tab-patterns .patmain > .cols')
-  if (cols) addSplitter('patterns-lists', cols, () => cols.firstElementChild as HTMLElement | null)
+  // Patterns: between the lists and the preview, and between Saved Patterns and the Playlist.
+  const pat = q('#tab-patterns .pt-wrap')
+  if (pat) addSplitter('patterns-side', pat, () => q('#tab-patterns .pt-main'))
+  const cols = q('#tab-patterns .pt-cols')
+  if (cols) addSplitter('patterns-lists', cols, () => q('#tab-patterns .pt-left'))
+  // Input emulator: between the inputs and the running pattern.
+  const inp = q('#tab-inputs .inp-layout')
+  if (inp) addSplitter('inputs-side', inp, () => q('#tab-inputs .inp-main'))
   const edit = q('#tab-edit .editgrid')
   if (edit) addSplitter('edit', edit, () => edit.firstElementChild as HTMLElement | null)
   const map = q('#tab-mapper .mapgrid')

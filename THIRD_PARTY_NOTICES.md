@@ -12,6 +12,10 @@ under its own license. Full license texts ship inside the release folder next to
 | [SciPy](https://scipy.org/) | Bundle adjustment (least squares) | BSD-3-Clause |
 | [pywebview](https://pywebview.flowrl.com/) | Desktop window | BSD-3-Clause |
 | [SoundCard](https://github.com/bastibe/SoundCard) (`soundcard`) | Hearing what the PC plays, for sound-reactive patterns | BSD-3-Clause |
+| [Beat This! Live](https://github.com/CPJKU/beat_this_live) (CPJKU, JKU Linz) | The emulator's beat tracker: its weights, exported to ONNX (`src/pbmapper/beats/beat_this_live.onnx`, from `beat_this_live.ckpt`); its model code is used only to export it (`tools/beat_this_model/`) | MIT, Copyright (c) 2026 Institute of Computational Perception, JKU Linz; text in `src/pbmapper/beats/LICENSE-beat_this.txt`. Its authors note that some of the training audio is copyrighted |
+| [ONNX Runtime](https://onnxruntime.ai/) (`onnxruntime`) | Runs the beat model | MIT (plus bundled third-party parts listed in its notices file) |
+| [FlatBuffers](https://flatbuffers.dev/), [protobuf](https://protobuf.dev/) | ONNX Runtime dependencies | Apache-2.0; BSD-3-Clause |
+| [python-soxr](https://github.com/dofuuz/python-soxr) (`soxr`) | Resampling the PC's sound for the beat model | LGPL-2.1-or-later; shipped as a separate library file in the app folder, so it can be replaced |
 | [Python.NET](https://pythonnet.github.io/) (`pythonnet`, `clr_loader`) | WebView2 access on Windows | MIT |
 | [bottle](https://bottlepy.org/), proxy_tools | pywebview dependencies | MIT |
 | [cffi](https://cffi.readthedocs.io/) | pythonnet dependency | MIT-0 |
@@ -93,10 +97,11 @@ the most popular ones into the user's own library when it first starts, and othe
   is included (the stock patterns and map shapes above are content, not app code).
 - When connected, the app runs the pattern compiler that ships inside your Pixelblaze's own web page (ElectroMage's
   code), downloaded from the device at that moment and run in a sandbox. It is not included in this project.
-- The Edit and Mapper tabs' Reference panels show ElectroMage's Pixelblaze Language Reference and Pixel Mapper
-  Reference, and the Mapper offers its five example maps and its Layout example, as a Pixelblaze running firmware
-  4.0 ships them in its web page (`web/src/app/referenceDocs.json`, `mapperTab.ts`, `mapTables.ts`). They are
-  ElectroMage's documentation and examples, kept as they are.
+- The Edit and Mapper tabs' Reference panels show ElectroMage's documentation, read from electromage.com when the
+  pane opens (as a browser would; a copy is kept in the user's data folder for offline use); none of it ships
+  with the app. The Mapper offers its five example maps and
+  its Layout example as a Pixelblaze running firmware 4.0 ships them in its web page (`mapperTab.ts`,
+  `mapTables.ts`): ElectroMage's examples, kept as they are.
 - Pixelblaze is a trademark of ElectroMage. This project is independent and not affiliated with or endorsed by
   ElectroMage. The emulator recreates the Pixelblaze language and web interface from public documentation and
   measurements of a real device, to help people preview patterns.

@@ -1,5 +1,5 @@
-// Patterns tab, desktop app: the connected Pixelblaze's saved patterns next to the library, and
-// moving patterns between them. A library pattern remembers its copy on each device (by chip id),
+// Patterns tab, desktop app: the picked Pixelblaze's saved patterns (shown instead of the library while it is
+// picked in the header menu), and moving patterns between them and the library. A library pattern remembers its copy on each device (by chip id),
 // so saving again updates that copy instead of adding another.
 
 import { type DevicePattern, api, message } from './bridge.ts'
@@ -63,6 +63,14 @@ export const deviceRowExtras: ((
   add: (label: string, fn: () => void, title: string) => void
 ) => void)[] = []
 export const deviceListHooks: (() => void)[] = []
+/** Told when the user plays a saved pattern on the Pixelblaze (picked from Saved Patterns, or opened in the editor):
+ * devicePlaylist.ts pauses the sequencer, as firmware 4 does. */
+export const devicePickHooks: ((id: string, why: 'saved' | 'editor') => Promise<void>)[] = []
+
+/** Tell the others a saved pattern was played (and wait for them, e.g. the pause). */
+export async function notePick(id: string, why: 'saved' | 'editor'): Promise<void> {
+  for (const fn of devicePickHooks) await fn(id, why)
+}
 export const deviceDeleteHooks: ((id: string) => void)[] = []
 /** More entries for each library pattern's Pixelblaze menu. */
 export const libraryMenuExtras: ((p: SavedPattern) => [string, () => void, string])[] = []
@@ -122,7 +130,7 @@ async function loadList(fresh = false): Promise<void> {
   try {
     list = await api().device_patterns(dev.address)
     loadedFor = dev.address
-    say(`${list.length} saved pattern${list.length === 1 ? '' : 's'}.`)
+    say('') // as on firmware 4, no count under Saved Patterns
   } catch (e) {
     say(message(e), 'err')
     startupReached('previews', dev.address) // no list, no previews: the map is next
@@ -232,6 +240,22 @@ async function fetchPreviews(fresh = false): Promise<void> {
 }
 let lastSlow = false
 
+/** A Pixelblaze pattern's picture on its map, for other tabs (the Playlist tab's list and clips); null when there is
+ * no 2D/3D map or no code read yet (they keep their strip pictures then). */
+export function deviceMapThumb(id: string): HTMLElement | null {
+  const g = deviceGeometry()
+  const dev = connection.device()
+  const full = details.get(id)
+  if (!g || !dev || !full) return null
+  return previewThumb({
+    key: `dev:${deviceKey(dev)}:${id}:${hash(full.source ?? '')}:${hash(full.preview ?? '')}`,
+    geometry: g,
+    strip: full.preview || undefined,
+    code: () => details.get(id)?.source ?? keptSource(id),
+    numberMode: dev.level === 'v4' ? 'fw4' : 'fw3',
+  })
+}
+
 /** The Pixelblaze's map for the previews, from the live view (null: no 2D/3D map there, so strips show). */
 function deviceGeometry(): PreviewGeometry | null {
   const g = liveFrame()?.geom
@@ -282,6 +306,16 @@ function render(): void {
   const g = deviceGeometry()
   drawnSig = g?.sig ?? null
   const shown = list.filter((p) => shownBySearch(p.name, details.get(p.id)?.source))
+  // A search also matches code, which is read from the Pixelblaze one pattern at a time after it connects.
+  const query = (document.getElementById('patSearch') as HTMLInputElement | null)?.value.trim() ?? ''
+  const unread = query ? list.filter((p) => !details.has(p.id)).length : 0
+  if (unread)
+    box.append(
+      el('p', {
+        cls: 'small muted',
+        textContent: `Searching names and code; ${unread} pattern${unread === 1 ? "'s" : "s'"} code is still being read from ${dev.name}, so a match there may show up shortly.`,
+      })
+    )
   if (!shown.length) {
     box.append(emptyNote(list.length))
     return
@@ -292,7 +326,7 @@ function render(): void {
     const full = details.get(p.id)
     const lib = linked(p.id)
     const playing = p.id === dev.activeProgramId
-    const tags = kindTags(full?.source)
+    const tags = kindTags(full?.source, p.name)
     if (lib)
       tags.push(
         el('span', {
@@ -406,7 +440,9 @@ async function play(id: string, name: string): Promise<void> {
   render()
   try {
     await api().device_play(dev.address, id)
-    say(`Playing "${name}" on ${dev.name}.`, 'ok')
+    connection.noteProgram({ address: dev.address, activeProgramId: id, activeProgramName: name })
+    await notePick(id, 'saved')
+    say('') // the statement above Patterns Sequencer says what plays
     await connection.refresh()
   } catch (e) {
     say(message(e), 'err')

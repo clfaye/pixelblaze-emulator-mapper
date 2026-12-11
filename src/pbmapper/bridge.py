@@ -25,16 +25,18 @@ from typing import Any, Protocol, TypedDict
 
 import cv2
 
-from pbmapper import __version__, credentials, online
+from pbmapper import __version__, credentials, docs, online
 from pbmapper.audio import LoopbackListener
 from pbmapper.codebook import make_codebook
 from pbmapper.decode import ClipError, ClipResult, decode_clip
 from pbmapper.device import DeviceError, DeviceInfo, Pixelblaze, discover
 from pbmapper.device import client as device_client
+from pbmapper.device.archive import check_archive, make_archive, restore_archive
 from pbmapper.device.backup import check_backup, make_backup, pattern_sources, restore_backup
 from pbmapper.device.live import LiveView
 from pbmapper.device.protocol import decode_map
 from pbmapper.device.settings import NEEDS_RESTART, WRITABLE
+from pbmapper.inputs import InputListener, send_test_osc
 from pbmapper.logs import recent_log_lines
 from pbmapper.loop import layout_for, pattern_source
 from pbmapper.mcp import CONFIG_FILE as MCP_CONFIG_FILE
@@ -140,6 +142,9 @@ def _blank_preview() -> bytes:
     return buf.tobytes() if ok else b""
 
 
+MAP_CHECK_WAITS = (0.0, 0.5, 1.0, 1.5)  # seconds before each read-back of a sent map (3 s in all)
+
+
 def _timed_out(e: DeviceError) -> bool:
     """Did the device simply not answer in time (worth asking again), rather than refuse or answer wrongly?"""
     return isinstance(e.__cause__, TimeoutError) or "timed out" in str(e).lower()
@@ -172,6 +177,7 @@ class Api:
         self._data_dir = data_dir  # where the library file lives (None: the page keeps it itself)
         self._library_backed_up = False
         self._audio: LoopbackListener | None = None  # started when the page asks
+        self._inputs: InputListener | None = None  # OSC and DMX for the Inputs tab, when switched on
         self._live: LiveView | None = None  # the connected Pixelblaze's live LED colours
         self._clips: dict[str, tuple[int, ClipResult]] = {}  # clip id -> (pixel count read with, result)
         self._weak: list[WeakSpot] = []  # weak-spot pictures of the last map built
@@ -182,6 +188,7 @@ class Api:
         self._maps: dict[str, tuple[float, dict[str, Any]]] = {}  # address -> (when, device_map answer)
         self._map_lock = threading.Lock()
         self._backup: dict[str, Any] | None = None  # the backup file opened for restoring
+        self._archive: dict[str, Any] | None = None  # the firmware 4 archive (.pbb) opened for restoring
         # The AI connector (MCP): its settings, server, and tool calls waiting for the page's answer.
         self._mcp_config = McpConfig(data_dir / MCP_CONFIG_FILE if data_dir else None)
         self._mcp: McpServer | None = None
@@ -430,9 +437,21 @@ class Api:
 
     def device_play(self, address: str, program_id: str) -> None:
         Pixelblaze(address).play(program_id)
+        self._note_active(address, program_id)
+
+    def _note_active(self, address: str, program_id: str | None, name: str | None = None) -> None:
+        """What plays now, learned from a command's answer or the device's announcement: the routine 15-second
+        check (which may answer from its last reading, see device_info) reports this from now on."""
+        last = self._infos.get(address)
+        if last is None or not program_id:
+            return
+        info = last[1]
+        if info.get("activeProgramId") != program_id or name is not None:
+            self._infos[address] = (last[0], {**info, "activeProgramId": program_id, "activeProgramName": name})
 
     def device_set_pixels(self, address: str, n: int) -> None:
         Pixelblaze(address).set_pixel_count(int(n))
+        self._infos.pop(address, None)  # the next check reads the new count, not the last reading
         log.info("set %s to %d pixels", address, int(n))
 
     def device_send_map(self, address: str, points: list[list[float]], mode: str, text: str) -> int:
@@ -444,7 +463,20 @@ class Api:
             sent = pb.send_map(points, text, "contain" if mode == "contain" else "fill")
         else:  # firmware 2.x: its older format, always Fill
             sent = pb.send_map_v1(points, text)
-        back = pb.map_blob()
+        # Read it back to check. Straight after saving, the device can still serve the old file or not answer (a
+        # weak link): ask a few times before saying it wasn't kept, and don't claim that when it never answered.
+        back: bytes | None = None
+        for wait in MAP_CHECK_WAITS:
+            time.sleep(wait)
+            back = pb.map_blob()
+            if back == sent:
+                break
+        if back is None:
+            log.warning("sent a %d-point map to %s; couldn't read it back to check", len(points), address)
+            raise DeviceError(
+                "The map was sent, but the Pixelblaze didn't answer when asked for it back, so it couldn't be checked."
+                " Its Mapper tab shows whether it arrived; send it again if not."
+            )
         if back != sent:
             raise DeviceError("The Pixelblaze didn't keep the map. Try sending it again.")
         log.info("sent a %d-point map to %s", len(points), address)
@@ -522,7 +554,9 @@ class Api:
 
     def device_playlist(self, address: str) -> dict[str, Any]:
         """The device's playlist with its sequencer state (see ``Pixelblaze.playlist``)."""
-        return Pixelblaze(address).playlist()
+        result = Pixelblaze(address).playlist()
+        self._note_active(address, result.get("activeProgramId"))
+        return result
 
     def device_set_playlist(
         self, address: str, items: list[dict[str, Any]], position: int | None = None
@@ -530,11 +564,14 @@ class Api:
         """Replace the device's playlist, keeping what plays (see ``Pixelblaze.set_playlist``)."""
         result = Pixelblaze(address).set_playlist(items, position)
         log.info("set the playlist on %s (%d entries)", address, len(result["items"]))
+        self._note_active(address, result.get("activeProgramId"))
         return result
 
     def device_playlist_position(self, address: str, position: int) -> dict[str, Any]:
         """Jump to a playlist entry; the device plays it straight away."""
-        return Pixelblaze(address).set_playlist_position(position)
+        result = Pixelblaze(address).set_playlist_position(position)
+        self._note_active(address, result.get("activeProgramId"))
+        return result
 
     def device_map(self, address: str) -> dict[str, Any]:
         """The device's map: its source text (as its Mapper shows it), size, dimensions and Fill/Contain.
@@ -574,6 +611,9 @@ class Api:
             sent = Pixelblaze(address).set_settings(values)
         except ValueError as e:
             raise DeviceError(str(e)) from e
+        # The routine check may answer from its last reading (device_info); after a change it must read again, or the
+        # Settings tab puts the old pixel count or name back (seen on firmware 2.29 with the live view open).
+        self._infos.pop(address, None)
         log.info("changed %s on %s", sorted(sent), address)
         return sorted(sent)
 
@@ -617,6 +657,16 @@ class Api:
     def device_wifi_scan(self, address: str) -> list[dict[str, Any]]:
         """Networks the Pixelblaze can see, strongest first (ssid, rssi, secure)."""
         return Pixelblaze(address).wifi_scan()
+
+    def device_controls_model(self, address: str) -> dict[str, Any]:
+        """Firmware 4's Controls tab as an editable model (device/inputs.py ``model``)."""
+        return Pixelblaze(address).controls_model()
+
+    def device_set_controls_config(self, address: str, parts: dict[str, Any]) -> list[str]:
+        """Save parts of the Controls model (placements, remotes, routes, inputs), as firmware 4's page does."""
+        sent = Pixelblaze(address).set_controls_config(parts)
+        log.info("saved controls (%s) on %s", ", ".join(sent), address)
+        return sent
 
     def device_controls_config(self, address: str) -> dict[str, Any]:
         """Firmware 4's Controls tab configuration, read only (device/inputs.py)."""
@@ -690,24 +740,75 @@ class Api:
         log.info("backed up %s (%d patterns) to %s", address, len(backup["patterns"]), path)
         return path
 
+    def device_archive(self, address: str) -> str | None:
+        """Firmware 4's backup archive (.pbb): every file on the device, to a file the user picks. Returns the path."""
+        import webview
+
+        assert self._window is not None
+        info = Pixelblaze(address).info()
+        stamp = time.strftime("%Y-%m-%d_%H-%M-%S")
+        res = self._window.create_file_dialog(
+            webview.SAVE_DIALOG, save_filename=f"{info.name or 'pixelblaze'}_{info.firmware or 'v4'}_{stamp}.pbb"
+        )
+        if not res:
+            return None
+        path = res if isinstance(res, str) else res[0]
+        archive = make_archive(Pixelblaze(address), self._device_progress)
+        Path(path).write_text(json.dumps(archive, indent=2), encoding="utf-8")
+        log.info("saved an archive of %s (%d files) to %s", address, len(archive["files"]), path)
+        return path
+
+    def device_archive_load(self, name: str, text: str) -> dict[str, Any]:
+        """An archive (.pbb) dropped on the window: check it and keep it for restoring; returns its summary."""
+        try:
+            data = json.loads(text)
+            summary = check_archive(data)
+        except ValueError as e:
+            raise DeviceError(f"Couldn't use {name}: {e}") from e
+        with self._lock:
+            self._archive = data
+        return {"path": name, **summary}
+
+    def device_archive_restore(self, address: str) -> None:
+        """Delete everything on the device and write the open archive back, then restart it (firmware 4's restore)."""
+        with self._lock:
+            archive = self._archive
+        if archive is None:
+            raise DeviceError("Open a backup archive (.pbb) first.")
+        self._maps.pop(address, None)
+        self._infos.pop(address, None)
+        restore_archive(Pixelblaze(address), archive, self._device_progress)
+
     def device_backup_open(self) -> dict[str, Any] | None:
         """Pick a backup file; returns what's in it (kept until restored or another is opened)."""
         import webview
 
         assert self._window is not None
         res = self._window.create_file_dialog(
-            webview.OPEN_DIALOG, file_types=("Device backups (*.json)", "All files (*.*)")
+            webview.OPEN_DIALOG,
+            file_types=(
+                "Backups (*.json;*.pbb)",
+                "This app's backups (*.json)",
+                "Pixelblaze archives (*.pbb)",
+                "All files (*.*)",
+            ),
         )
         if not res:
             return None
         path = res[0] if not isinstance(res, str) else res
         try:
-            backup = json.loads(Path(path).read_text(encoding="utf-8"))
-            summary = check_backup(backup)
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+            # A firmware 4 archive (.pbb: {"files": ...}) or this app's own backup.
+            if isinstance(data, dict) and "files" in data and "format" not in data:
+                summary = check_archive(data)
+                with self._lock:
+                    self._archive = data
+                return {"path": path, **summary}
+            summary = check_backup(data)
         except (OSError, ValueError) as e:
             raise DeviceError(f"Couldn't use {Path(path).name}: {e}") from e
         with self._lock:
-            self._backup = backup
+            self._backup = data
         return {"path": path, **summary}
 
     def device_backup_sources(self) -> list[dict[str, str]]:
@@ -776,7 +877,12 @@ class Api:
         """Stream what the Pixelblaze's LEDs show to the page (until device_live_stop)."""
         if self._live is None:
             self._live = LiveView(
-                self._live_feed, on_status=self._live_status, on_vars=self._live_vars, on_readouts=self._live_readouts
+                self._live_feed,
+                on_status=self._live_status,
+                on_vars=self._live_vars,
+                on_readouts=self._live_readouts,
+                on_program=self._live_program,
+                on_controls=self._live_controls,
             )
         self._live.start(address)
         return self.device_live_status()
@@ -784,6 +890,17 @@ class Api:
     def _live_vars(self, values: dict[str, Any]) -> None:
         if self._window is not None:
             self._window.run_js(f"window.pbLive && window.pbLive.vars && window.pbLive.vars({json.dumps(values)})")
+
+    def _live_controls(self, status: dict[str, Any]) -> None:
+        if self._window is not None:
+            self._window.run_js(
+                f"window.pbLive && window.pbLive.controls && window.pbLive.controls({json.dumps(status)})"
+            )
+
+    def _live_program(self, news: dict[str, Any]) -> None:
+        self._note_active(news["address"], news.get("activeProgramId"), news.get("activeProgramName"))
+        if self._window is not None:
+            self._window.run_js(f"window.pbLive && window.pbLive.program && window.pbLive.program({json.dumps(news)})")
 
     def _live_readouts(self, values: dict[str, Any]) -> None:
         if self._window is not None:
@@ -795,8 +912,9 @@ class Api:
         """Send a small message on the live view's connection: ``{"getVars": true}``, ``{"setControls": {...},
         "save": bool}`` or ``{"brightness": 0..1}`` (not saved). False when the live view has no connection open (send it another way then)."""
         allowed = {"getVars", "setControls", "save", "brightness", "getControls", "power"}
+        allowed |= {"getInputStatus", "getRemoteStatus", "getDmxStatus"}  # the Controls tab's live readings
         if not isinstance(message, dict) or not message or set(message) - allowed:
-            raise DeviceError("Only getVars, getControls, setControls and brightness go on the live connection.")
+            raise DeviceError("That message doesn't go on the live connection.")
         if "getControls" in message and message["getControls"] != "*":
             raise DeviceError('Only getControls "*" (the playing pattern\'s readouts) goes on the live connection.')
         if "brightness" in message and message.get("save"):
@@ -879,7 +997,42 @@ class Api:
             "error": a.error if a else "",
             "gain": a.gain if a else 1.0,
             "autoGain": round(a.auto_gain, 2) if a else 1.0,
+            "beatError": a.beat_error if a else "",
         }
+
+    # -- OSC and DMX from the network (the Inputs tab) ---------------------------------------
+    def inputs_listen(self, o: dict[str, Any]) -> dict[str, str]:
+        """Listen for OSC on a UDP port (0: off) and DMX ('artnet', 'sacn' or '' off) for the emulator."""
+        if self._inputs is None:
+            self._inputs = InputListener(self._input_osc, self._input_dmx)
+        port = int(o.get("osc") or 0)
+        dmx = str(o.get("dmx") or "")
+        return self._inputs.configure(
+            port if 0 < port < 65536 else 0, dmx if dmx in ("artnet", "sacn") else "", int(o.get("universe") or 0)
+        )
+
+    def inputs_test_osc(self, port: int) -> None:
+        """Send one OSC message (/pbmapper/test) to this PC's port, as a controller on the network would."""
+        send_test_osc(int(port))
+
+    def _input_osc(self, address: str, args: list[float], ints: list[bool]) -> None:
+        if self._window is not None:
+            self._window.run_js(
+                f"window.pbInputs && window.pbInputs.osc({json.dumps(address)}, {json.dumps(args)}, {json.dumps(ints)})"
+            )
+
+    def _input_dmx(self, channels: list[int]) -> None:
+        if self._window is not None:
+            self._window.run_js(f"window.pbInputs && window.pbInputs.dmx({json.dumps(channels)})")
+
+    # -- ElectroMage's documentation (the Reference pane) ------------------------------------
+    def reference_doc(self, slug: str) -> dict[str, Any]:
+        """One of ElectroMage's documentation pages, read from electromage.com (a copy kept for offline use)."""
+        cache = self._data_dir / "docs" if self._data_dir else None
+        try:
+            return docs.reference(slug, cache)
+        except docs.DocsError as e:
+            raise DeviceError(str(e)) from e
 
     # -- online pattern library -------------------------------------------------------------
     def library_popular(self, limit: int = 100) -> list[dict[str, Any]]:

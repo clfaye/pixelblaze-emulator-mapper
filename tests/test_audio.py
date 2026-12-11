@@ -73,3 +73,23 @@ def test_auto_level_does_not_blow_up_silence():
     level = AutoLevel()
     assert level.update(np.zeros(512)) == AutoLevel.MAX_GAIN
     assert SensorAnalyzer().analyse(np.zeros(NEEDED), AutoLevel.MAX_GAIN)["energyAverage"] == 0
+
+
+def test_auto_level_does_not_clip_sparse_hits():
+    """A lone click has a low average; boosting it to the target level would clip it, and loud and soft clicks
+    would then look the same. Its peaks stay below full scale, so a louder click still reads louder."""
+    from pbmapper.audio import AutoLevel
+
+    n = 512
+    loud = np.zeros(n)
+    loud[:40] = 0.6 * np.sin(np.arange(40))
+    soft = 0.55 * loud
+    level = AutoLevel()
+    g = 1.0
+    for _ in range(5):
+        g = level.update(loud)
+    assert g * np.abs(loud).max() <= AutoLevel.HEADROOM + 1e-9
+    analyzer = SensorAnalyzer()
+    e_loud = analyzer.analyse(np.concatenate([np.zeros(NEEDED - n), loud]), g)["energyAverage"]
+    e_soft = analyzer.analyse(np.concatenate([np.zeros(NEEDED - n), soft]), g)["energyAverage"]
+    assert e_soft / e_loud == pytest.approx(0.55, rel=0.05)

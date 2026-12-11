@@ -20,7 +20,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from typing import Any
 
-from websockets.exceptions import WebSocketException
+from websockets.exceptions import InvalidMessage, WebSocketException
 from websockets.sync.client import ClientConnection, connect
 
 from pbmapper.device import connlog, expander, inputs, palettes
@@ -40,6 +40,13 @@ PLAYLIST_MAX_ITEMS = 500
 PLAYLIST_MS = (1000, 24 * 3600 * 1000)  # 1 second to 24 hours per entry
 FW4 = 4.0  # firmware 4: native code compiled by its page's compiler, patterns under /x/, at most 64 playlist entries
 PLAYLIST_MAX_ITEMS_FW4 = 64
+PLAYLIST_SINCE_2X = 2.29  # the first 2.x seen with a playlist (2.23 only shuffles; versions between untested)
+
+
+def turned_away(e: BaseException) -> bool:
+    """The device answered the connection and closed it straight away, before saying anything: a Pixelblaze does that
+    when its few connection slots are taken (seen on 2.29 and on 4.0 with its page and other programs open)."""
+    return isinstance(e, InvalidMessage) and isinstance(e.__cause__, EOFError)
 
 
 def validate_playlist(items: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -99,8 +106,8 @@ class DeviceInfo:
     @property
     def level(self) -> str:
         """What this app can do with it: "full" (firmware 3.5 to 3.x); "v4" (firmware 4: everything too, with its own
-        pattern format); "basic" (2.x up to 3.4: everything except a playlist (it only shuffles), changing its WiFi
-        and whole-device backups; maps use its older format, always Fill); "none" (older or unknown)."""
+        pattern format); "basic" (2.x up to 3.4: everything except changing its WiFi and whole-device backups; the
+        playlist too when the firmware has one (2.29 does; older 2.x only shuffles); maps use its older format, always Fill); "none" (older or unknown)."""
         if self.fw4:
             return "v4"
         if self.supported:
@@ -195,6 +202,12 @@ class Pixelblaze:
                     yield ws
             except (OSError, TimeoutError, WebSocketException) as e:
                 outcome = f"failed: {e!r}"
+                if turned_away(e):
+                    raise DeviceError(
+                        f"The Pixelblaze at {self.address} turned the connection away: it is probably busy with "
+                        "another program (its own web page in a browser, or another app). A Pixelblaze takes only "
+                        "a few connections at once; close the other one, wait a minute and try again."
+                    ) from e
                 raise DeviceError(f"Couldn't reach a Pixelblaze at {self.address} ({e}).") from e
             except BaseException as e:
                 outcome = f"failed: {e!r}"
@@ -402,6 +415,44 @@ class Pixelblaze:
         out["settings"] = {k: v for k, v in settings.items() if k == "oscPort" or k.startswith("dmx")}
         return out
 
+    def controls_model(self) -> dict[str, Any]:
+        """Firmware 4's Controls tab as an editable model (inputs.model): inputs, placements, remotes, bindings and
+        OSC addresses, plus ``boardType`` (which pins it has) and the OSC / DMX settings."""
+        got: dict[int, bytes] = {}
+        settings: dict[str, Any] = {}
+        with self._ws("controls_model") as ws:
+            ws.send(json.dumps({"getConfig": True}))
+            for msg in self._read(ws, time.monotonic() + 3):
+                if isinstance(msg, bytes) and len(msg) >= 2 and msg[0] in inputs.TYPES:
+                    flags = msg[1]
+                    got[msg[0]] = (b"" if flags & p.FIRST else got.get(msg[0], b"")) + msg[2:]
+                elif isinstance(msg, str):
+                    data = json.loads(msg)
+                    if "pixelCount" in data:
+                        settings = data
+                if settings and len(got) == len(inputs.TYPES):
+                    break
+        if not settings:
+            raise DeviceError("The Pixelblaze didn't send its settings.")
+        out = inputs.model(got)
+        out["boardType"] = settings.get("boardType")
+        out["settings"] = {k: v for k, v in settings.items() if k == "oscPort" or k.startswith("dmx")}
+        return out
+
+    def set_controls_config(self, parts: dict[str, Any]) -> list[str]:
+        """Save parts of the Controls model (any of placements, remotes, routes, inputs): each as the whole file, the
+        way firmware 4's page saves on every edit. Returns the parts sent."""
+        if not self._fw4():
+            raise DeviceError("Only firmware 4 has a Controls tab.")
+        try:
+            frames = inputs.pack(parts)
+        except inputs.ConfigError as e:
+            raise DeviceError(str(e)) from e
+        with self._ws("set_controls_config") as ws:
+            for t, body in frames.items():
+                self._send_frames(ws, t, body)
+        return [inputs.MODEL_PARTS[t][0] for t in frames]
+
     def set_expander(self, channels: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Store the Output Expander's table, and the pixel count it adds up to (as the Pixelblaze page does)."""
         clean = expander.validate(channels)
@@ -605,8 +656,13 @@ class Pixelblaze:
                     playlist = data["playlist"]
             if settings and playlist is not None and active:
                 break
-        if playlist is None and "sequencerEnable" in settings:
-            # Firmware 2.x: no playlist, only a sequencer that shuffles all patterns (on or off).
+        try:
+            ver = float(".".join(str(settings.get("ver", "")).split(".")[:2]))
+        except ValueError:
+            ver = 0.0
+        # Only firmware older than 2.29 has no playlist; on 2.29 and later a missing one just didn't come in time.
+        if playlist is None and "sequencerEnable" in settings and ver < PLAYLIST_SINCE_2X:
+            # Firmware 2.x without a playlist (2.23 in testing; 2.29 has one): it only shuffles all patterns (on or off).
             on = bool(settings.get("sequencerEnable"))
             return {
                 "items": [],
@@ -620,7 +676,10 @@ class Pixelblaze:
                 "noPlaylist": True,
             }
         if playlist is None:
-            raise DeviceError("The Pixelblaze didn't send its playlist (it needs firmware 3.5 or later).")
+            raise DeviceError(
+                "The Pixelblaze didn't send its playlist in time (a weak WiFi link or a busy Pixelblaze can do that);"
+                " try Refresh."
+            )
         return {
             **_playlist_view(playlist),
             "mode": int(settings.get("sequencerMode") or 0),

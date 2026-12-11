@@ -81,6 +81,44 @@
         flex: 1;
         max-width: 180px;
       }
+      .soundvalues {
+        margin-top: 4px;
+      }
+      .soundvalues summary {
+        cursor: pointer;
+        color: var(--muted, #999);
+      }
+      .sv-grid {
+        display: grid;
+        grid-template-columns: auto auto 1fr;
+        gap: 2px 10px;
+        align-items: center;
+        font-size: 12px;
+        margin: 4px 0;
+      }
+      .sv-name {
+        font-family: monospace;
+        color: var(--muted, #999);
+      }
+      .sv-value {
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .sv-meter {
+        display: block;
+        height: 6px;
+        max-width: 160px;
+        background: #222;
+        border: 1px solid #444;
+        border-radius: 3px;
+        overflow: hidden;
+      }
+      .sv-fill {
+        display: block;
+        height: 100%;
+        width: 0;
+        background: #6a6af0;
+      }
       nav.top {
         display: flex;
         align-items: stretch;
@@ -1159,6 +1197,10 @@
         border-color: #7a4f9a;
         color: #d2a8ff;
       }
+      .tag.kTesting {
+        border-color: #8a6d1f;
+        color: #ffd36b;
+      }
       .aiask {
         position: fixed;
         inset: 0;
@@ -1434,6 +1476,85 @@
       .hrow .strip .where {
         display: none;
       }
+      .bulb.clickable {
+        cursor: pointer;
+      }
+      .statusbtn {
+        margin-left: 6px;
+        padding: 0 4px;
+        background: none;
+        border: 0;
+        color: var(--muted);
+        cursor: pointer;
+      }
+      .hdrpanel {
+        position: fixed;
+        z-index: 60;
+        min-width: 200px;
+        max-width: 270px;
+        padding: 8px 10px;
+        background: var(--b2);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+        font-size: 12px;
+      }
+      .hdrpanel input[type='number'] {
+        width: 70px;
+        margin-bottom: 6px;
+      }
+      .hdrgrid {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        gap: 2px 8px;
+        align-items: center;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .hdrgrid .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--muted);
+      }
+      .hdrgrid .dot.on {
+        background: var(--primary);
+      }
+      .hdrgrid .dot.none {
+        visibility: hidden;
+      }
+      .hdrgrid .strong {
+        color: var(--bc);
+      }
+      .hdrgrid .r {
+        text-align: right;
+      }
+      .hdrdl {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 2px 12px;
+        margin: 0 0 6px;
+      }
+      .hdrdl dt {
+        color: var(--muted);
+      }
+      .hdrdl dd {
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      .hdrsupport summary {
+        cursor: pointer;
+      }
+      .linkbtn {
+        padding: 0;
+        background: none;
+        border: 0;
+        color: var(--primary);
+        cursor: pointer;
+        text-align: left;
+      }
       .hrow .nowbar .bulb {
         color: var(--muted);
         font-size: 15px;
@@ -1697,11 +1818,6 @@
       .hrow2 .emufw4.off label {
         opacity: 0.4;
       }
-      /* "on Emulator" / "on <name>" at the top of each tab (targetLabels.ts). */
-      .onlabel {
-        margin: 0 0 4px;
-        line-height: 16px;
-      }
       /* The emulator's pixel count against its map (pixelWarning.ts), on the Mapper and Edit tabs. */
       .pixelwarn {
         display: flex;
@@ -1724,20 +1840,21 @@
       #tab-patterns.page {
         padding-top: 6px;
       }
-      /* A centred column like firmware 4's, with the Playing now panel in the margin beside it. */
+      /* Full width: the lists and the "Playing now" preview share the window; the divider between them
+         (splitters.ts) changes the share, double-click puts it back. Wider than firmware 4's centred column, on
+         purpose (the user's choice). */
       .pt-wrap {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 940px) minmax(0, 1fr);
+        grid-template-columns: var(--split-cols, minmax(0, 3fr) minmax(0, 1fr));
         gap: 24px;
         align-items: start;
       }
       .pt-main {
-        grid-column: 2;
+        grid-column: 1;
         min-width: 0;
       }
       .pt-side {
-        grid-column: 3;
-        max-width: 300px;
+        grid-column: 2;
         position: sticky;
         top: calc(var(--pin-h, 0px) + 8px);
         max-height: calc(100vh - var(--pin-h, 0px) - 16px);
@@ -1745,18 +1862,6 @@
       }
       .pt-side .pt-h {
         margin-top: 4px;
-      }
-      @media (max-width: 1560px) {
-        .pt-wrap {
-          grid-template-columns: minmax(0, 940px) 270px;
-          justify-content: center;
-        }
-        .pt-main {
-          grid-column: 1;
-        }
-        .pt-side {
-          grid-column: 2;
-        }
       }
       @media (max-width: 1100px) {
         .pt-wrap {
@@ -1852,7 +1957,7 @@
       }
       .pt-cols {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        grid-template-columns: var(--split-cols, minmax(0, 1fr) minmax(0, 1fr));
         gap: 16px;
         align-items: start;
       }
@@ -1950,15 +2055,6 @@
         border-color: var(--primary);
         color: var(--bc);
         background: rgba(96, 93, 255, 0.2);
-      }
-      /* "on Emulator" / "on <Pixelblaze name>" by the headings (targetLabel.ts). */
-      .pt-on {
-        font-size: 12px;
-        font-weight: 400;
-        color: var(--muted);
-      }
-      .pt-plh .pt-on {
-        margin-right: 6px;
       }
       /* Select mode: the bar under the filters, the tick box on each row, and a row's send status. */
       .pt-selbar {
@@ -2195,6 +2291,126 @@
       .pt-grip {
         cursor: grab;
         touch-action: none;
+      }
+      /* A Pixelblaze following a leader (followerMode.ts): the Edit tab is "View" and shows Group Sync, as on
+         firmware 4's page. */
+      body.following #tab-edit > :not(#followNote) {
+        display: none !important;
+      }
+      .follownote {
+        max-width: 640px;
+        margin: 12px 0;
+      }
+      .dropall {
+        position: fixed;
+        inset: 0;
+        z-index: 90;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        background: rgba(21, 25, 30, 0.85);
+        border: 3px dashed var(--primary);
+        font-size: 15px;
+        pointer-events: none;
+      }
+      .dropall[hidden] {
+        display: none;
+      }
+      .dropall b {
+        font-size: 20px;
+      }
+      .toasts {
+        position: fixed;
+        right: 16px;
+        bottom: 16px;
+        z-index: 80;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        align-items: flex-end;
+        pointer-events: none;
+      }
+      .toast {
+        max-width: 380px;
+        padding: 8px 12px;
+        border-radius: 6px;
+        background: var(--b3);
+        border: 1px solid var(--line);
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+        font-size: 13px;
+        transition: opacity 0.6s;
+      }
+      .toast.ok {
+        color: var(--success);
+      }
+      .toast.err {
+        color: var(--danger);
+      }
+      .toast.going {
+        opacity: 0;
+      }
+      .pt-status {
+        margin: 6px 0 2px;
+        padding: 8px 12px;
+        border-radius: 6px;
+        border: 1px solid var(--line);
+        background: var(--b2);
+        font-size: 14px;
+        line-height: 1.4;
+        color: var(--bc);
+      }
+      .pt-status:empty {
+        display: none;
+      }
+      .pt-status.tab-status {
+        margin: 0 0 10px;
+      }
+      .pt-status .l1 {
+        font-weight: 700;
+      }
+      .pt-status .l2 {
+        font-size: 13px;
+        opacity: 0.85;
+      }
+      .pt-status.playing,
+      .pt-status.held {
+        /* held: the editor's code plays while the sequencer waits; it's still playing, so green */
+        border-color: color-mix(in srgb, var(--success) 60%, transparent);
+        color: var(--success);
+      }
+      .pt-status.paused {
+        border-color: color-mix(in srgb, var(--warning) 60%, transparent);
+        color: var(--warning);
+      }
+      .pt-status.off {
+        color: var(--bc);
+      }
+      @keyframes playlist-progress {
+        0% {
+          transform: scaleX(var(--playlist-remaining));
+        }
+        to {
+          transform: scaleX(0);
+        }
+      }
+      .playlist-progress {
+        position: absolute;
+        left: 1px;
+        right: 1px;
+        bottom: 1px;
+        height: 2px;
+        transform-origin: left;
+        background: var(--primary);
+        animation: playlist-progress linear forwards;
+        pointer-events: none;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .playlist-progress {
+          animation: none;
+          transform: scaleX(var(--playlist-remaining));
+        }
       }
       .pt-prow.dragging {
         z-index: 2;
@@ -2505,6 +2721,17 @@
         background-size: 52px 7800px;
         image-rendering: pixelated;
         animation: animateBackground 5s steps(149) infinite;
+      }
+      .pl4-row .pv.pl4-thumb {
+        background-size: auto;
+        animation: none;
+      }
+      .pl4-clip .pv.pl4-thumb {
+        height: auto;
+        align-self: stretch;
+        border-radius: 0;
+        background-size: auto;
+        animation: none;
       }
       .pl4-row .pl4-rowname {
         flex: 1;
@@ -3098,6 +3325,284 @@
         border-color: var(--danger);
       }
       .edbar .iconbtn,
+      .refchoices {
+        display: flex;
+        gap: 4px;
+        margin: 4px 0;
+      }
+      .refchoices:empty {
+        display: none;
+      }
+      .refchoices .btn.active {
+        background: var(--primary, #605dff);
+        color: #fff;
+      }
+      .refsource {
+        margin: 2px 0 6px;
+      }
+      .refdoc img {
+        max-width: 100%;
+        height: auto;
+      }
+      .pal-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 640px) minmax(280px, 1fr);
+        gap: 24px;
+        align-items: start;
+      }
+      .pal-side {
+        position: sticky;
+        top: 8px;
+      }
+      .pal-pv-title {
+        margin: 0 0 6px;
+        font: 600 14px var(--sans);
+      }
+      .pal-pv-canvas,
+      .pal-pv-strip {
+        display: block;
+        width: 100%;
+        background: #000;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+      }
+      /* Square, as the other previews: as wide as the column allows, but no taller than 60% of the window. */
+      .pal-pv-canvas,
+      .pal-pv-strip {
+        width: min(100%, 60vh);
+      }
+      .pal-pv-canvas {
+        aspect-ratio: 1;
+      }
+      .pal-pv-strip {
+        height: 70px;
+      }
+      .pal-pv-caption {
+        margin: 6px 0;
+        font-weight: 600;
+      }
+      .pal-pv-btns {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 6px;
+      }
+      #palEdPreview .pal-pv-canvas,
+      #palEdPreview .pal-pv-strip {
+        width: min(100%, 34vh);
+      }
+      #palEdPreview .pal-pv {
+        margin-top: 10px;
+      }
+      .pal-row[data-palette-id] {
+        cursor: default;
+      }
+      /* The divider between the inputs and the preview (splitters.ts) changes the share; double-click puts it back. */
+      .inp-layout {
+        display: grid;
+        grid-template-columns: var(--split-cols, minmax(0, 3fr) minmax(0, 2fr));
+        gap: 24px;
+        align-items: start;
+      }
+      .inp-main .v4body,
+      .inp-main .v4subnav {
+        max-width: none;
+        margin-left: 0;
+        margin-right: 0;
+      }
+      .inp-main {
+        grid-column: 1;
+        min-width: 0;
+      }
+      .inp-side {
+        grid-column: 2;
+        min-width: 0;
+        position: sticky;
+        top: 8px;
+      }
+      @media (max-width: 900px) {
+        .inp-layout {
+          grid-template-columns: 1fr;
+        }
+        .inp-side {
+          grid-column: 1;
+          position: static;
+        }
+      }
+      .iw-cards {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin: 6px 0;
+      }
+      .iw-card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        min-width: 110px;
+        padding: 8px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--b2);
+        text-align: center;
+      }
+      .iw-name {
+        font-weight: 600;
+        font-size: 13px;
+      }
+      .iw {
+        cursor: pointer;
+        touch-action: none;
+        user-select: none;
+      }
+      .iw:focus-visible {
+        outline: 2px solid #605dff;
+        border-radius: 8px;
+      }
+      .iw-map {
+        display: block;
+        width: 100%;
+        max-width: 520px;
+        aspect-ratio: 1;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        touch-action: none;
+        margin: 6px 0;
+      }
+      .inp-remote {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        align-items: flex-start;
+      }
+      .inp-remote-keys {
+        flex: 1;
+        min-width: 280px;
+      }
+      .inp-wkey {
+        cursor: pointer;
+      }
+      .inp-wkey:focus-visible circle {
+        stroke-width: 4;
+      }
+      .osc-pad {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        align-items: flex-end;
+        margin: 6px 0 10px;
+      }
+      .osc-faders {
+        display: flex;
+        gap: 14px;
+      }
+      .osc-col {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+      }
+      .osc-fader {
+        writing-mode: vertical-lr;
+        direction: rtl;
+        height: 110px;
+        width: 22px;
+      }
+      .osc-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        max-width: 360px;
+        align-items: center;
+      }
+      .osc-card td {
+        padding: 2px 10px 2px 0;
+        font-size: 12px;
+        vertical-align: top;
+      }
+      .osc-ref summary {
+        cursor: pointer;
+        margin: 6px 0;
+      }
+      /* Parts the playing pattern doesn't read: dimmed, still usable. */
+      .inp-unused {
+        opacity: 0.45;
+      }
+      .inp-unused:hover {
+        opacity: 0.8;
+      }
+      .inp-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 10px;
+        margin: 4px 0;
+      }
+      .inp-name {
+        min-width: 150px;
+        font-size: 13px;
+      }
+      .inp-slider {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .inp-slider input[type='range'] {
+        width: 220px;
+      }
+      .inp-val {
+        min-width: 90px;
+        font-variant-numeric: tabular-nums;
+        font-size: 12px;
+      }
+      .inp-live {
+        display: inline-flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+      }
+      .inp-key {
+        min-width: 56px;
+      }
+      .inp-num {
+        width: 90px;
+      }
+      .inp-addr {
+        width: 260px;
+      }
+      .inp-led {
+        display: inline-block;
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: #333;
+        border: 1px solid #555;
+      }
+      .inp-led.on {
+        background: #ff3b3b;
+        box-shadow: 0 0 6px #ff3b3b;
+      }
+      .inp-log {
+        min-height: 3.2em;
+        max-height: 9em;
+        overflow: auto;
+        background: var(--b2);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 6px 8px;
+        white-space: pre-wrap;
+      }
+      .reflinks {
+        list-style: none;
+        padding: 0;
+        margin: 8px 0 12px;
+      }
+      .reflinks li {
+        margin: 0 0 12px;
+      }
+      .reflinks a {
+        font-weight: 600;
+      }
       .refhead .iconbtn {
         width: 30px;
         height: 28px;
@@ -3746,6 +4251,116 @@
       .tagx.warn {
         color: var(--warning);
       }
+      /* Firmware 4's Controls editor (deviceControlsEdit.ts) */
+      .ctlrow {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        gap: 8px 12px;
+        margin: 4px 0;
+      }
+      .ctlf {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .ctlf input[type='number'] {
+        width: 90px;
+      }
+      .ctlbinds {
+        margin-top: 6px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        align-items: flex-start;
+      }
+      .ctlbindrow {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 10px;
+        width: 100%;
+      }
+      .ctlbindrow > button:last-child {
+        margin-left: auto;
+      }
+      .ctlval {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .ctlkey {
+        min-width: 64px;
+      }
+      .ctladv summary {
+        cursor: pointer;
+        color: var(--muted);
+        font-size: 12px;
+        margin: 6px 0;
+      }
+      .ctlitem summary select {
+        margin-left: 8px;
+      }
+      .ctlitem summary.ctlsum {
+        padding-right: 0;
+      }
+      .ctlread {
+        margin-left: auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-variant-numeric: tabular-nums;
+      }
+      .ctlread .tagx.on {
+        background: var(--primary);
+        color: #fff;
+      }
+      .ctlbar {
+        display: inline-block;
+        width: 52px;
+        height: 4px;
+        border-radius: 2px;
+        background: rgba(236, 249, 255, 0.12);
+        overflow: hidden;
+      }
+      .ctlbar i {
+        display: block;
+        height: 100%;
+        background: var(--primary);
+      }
+      .ctlread .v {
+        color: var(--bc);
+      }
+      .ctlpins {
+        font-size: 13px;
+        margin-top: 10px;
+      }
+      .ctlpins b {
+        display: inline-block;
+        min-width: 64px;
+        font-weight: 500;
+      }
+      .ctldialog {
+        width: min(560px, 92vw);
+        background: var(--b2);
+        color: var(--bc);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 12px;
+      }
+      .ctldialog::backdrop {
+        background: rgba(0, 0, 0, 0.6);
+      }
+      .ctldialog .ctlmap {
+        width: 100%;
+        aspect-ratio: 1;
+      }
+      .ctldlghead {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 8px;
+      }
       .ctlplace {
         display: flex;
         align-items: center;
@@ -4015,6 +4630,7 @@
         <button data-tab="settings" role="tab">Settings</button>
         <button data-tab="wifi" role="tab" id="wifiTabBtn">WiFi</button>
         <button data-tab="videos" role="tab" id="videosTabBtn" hidden>Map from videos</button>
+        <button data-tab="inputs" role="tab" id="inputsTabBtn">Input emulator</button>
       </nav>
       <div id="devStatusLine" class="devstatusline small muted" role="status" aria-live="polite" hidden></div>
       <!-- ── Emulator firmware notes: switched to match, a question, or the mismatch notice (emuFirmware.ts) ── -->
@@ -4031,7 +4647,10 @@
       <div class="pt-wrap">
         <div class="pt-main">
           <div class="pt-seq">
-            <h2 class="pt-h">Patterns Sequencer <span class="pt-on" data-on-target></span></h2>
+            <!-- What the picked target is doing, in one statement (seqStatus.ts); also at the top of Playlist, Edit
+                 and Mapper. -->
+            <div id="seqStatus" class="pt-status" data-seq-status></div>
+            <h2 class="pt-h">Patterns Sequencer</h2>
             <div class="pt-seqrow emu-only">
               <div class="pt-join" id="seqMode" role="group" aria-label="Sequencer mode">
                 <button class="btn" data-mode="off" type="button">Off</button>
@@ -4060,7 +4679,6 @@
                   aria-label="Seconds of crossfade between patterns"
               /></label>
             </div>
-            <div id="seqInfo" class="muted small emu-only"></div>
             <div class="pt-seqrow dev-only">
               <div class="pt-join" id="devSeqMode" role="group" aria-label="Sequencer mode">
                 <button class="btn" data-mode="0" type="button">Off</button>
@@ -4101,12 +4719,11 @@
                   aria-label="Seconds of crossfade between patterns"
               /></label>
             </div>
-            <div id="devSeqInfo" class="muted small dev-only"></div>
           </div>
           <div class="pt-cols">
             <div class="pt-left">
               <h2 class="pt-h">
-                Saved Patterns <span class="pt-on" data-on-target></span>
+                Saved Patterns
                 <button class="btn pt-soft" id="newPattern" type="button">
                   <span data-icon="plus"></span>New Pattern
                 </button>
@@ -4188,9 +4805,9 @@
               <div class="pt-selbar emu-only" id="libSelectBar" hidden></div>
               <div class="pt-notes">
                 <span id="importMsg" class="small muted"></span>
-                <span id="libSize" class="small muted emu-only"></span>
+                <span id="libSize" class="small muted emu-only" hidden></span>
                 <span class="dev-only"><span id="devPatternsMsg" class="small muted"></span></span>
-                <span id="devStorage" class="small muted dev-only"></span>
+                <span id="devStorage" class="small muted dev-only" hidden></span>
                 <span id="devPatternsName" hidden></span>
               </div>
               <div class="card emu-only" id="onlineBox" hidden></div>
@@ -4203,7 +4820,7 @@
             <div class="pt-right">
               <h2 class="pt-h pt-plh">
                 <span
-                  >Playlist <span class="pt-on" data-on-target></span>
+                  >Playlist
                   <span class="muted pt-plnote"
                     ><span id="plCount"></span> | Add patterns to this playlist from Saved Patterns and drag to reorder
                     them.</span
@@ -4267,6 +4884,7 @@
     <section id="tab-playlist" class="page wide" hidden>
       <!-- Firmware 4's Playlist tab: a timeline of the playlist (the emulator's or the Pixelblaze's, whichever the
            header picks), with a song and markers kept in this page. playlistTab.ts. -->
+      <div class="pt-status tab-status" data-seq-status></div>
       <div class="pl4-bar pl4-filebar">
         <button
           class="btn"
@@ -4288,7 +4906,6 @@
         >
           Export
         </button>
-        <span id="pl4Msg" class="small muted pl4-msg" role="status"></span>
       </div>
       <div class="pl4-bar">
         <span class="pl4-group">
@@ -4362,51 +4979,55 @@
     </section>
 
     <!-- ───────────── Palettes (firmware 4) ───────────── -->
-    <section id="tab-palettes" class="page narrow" hidden>
-      <div id="palDrop" class="pal-col">
-        <div class="pal-actions">
-          <button id="palAdd" class="btn soft" type="button">
-            <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true">
-              <path
-                d="M8 1.5a.75.75 0 0 1 .75.75v5h5a.75.75 0 0 1 0 1.5h-5v5a.75.75 0 0 1-1.5 0v-5h-5a.75.75 0 0 1 0-1.5h5v-5A.75.75 0 0 1 8 1.5"
-              />
-            </svg>
-            Add palette
-          </button>
-          <button id="palImport" class="btn soft" type="button">Import SVG gradient</button>
-          <input id="palFile" type="file" accept=".svg,image/svg+xml" aria-label="Import an SVG gradient" hidden />
-          <span class="pal-hint"
-            >or drag an SVG gradient file here - from
-            <a href="https://phillips.shef.ac.uk/pub/cpt-city/" target="_blank" rel="noopener noreferrer"
-              >cpt-city<svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor" aria-hidden="true">
+    <section id="tab-palettes" class="page wide" hidden>
+      <div class="pal-layout">
+        <div id="palDrop" class="pal-col">
+          <div class="pal-actions">
+            <button id="palAdd" class="btn soft" type="button">
+              <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true">
                 <path
-                  d="M8.6 1.5h5.9v5.9h-1.5V4.06L7.53 9.53 6.47 8.47 11.94 3H8.6zM2.5 3.5h4V5H4v7h7V9.5h1.5v4h-10z"
-                /></svg
-            ></a>
-            or a similar site.</span
-          >
-        </div>
-        <p id="palMsg" class="pal-err" hidden></p>
-        <p id="palNote" class="pal-note" hidden></p>
-        <div id="palBody">
-          <div id="palTimerField" class="pal-field">
-            <label for="palTimer">Palette cycle interval (seconds)</label>
-            <input id="palTimer" type="number" min="0.5" max="600" step="any" />
-            <p class="pal-help">
-              How long each palette holds while the override cycles. The device clamps this to 0.5 to 600 seconds.
-            </p>
+                  d="M8 1.5a.75.75 0 0 1 .75.75v5h5a.75.75 0 0 1 0 1.5h-5v5a.75.75 0 0 1-1.5 0v-5h-5a.75.75 0 0 1 0-1.5h5v-5A.75.75 0 0 1 8 1.5"
+                />
+              </svg>
+              Add palette
+            </button>
+            <button id="palImport" class="btn soft" type="button">Import SVG gradient</button>
+            <input id="palFile" type="file" accept=".svg,image/svg+xml" aria-label="Import an SVG gradient" hidden />
+            <span class="pal-hint"
+              >or drag an SVG gradient file here - from
+              <a href="https://phillips.shef.ac.uk/pub/cpt-city/" target="_blank" rel="noopener noreferrer"
+                >cpt-city<svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor" aria-hidden="true">
+                  <path
+                    d="M8.6 1.5h5.9v5.9h-1.5V4.06L7.53 9.53 6.47 8.47 11.94 3H8.6zM2.5 3.5h4V5H4v7h7V9.5h1.5v4h-10z"
+                  /></svg
+              ></a>
+              or a similar site.</span
+            >
           </div>
-          <div id="palBlendField" class="pal-field">
-            <label for="palBlend">Palette blend duration (ms)</label>
-            <input id="palBlend" type="number" min="0" max="5000" step="1" />
-            <p class="pal-help">
-              How long a palette change takes to crossfade. 0 snaps instantly. The device clamps this to 0 to 5000 ms.
-            </p>
+          <p id="palMsg" class="pal-err" hidden></p>
+          <p id="palNote" class="pal-note" hidden></p>
+          <div id="palBody">
+            <div id="palTimerField" class="pal-field">
+              <label for="palTimer">Palette cycle interval (seconds)</label>
+              <input id="palTimer" type="number" min="0.5" max="600" step="any" />
+              <p class="pal-help">
+                How long each palette holds while the override cycles. The device clamps this to 0.5 to 600 seconds.
+              </p>
+            </div>
+            <div id="palBlendField" class="pal-field">
+              <label for="palBlend">Palette blend duration (ms)</label>
+              <input id="palBlend" type="number" min="0" max="5000" step="1" />
+              <p class="pal-help">
+                How long a palette change takes to crossfade. 0 snaps instantly. The device clamps this to 0 to 5000 ms.
+              </p>
+            </div>
+            <ul id="palBuiltins" class="pal-list"></ul>
+            <p id="palReorderHint" class="pal-hint" hidden>Drag to reorder your palettes.</p>
+            <ul id="palUser" class="pal-list"></ul>
           </div>
-          <ul id="palBuiltins" class="pal-list"></ul>
-          <p id="palReorderHint" class="pal-hint" hidden>Drag to reorder your palettes.</p>
-          <ul id="palUser" class="pal-list"></ul>
         </div>
+        <!-- The preview (palettePreview.ts): the playing pattern with the hovered or clicked palette. -->
+        <aside id="palPreview" class="pal-side"></aside>
       </div>
       <dialog id="palEditor" class="pal-editor" aria-labelledby="palEdTitle">
         <div class="pal-ed-head">
@@ -4419,6 +5040,7 @@
             <input id="palEdName" type="text" maxlength="31" required />
           </div>
           <div id="palEdStrip" class="pal-ed-strip"></div>
+          <div id="palEdPreview"></div>
           <ul id="palEdStops" class="pal-stops"></ul>
           <button id="palEdAddStop" class="btn soft pal-addstop" type="button">Add a color stop</button>
           <div class="pal-ed-foot">
@@ -4437,6 +5059,7 @@
       <!-- Firmware 4's Edit tab: a toolbar, the autosave bar, the status band and the editor on the left; Preview and
            Reference in the side panel. It follows the target (the header's menu): the emulator's library patterns, or
            the connected Pixelblaze's (pbEditor.ts). editTab.ts, editV4.ts, editHistory.ts, reference.ts. -->
+      <div class="pt-status tab-status" data-seq-status></div>
       <div class="editgrid v4split">
         <div class="v4main">
           <!-- The emulator's editor (library patterns) -->
@@ -4633,6 +5256,7 @@
       <!-- Firmware 4's Mapper tab: Default (examples + the map editor), Layout (a pasted grid of LED indices) and
            Coordinates (pasted index, x, y rows), with Save; Preview and Reference in the side panel. It follows the
            target: the emulator's map, or the connected Pixelblaze's (deviceMaps.ts). mapperTab.ts, mapperViews.ts. -->
+      <div class="pt-status tab-status" data-seq-status></div>
       <div class="mapgrid v4split">
         <div class="v4main">
           <div class="mapbar">
@@ -4778,17 +5402,19 @@ A header row is fine; anything that isn't three or four numbers is skipped."
                   </button>
                 </div>
               </div>
-              <label class="maptoggle" id="mapShow">
-                <span>Current Pattern</span>
-                <input type="checkbox" class="toggle" id="mapShowRainbow" aria-label="Show the rainbow test pattern" />
-                <span>Rainbow</span>
-              </label>
               <div class="small muted" id="mapShowName"></div>
-              <p class="small muted" id="mapShowHelp"></p>
               <div id="mapControlsBox" hidden>
                 <div class="controls" id="mapControls"></div>
               </div>
             </div>
+            <!-- Firmware 4's switch under the Mapper preview, for the emulator and a Pixelblaze alike (preview only:
+                 the LEDs keep playing their pattern). -->
+            <label class="maptoggle" id="mapShow">
+              <span>Current Pattern</span>
+              <input type="checkbox" class="toggle" id="mapShowRainbow" aria-label="Show the rainbow test pattern" />
+              <span>Rainbow</span>
+            </label>
+            <p class="small muted" id="mapShowHelp"></p>
             <details class="v4collapse" data-preview-settings></details>
             <div>
               <label class="v4label" for="mapMode">Scaling</label>
@@ -4812,6 +5438,38 @@ A header row is fine; anything that isn't three or four numbers is skipped."
     <section id="tab-controls" class="page v4page" hidden>
       <nav class="subtabs v4subnav" id="ctlSubtabs" aria-label="Controls sections"></nav>
       <div class="v4body v4wide" id="ctlBody"></div>
+    </section>
+
+    <!-- ───────────── Input emulator (the emulator only; inputsTab.ts): the inputs, and the running pattern beside
+         them so a change shows at once ───────────── -->
+    <section id="tab-inputs" class="page wide" hidden>
+      <div class="inp-layout">
+        <div class="inp-main">
+          <nav class="subtabs v4subnav" id="inpSubtabs" aria-label="Input emulator sections"></nav>
+          <div class="v4body" id="inpBody"></div>
+        </div>
+        <aside class="inp-side">
+          <h2 class="pt-h">Playing now <span class="muted small" id="inpPrevName"></span></h2>
+          <div class="preview-box" id="inpStripBox">
+            <canvas id="inpView" class="view" aria-label="The running pattern"></canvas>
+          </div>
+          <div class="preview-box square" id="inpMapBox" hidden>
+            <canvas id="inpMapView" class="view" aria-label="The running pattern on the map (drag to rotate)"></canvas>
+            <div class="viewbtns" id="inpViewBtns" role="group" aria-label="View">
+              <button type="button" data-view="front" title="Look at the front (from +z: z points toward the front)">
+                Front
+              </button>
+              <button type="button" data-view="back" title="Look at the back (from -z)">Back</button>
+              <button type="button" data-view="top" title="Look down from the top">Top</button>
+              <button type="button" data-view="bottom" title="Look up from the bottom">Bottom</button>
+              <button type="button" data-view="left" title="Look at the left side (from -x)">Left</button>
+              <button type="button" data-view="right" title="Look at the right side (from +x)">Right</button>
+              <button type="button" data-view="spin" title="Spin slowly (also: double-click the preview)">Spin</button>
+            </div>
+          </div>
+          <div class="audiobar" data-audio-bar hidden></div>
+        </aside>
+      </div>
     </section>
 
     <!-- ───────────── Settings (firmware 4: sub-tabs over one column; follows the header's target) ───────────── -->
@@ -5007,8 +5665,8 @@ A header row is fine; anything that isn't three or four numbers is skipped."
             <h2 style="margin-top: 0">Map from videos</h2>
             <ol class="scansteps">
               <li>
-                <b>Connect to your Pixelblaze</b> (firmware 3.5 or later), so the app can play the scan pattern and send
-                the map for you.
+                <b>Connect to your Pixelblaze</b> (firmware 2.29 or later), so the app can play the scan pattern and
+                send the map for you.
                 <div class="toolbar">
                   <button class="btn" id="scanConnect" type="button">Connect…</button>
                   <span id="devStatus" class="devstatus muted small"

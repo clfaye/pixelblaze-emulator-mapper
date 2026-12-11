@@ -8,7 +8,7 @@ import { connection } from './connection.ts'
 import { COLOR_ORDERS } from './deviceOptions.ts'
 import { el } from './dom.ts'
 import { liveDeviceStats } from './liveView.ts'
-import { autoStarts, expanderGap } from './expanderTable.ts'
+import { autoStarts, expanderGap, expanderOverLimit } from './expanderTable.ts'
 
 export interface ExtrasContext {
   dev: DeviceInfo
@@ -114,7 +114,7 @@ export function expanderRow(ctx: ExtrasContext): HTMLElement {
           {},
           el('td', { textContent: String((c.channel & 7) + 1) }),
           el('td', {}, type),
-          el('td', {}, num(c.start, 31999, 'start')),
+          el('td', {}, num(c.start, 65535, 'start')),
           el('td', {}, num(c.pixels, 1600, 'pixels')),
           el('td', {}, order)
         )
@@ -139,7 +139,12 @@ export function expanderRow(ctx: ExtrasContext): HTMLElement {
     table = [...chs, ...added] // all empty: nothing to send until an output gets pixels
     ctx.rerender()
   })
-  box.append(el('div', { cls: 'toolbar' }, add), msg)
+  const over = expanderOverLimit(chs)
+  box.append(
+    el('div', { cls: 'toolbar' }, add),
+    ...(over ? [el('p', { cls: 'v4hint warn', textContent: over })] : []),
+    msg
+  )
   if (!chs.length) msg.textContent = 'No boards yet. Add one for each Output Expander wired to this Pixelblaze.'
   return box
 }
@@ -351,6 +356,22 @@ export function firmwareRow(ctx: ExtrasContext): HTMLElement {
     })
   })
   box.append(line, el('div', { cls: 'toolbar' }, check, run), ask)
+  // What ElectroMage's "Upgrading to v4" page warns about.
+  const fw = parseFloat(String(ctx.values.ver ?? ctx.dev.firmware)) || 0
+  box.append(
+    el('p', {
+      cls: 'v4hint',
+      textContent:
+        fw >= 4
+          ? 'Going back to firmware 3: not below 3.70, set the sequencer to Off first, and restore a backup made ' +
+            'before the upgrade.'
+          : fw >= 3
+            ? 'Before updating to firmware 4, make a backup (below). After the update its old patterns stay hidden ' +
+              'until they are converted: its own page offers "Convert your patterns" under Settings > Update, or ' +
+              "restore this app's backup, which compiles them again for firmware 4."
+            : '',
+    })
+  )
   // Pixelblaze XL (large storage): a copy of its whole file system, restored by holding its button at power-up.
   const st = liveDeviceStats()
   if ((st.storageSize ?? 0) >= 2e6) {

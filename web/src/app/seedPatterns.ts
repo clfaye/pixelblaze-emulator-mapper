@@ -17,6 +17,40 @@ const POPULAR_SET = 'electromage-popular-30'
 const POPULAR_COUNT = 30
 const SOUND_SET = 'electromage-sound-1'
 const BUILTIN_SET = 'builtin-patterns-1'
+const INPUT_TEST_SET = 'input-test-patterns-1' // the Input emulator's test patterns
+const INPUT_TEST_SET_2 = 'input-test-patterns-2' // ... and the ones added later (Output test - Pin 25)
+/** Built-in patterns shipped before in another version: a library copy still exactly that (fingerprint) is updated
+ * to the version bundled now; a copy the user changed is left alone. */
+const SUPERSEDED: Record<string, string[]> = {
+  inputPins: ['54f8aa35'], // read pins and blinked pin 25 (split into Input test - Pins and Output test - Pin 25)
+  inputRotary: ['86764c6b'], // its dot turned anticlockwise from 6 o'clock
+  inputAll: ['3b41dca2'],
+}
+
+function fingerprint(s: string): string {
+  let h = 0x811c9dc5
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i)
+    h = Math.imul(h, 0x01000193) >>> 0
+  }
+  return h.toString(16)
+}
+
+/** Update library copies of built-in patterns that are still an old shipped version. Returns how many. */
+function refreshBuiltins(): number {
+  let n = 0
+  for (const b of builtin.patterns) {
+    const old = SUPERSEDED[b.id]
+    if (!old) continue
+    for (const p of state.patterns)
+      if (p.origin === `builtin:${b.id}` && p.source !== b.source && old.includes(fingerprint(p.source))) {
+        p.source = b.source
+        n++
+      }
+  }
+  if (n) save()
+  return n
+}
 
 function has(origin: string, source: string): boolean {
   // Same code under any name counts too: a copy the user renamed isn't added twice.
@@ -47,8 +81,23 @@ export function seedStockPatterns(): number {
     ) +
     addSet(
       BUILTIN_SET,
-      builtin.patterns.map((p) => ({ origin: `builtin:${p.id}`, name: p.name, source: p.source }))
-    )
+      builtin.patterns
+        .filter((p) => !('set' in p))
+        .map((p) => ({ origin: `builtin:${p.id}`, name: p.name, source: p.source }))
+    ) +
+    addSet(
+      INPUT_TEST_SET,
+      builtin.patterns
+        .filter((p) => 'set' in p && p.set === 'inputs')
+        .map((p) => ({ origin: `builtin:${p.id}`, name: p.name, source: p.source }))
+    ) +
+    addSet(
+      INPUT_TEST_SET_2,
+      builtin.patterns
+        .filter((p) => p.id === 'outputPin25') // only what's new (one the user deleted stays deleted)
+        .map((p) => ({ origin: `builtin:${p.id}`, name: p.name, source: p.source }))
+    ) +
+    refreshBuiltins()
   )
 }
 

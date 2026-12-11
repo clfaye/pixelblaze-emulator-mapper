@@ -135,14 +135,17 @@ export class Particles {
     return best === -Infinity ? 0 : best
   }
 
+  /** The nearest covering particle's falloff, as the documentation describes it (0 when none covers the point). */
   proximity(p: number, coords: number[]): number {
-    let best = 0
+    let nearest = Infinity
+    let falloff = 0
     this.each(p, coords, (_i, d, r) => {
-      const v = 1 - (d * d) / (r * r)
-      if (v > best) best = v
-      return best >= 63 / 64 // close enough to 1: stop, as the device may
+      if (d < nearest) {
+        nearest = d
+        falloff = 1 - (d * d) / (r * r)
+      }
     })
-    return best
+    return falloff
   }
 
   density(p: number, limit: number, coords: number[]): number {

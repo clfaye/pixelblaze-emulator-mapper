@@ -1,5 +1,5 @@
-// Mapper tab, desktop app: the "Pixelblaze pixel mapper" column (the connected Pixelblaze's map in its own editor,
-// Save to Pixelblaze, Send to emulator) and the emulator mapper's Send to Pixelblaze.
+// Mapper tab, desktop app: the picked Pixelblaze's map in its own editor (Save to Pixelblaze, Send to emulator),
+// shown while a Pixelblaze is picked in the header menu, and the emulator mapper's Send to Pixelblaze.
 
 import { reloadLiveMap } from './liveView.ts'
 import { startupReached, startupUntil } from './deviceStartup.ts'

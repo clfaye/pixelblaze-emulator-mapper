@@ -14,6 +14,7 @@ export const TABS = [
   'edit',
   'mapper',
   'controls',
+  'inputs',
   'settings',
   'wifi',
   'videos',

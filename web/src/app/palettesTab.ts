@@ -42,6 +42,14 @@ import {
 } from './paletteList.ts'
 import { save, state } from './state.ts'
 import { type Target, onTargetChange, target } from './target.ts'
+import {
+  previewBox,
+  previewDraft,
+  previewHover,
+  previewListed,
+  previewPin,
+  setupPalettePreview,
+} from './palettePreview.ts'
 
 // ── The emulator's palettes ──
 
@@ -224,7 +232,10 @@ function builtinRow(e: PaletteEntry): HTMLElement {
     const list = shown()
     if (list) commit(setBuiltinEnabled(list, e.paletteId, sw.checked))
   })
-  return el('li', { cls: 'pal-row' }, bar(e.stops), el('span', { cls: 'pal-name', textContent: e.name }), sw)
+  const row = el('li', { cls: 'pal-row' }, bar(e.stops), el('span', { cls: 'pal-name', textContent: e.name }), sw)
+  row.dataset.paletteId = String(e.paletteId)
+  row.title = 'Hover to preview it; click to keep it in the preview'
+  return row
 }
 
 function userRow(e: PaletteEntry, index: number, count: number): HTMLElement {
@@ -241,6 +252,7 @@ function userRow(e: PaletteEntry, index: number, count: number): HTMLElement {
   const name = el('span', { cls: 'pal-name', textContent: e.name })
   const row = el('li', { cls: 'pal-row user' }, grip, bar(e.stops), name, edit, del)
   row.dataset.index = String(index)
+  row.dataset.paletteId = String(e.paletteId)
   const open = () => openEditor({ id, name: e.name, stops: e.stops })
   edit.addEventListener('click', open)
   name.addEventListener('click', open)
@@ -350,6 +362,14 @@ function startDrag(ev: PointerEvent, row: HTMLElement, from: number): void {
   grip.addEventListener('pointercancel', cancel)
 }
 
+let shownEntries: PaletteEntry[] = []
+
+/** The listed palette a row stands for. */
+function entryOf(row: Element | null): PaletteEntry | undefined {
+  const id = row?.closest<HTMLElement>('[data-palette-id]')?.dataset.paletteId
+  return id === undefined ? undefined : shownEntries.find((e) => e.paletteId === Number(id))
+}
+
 function render(): void {
   const pb = onPb()
   const list = shown()
@@ -377,6 +397,8 @@ function render(): void {
   if (b !== null && document.activeElement !== blend) blend.value = String(b)
 
   const entries = paletteEntries(list)
+  shownEntries = entries
+  previewListed(entries.map((e) => ({ id: e.paletteId, name: e.name, stops: e.stops })))
   $('palBuiltins').replaceChildren(...entries.filter((e) => !e.user).map(builtinRow))
   const users = entries.filter((e) => e.user)
   $('palUser').replaceChildren(...users.map((e, i) => userRow(e, i, users.length)))
@@ -402,6 +424,8 @@ function openEditor(d: Draft): void {
   name.value = d.name
   renderEditor()
   const dlg = $<HTMLDialogElement>('palEditor')
+  // The preview comes along into the dialog, so it follows the stops while they're edited.
+  $('palEdPreview').append(previewBox())
   if (!dlg.open) dlg.showModal()
   name.focus()
 }
@@ -482,6 +506,12 @@ function renderStrip(): void {
   if (!rows.length) return
   const g = el('div', { cls: 'pal-ed-bar' })
   g.style.background = gradientCss(stopsOf(rows))
+  if (draft)
+    previewDraft({
+      id: draft.id === null ? null : draft.id + USER_ID_BASE,
+      name: $<HTMLInputElement>('palEdName').value || 'this palette',
+      stops: stopsOf(rows),
+    })
   const handles =
     rows.length > 1
       ? rows.map((r, i) => {
@@ -506,6 +536,12 @@ function renderStrip(): void {
             rows[i] = { ...rows[i], position: Math.round(v * 1000) / 1000 }
             h.style.left = `${100 * rows[i].position}%`
             g.style.background = gradientCss(stopsOf(rows))
+            if (draft)
+              previewDraft({
+                id: draft.id === null ? null : draft.id + USER_ID_BASE,
+                name: $<HTMLInputElement>('palEdName').value || 'this palette',
+                stops: stopsOf(rows),
+              })
             const input = $('palEdStops').children[i]?.querySelector<HTMLInputElement>('[data-field="pos"]')
             if (input) input.value = String(rows[i].position)
           })
@@ -626,7 +662,34 @@ export function setupPalettesTab(): void {
   $('palEdCancel').addEventListener('click', closeEditor)
   $('palEdClose').addEventListener('click', closeEditor)
   $('palEdSave').addEventListener('click', saveEditor)
-  $<HTMLDialogElement>('palEditor').addEventListener('close', () => (draft = null))
+  $<HTMLDialogElement>('palEditor').addEventListener('close', () => {
+    // The preview goes back to the tab, still showing the palette just edited.
+    const d = draft
+    draft = null
+    $('palPreview').append(previewBox())
+    previewDraft(null)
+    if (d?.id !== null && d?.id !== undefined) {
+      const e = shownEntries.find((x) => x.paletteId === d.id! + USER_ID_BASE)
+      previewPin(e ? { id: e.paletteId, name: e.name, stops: e.stops } : null)
+    }
+  })
+
+  // The preview: hover a palette to see it, click a built-in one to keep it shown.
+  setupPalettePreview($('palPreview'))
+  for (const listId of ['palBuiltins', 'palUser']) {
+    const list = $(listId)
+    list.addEventListener('pointerover', (ev) => {
+      const e = entryOf(ev.target as Element)
+      previewHover(e ? { id: e.paletteId, name: e.name, stops: e.stops } : null)
+    })
+    list.addEventListener('pointerleave', () => previewHover(null))
+    list.addEventListener('click', (ev) => {
+      const t = ev.target as HTMLElement
+      if (t.closest('input, button, .pal-grip')) return
+      const e = entryOf(t)
+      if (e && !e.user) previewPin({ id: e.paletteId, name: e.name, stops: e.stops })
+    })
+  }
 
   // Follow the target and the connection; read the Pixelblaze's list when the tab is shown.
   const section = $('tab-palettes')

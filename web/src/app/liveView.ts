@@ -1,5 +1,6 @@
 // Desktop app: what the connected Pixelblaze's LEDs are showing right now, for the "Pixelblaze preview" on the
-// Patterns, Edit and Mapper tabs (devicePreviews.ts; the "Emulator preview" below it shows the emulator). Python
+// Patterns, Edit and Mapper tabs (devicePreviews.ts). The same connection carries what the Pixelblaze announces
+// when its pattern, sequencer or playlist place changes (programListeners), so the page follows it at once. Python
 // streams the device's live preview frames, starting slowly and stepping down when the WiFi link can't carry them
 // (the line above the preview then turns yellow and says how many frames a second get through; if even one a second
 // is too much it pauses, tries again every few minutes, and Resume tries at once). The preview draws them as the
@@ -10,7 +11,7 @@
 // stops, leaving the unit and the WiFi alone (the 15-second check in connection.ts still says what it plays), and its
 // WiFi warnings don't show. Its map is kept meanwhile, so switching back shows it on its map again at once.
 
-import { api, message, type DeviceStats, type LiveStatus } from './bridge.ts'
+import { api, message, type DeviceStats, type LiveStatus, type ProgramNews } from './bridge.ts'
 import { connection } from './connection.ts'
 import { decodeFrame, expandLive } from './liveColors.ts'
 import { el } from './dom.ts'
@@ -201,6 +202,10 @@ export function resumeLive(): void {
 
 /** Who wants the playing pattern's variables when the Pixelblaze reports them (pbControls.ts). */
 export const varsListeners: ((values: Record<string, unknown>) => void)[] = []
+/** Who follows the Pixelblaze's pattern and sequencer changes as it announces them (devicePlaylist.ts). */
+export const programListeners: ((news: ProgramNews) => void)[] = []
+/** Who wants the Controls tab's live readings (inputStatus, remoteStatus, dmxStatus; deviceControlsEdit.ts). */
+export const controlsListeners: ((status: Record<string, unknown> & { address: string }) => void)[] = []
 /** The playing pattern's readouts (showNumber / gauge values), from {getControls: "*"} on the live connection. */
 export const readoutListeners: ((values: Record<string, number>) => void)[] = []
 let deviceStats: DeviceStats = {}
@@ -300,6 +305,15 @@ export function setupLiveView(): void {
     },
     readouts(values: Record<string, number>) {
       for (const fn of readoutListeners) fn(values)
+    },
+    controls(status: Record<string, unknown> & { address: string }) {
+      if (status.address !== streaming) return
+      for (const fn of controlsListeners) fn(status)
+    },
+    program(news: ProgramNews) {
+      if (news.address !== streaming) return
+      connection.noteProgram(news)
+      for (const fn of programListeners) fn(news)
     },
   }
   for (const host of document.querySelectorAll<HTMLElement>('[data-preview-src]')) {

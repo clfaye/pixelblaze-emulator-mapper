@@ -99,7 +99,10 @@ function allPatterns(): { key: string; source: string }[] {
     ['builtin', 'builtinPatterns.json'],
     ['stock', 'stockPatterns.json'],
   ] as const)
-    load(f).patterns.forEach((p, i) => out.push({ key: `${set}/${i}/${p.name}`, source: p.source }))
+    load(f)
+      // Patterns that came after the golden run (the Input emulator's tests, firmware 4 mostly) aren't in it.
+      .patterns.filter((p) => !(p as { set?: string }).set)
+      .forEach((p, i) => out.push({ key: `${set}/${i}/${p.name}`, source: p.source }))
   EXAMPLES.forEach((p, i) => out.push({ key: `example/${i}/${p.name}`, source: p.source }))
   return out
 }

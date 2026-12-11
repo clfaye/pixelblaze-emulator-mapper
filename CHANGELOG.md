@@ -3,29 +3,217 @@
 What changes in each version. Versions follow [semantic versioning](https://semver.org/). Newest first; each version
 lists what was **Added**, **Changed** and **Fixed**.
 
-## Unreleased
+## 0.6.0 (2026-12-10)
 
-Pixelblaze firmware 4: everything this app does with a Pixelblaze 3 now works with one on firmware 4, and the
-emulator speaks firmware 4's language too.
+Pixelblaze firmware 4: everything this app does with a Pixelblaze 3 now works with one on firmware 4, the emulator
+speaks firmware 4's language too, and the whole app now looks and works like a firmware 4 Pixelblaze's own page. In
+the upper left corner you pick which Pixelblaze you want to look at, and one of them is the emulator.
 
 ### Added
 
+- **AI connector: `start_scan` and `stop_scan`:** start the Map from videos scan loop on the connected Pixelblaze
+  (optionally with a pixel count) and go back to what played before, as the Start scan / Stop scan buttons do;
+  no more pasting the scan pattern. Tried on the yard unit (firmware 4.0).
+- **Open Stage Control session** (`examples/open-stage-control/`): four faders, two toggles and two triggers on
+  firmware 4's OSC addresses, for a Pixelblaze or the emulator; tried with Open Stage Control 1.31.2.
+- **Input emulator, round three:** the emulator's buttons, analog, touch and rotary inputs sit on pins with firmware
+  4's fields and defaults (pin, pull-up / pull-down, invert, debounce; an analog input on a pin or a sensor-board
+  channel; a rotary on two pins), and stay in step with them: pressing a button drives its pin. The Pins section
+  says what the pattern does with each pin and shows only the control that fits. What the playing pattern doesn't
+  read is dimmed (still usable). The mouse wheel works on the fader and the touch pad. The rotary test's dot turns
+  clockwise from 12 o'clock with the knob. "Input test - Pins" only reads pins now; "Output test - Pin 25" blinks
+  the output (unedited library copies of the older test patterns are updated).
+- **Testing chip in the pattern lists:** a "Testing" chip after "Sound reactive", and a Testing badge on each test
+  pattern: the Input and Sensor tests, the axis sweep, map coverage and alignment checks, the mapper's scan loop,
+  test patterns, colour and white tests, the analog pin finder. A pattern joins by having "test" in its name.
+- **Input emulator, round two:** eleven built-in test patterns ("Input test - Buttons / Analog / Touch / Rotary /
+  All four / Pins / Controls", "Sensor test - Light / Bubble level / Analog inputs / Six-axis"), each drawing its
+  inputs where they are on the map; drawn controls (a push-button, a fader, a touch pad, a knob with detents); a map
+  panel where the placed inputs can be pressed, dragged and turned; a drawing of the WiZmote; an OSC virtual
+  controller, "Test the listener" and an address card; DMX "Set all to 0".
+- **Input emulator tab (the emulator; our addition; the last tab):** simulate everything a Pixelblaze can sense, so patterns and
+  bindings can be tried without the hardware. The board (V3 Standard, Pico, Pico+); the sensor board connected while
+  listening, always or never, with its light, accelerometer (in g) and analog inputs; a Pico+'s six-axis sensor
+  (`sixAxis`: tilt in g, rotation in degrees per second, presets and Shake); the placed buttons, analog, touch and
+  rotary inputs; the input pins (`digitalRead`, `analogRead`, `touchRead` read what's set; outputs show what the
+  pattern writes); a WiZmote with firmware 4's default keys; OSC (send any address from the tab, or listen on a UDP
+  port for a controller app); DMX (the 8- or 16-bit personality's channels as sliders, or listen for Art-Net or
+  sACN). Remote keys, OSC, DMX and the placed inputs' bindings all run firmware 4's actions (power, brightness,
+  speed, sequencer and playlist, palettes, the pattern's sliders, numbers, toggles, triggers and colours). The
+  emulator gained power on/off, and `sequencerNext()` and the playlist functions now work the app's sequencer.
+- **Palette preview on the Palettes tab** (our addition; firmware 4's page has none): the playing pattern on its
+  map, recoloured with the palette under the mouse (click a built-in one to keep it shown). While a palette is
+  edited the preview sits in the editor and follows its stops. Nothing changes until **Use it**, which sets the
+  playing pattern's palette override on the emulator or the Pixelblaze (**Its own colours** turns it off). It says
+  when a pattern doesn't colour through paint() or hsv(), or when firmware 4 is needed.
+- **The green "what's playing" box on more tabs:** Playlist, Edit and Mapper now show the same statement as Patterns
+  (what plays, where it came from, what the sequencer does next). It names the editor's pattern when the editor's
+  code plays, on the emulator and on a Pixelblaze, and says "not saved" when it has unsaved changes; it is green
+  whenever something plays.
+- **Sound: firmware 4's beat functions follow the music, with Beat This! Live.** `tempo()`, `beatConfidence()`,
+  `beat()` / `phasorBeat()` and `phasorBar()` come from [Beat This! Live](https://github.com/CPJKU/beat_this_live)
+  (a neural beat and downbeat tracker from JKU Linz, MIT), run on the PC's sound: beats land on the music,
+  including syncopated music, and `phasorBar()` finds 3- or 4-beat bars and starts on the downbeat. A simpler
+  built-in tracker takes over if the model can't load. The beat follows the music, not Speed. Close to a real
+  Pixelblaze, not the same (its own tracker is closed). It runs on ONNX Runtime (about 50 MB; an 8.9 MB model
+  exported from the published weights, `tools/export_beat_onnx.py`), about a fifth of one CPU core. A test bench
+  (`tools/sound_frames.py`, `tools/make_test_signals.py`, `web/scripts/soundBench.ts`) scores it; results in
+  docs/AUDIO_TEST_PLAN.md.
+- **Sound values:** under the emulator's sound bar, what a pattern on a Pixelblaze would read right now: tempo(),
+  beatConfidence(), beat() and phasorBar() (with meters), agc(), energyAverage, maxFrequency,
+  maxFrequencyMagnitude and spectralFlux.
 - **Firmware 4 Pixelblazes:** connect, live preview, its patterns (play, edit and play as you type, save, copy,
   delete), playlist, controls, map, settings, backups and firmware checks. Patterns are compiled with the
   compiler in its own web page (native code) and saved in its own format; it was checked on a real 4.0 unit.
-- **Power, speed and palette** for a Pixelblaze on firmware 4: a power button in its strip (LEDs off without
-  touching the brightness), and Speed (0.2x to 5x) and Palette (off, cycle, or one of its 11 built-in palettes)
-  at the top of its controls, kept per pattern as on its own page.
+- **Power, speed and palette** for a Pixelblaze on firmware 4: a power button in the header (LEDs off without
+  touching the brightness), and Speed (0.2x to 5x) and Palette (off, cycle, or one of its palettes) in the header's
+  second row, kept per pattern as on its own page.
+- **The emulator speaks firmware 4:** a *Firmware 3* / *Firmware 4* menu in the header. Firmware 4 mode uses 32-bit
+  floats, with its maths checked against a real 4.0 unit, and has firmware 4's new functions (phasors, beat and
+  tempo from the PC's sound, palettes, particles, placed inputs), Speed and the palette override. The menu follows a
+  Pixelblaze when it connects; a mode you pick yourself stays.
+- **Port to firmware 4…** (Patterns tab): for the patterns you tick, the lines likely to behave differently with
+  floats, a run of each both ways on your map with how different it looks, and *Save as firmware 4 copy*, which can
+  go straight to a firmware 4 Pixelblaze.
 - **Restoring a firmware 3 backup onto firmware 4** (or the other way) compiles each pattern again with the
   connected Pixelblaze's own compiler, and lists any that don't compile and why.
 - **Firmware 4 settings:** crash reports, palette cycle time and blend, the new LED types and the v4 Output
   Expander's faster speeds.
+- **The upper-left menu** picks what every tab shows: the Emulator, or one of the Pixelblazes. It lists every
+  Pixelblaze found on the network (and the one used last) with its firmware, what works with it and anything wrong,
+  in plain words; one click switches the whole app to it, connecting first. *Find on this network* runs again when
+  the menu opens (at most once a minute), and you can still type an address. Each tab says whose it shows, "on
+  Emulator" or "on" the Pixelblaze's name.
+- **New tabs, as on firmware 4's page:**
+  - **Playlist:** the playlist as a timeline. Drag entries, drag an edge to change how long one plays, open an
+    audio file to see its waveform, add markers and time changes to the music; import and export firmware 4's
+    playlist file.
+  - **Palettes:** the eleven built-in palettes (each can be switched off), your own with a gradient editor, SVG
+    gradients imported from sites such as cpt-city, and the cycle and blend times.
+  - **Controls:** a Pixelblaze's inputs, bindings, remotes, OSC and DMX, read from it. On the emulator, add buttons,
+    analog inputs, touch pads and rotary encoders, place them on the map and press or turn them.
+  - **WiFi:** a Pixelblaze's WiFi on its own tab, with a Mode menu, the networks in range and Show password.
+- **Patterns tab:**
+  - each pattern's preview runs on your own map, and the pictures are kept between sessions, so a long list shows
+    them at once next time;
+  - search by name or code;
+  - send library patterns to the Pixelblaze: a send icon on each row, or *Select* several (or everything a search
+    or filter shows) and *Send selected*, optionally adding them to its playlist, with a Stop button and a summary
+    that names any pattern its firmware can't run, and why;
+  - a library pattern already on the Pixelblaze is tagged "on Pixelblaze, same" or "different", with *Update it
+    there*;
+  - *Share* opens the online pattern library's share page with the pattern filled in; nothing is published until
+    you press Share there.
+- **Edit tab:** autosave history (what you type is kept as drafts, and an unsaved one is offered back: "Restore
+  unsaved pattern … from 10 days ago?"), *Switch pattern* (Ctrl+K), the *Reference* panel (ElectroMage's Pixelblaze
+  Language Reference, searchable), and *Preview settings* with firmware 4's *Unlit level* and the Spin X and Z
+  periods. The same for a Pixelblaze's editor, with its drafts kept per Pixelblaze.
+- **Mapper tab:** *Layout* (paste a grid of LED numbers) and *Coordinates* (paste rows of number, x, y and
+  optionally z) next to *Default*, firmware 4's five example maps, a 3D preview with axes and the Pixel Mapper
+  Reference.
+- **A warning when the pixel count and the map differ** (on the Mapper and Edit tabs): "The map has 700 points but
+  the emulator has 196 pixels: only the first 196 show", with a button to set the pixels to the map's.
+- **AI connector:** `set_target` (work on the Emulator or a Pixelblaze, as the menu does), `set_emulator_firmware`,
+  `set_speed_palette` and `list_palettes`; `show_tab` opens any of the new tabs, and the preview tools look at
+  whatever is picked.
 
 ### Changed
 
+- **Reference panel (Edit and Mapper tabs): read from electromage.com instead of copied into the app.** It shows
+  ElectroMage's language reference (firmware 4 or firmware 3, the fitting one first) or intro to mapping, read
+  when the pane opens and kept for a week for offline use, with the table-of-contents button and heading search;
+  links open in the browser, as does the picked Pixelblaze's own page. ElectroMage's text is no longer bundled.
+- **The layout is firmware 4's** (its header, tabs, sub-tabs and dark colours) instead of firmware 3's, and every
+  tab shows the one picked in the upper-left menu instead of the emulator and the Pixelblaze side by side. *Send to
+  Pixelblaze* and *Send to emulator* still move playlists, code and maps between them.
+- **The Pixelblaze's live view runs only while it is picked.** With the emulator picked, the app only checks every
+  15 seconds that it is there and what it plays, so it no longer warns about a slow WiFi you aren't looking at, and
+  the device's own page connects more easily.
+- **A firmware 2.29 Pixelblaze's playlist** works here (it has one; checked on a real unit).
+- **Pause** holds the sequencer, as on firmware 4, and the pattern keeps running (on the Patterns and Playlist tabs
+  alike).
+- **Save and download** need a name, and *+ New Pattern* opens firmware 4's example and asks before throwing away
+  unsaved changes, as firmware 4's editor does.
 - **Saving a pattern's controls on firmware 4** sends all of them: firmware 4 replaces the stored set with what
   it's sent, so sending one would have dropped the rest.
 - **A playlist on firmware 4** holds at most 64 entries, as on its own page.
+
+### Fixed
+
+- **Palettes preview:** stays square on a wide window (it stretched into a wide rectangle).
+- **Sending a map:** the read-back check asks up to four times over 3 s before saying the Pixelblaze didn't keep the
+  map, and when it never answers says the map couldn't be checked instead of calling it lost.
+- **Reading a playlist on firmware 2.29:** a playlist that arrives late is no longer taken for "this firmware has no
+  playlist" (only firmware before 2.29 has none); a timeout says it didn't come in time.
+- **Input emulator, sensor board and six-axis:** light, the accelerometer, the analog inputs and the Pico+'s six-axis
+  rows are shown like pins: a control only when the playing pattern reads them, otherwise "Not used by the playing
+  pattern".
+- **Input emulator, Playing now:** its heading follows a pattern change made while the tab is open.
+- **Input emulator, touch pad:** a level set by dragging now stays when you let go, as it does with the mouse wheel,
+  the fader and the map marker (it went back to 0).
+- **Input emulator, OSC:** a trigger's 0 (a controller button's release) is ignored quietly, as firmware 4 does,
+  instead of being logged as an unknown action.
+- **AI connector:** check_pattern compiles in the emulator's firmware mode (or the Pixelblaze's), not always
+  firmware 3, so firmware 4 code isn't refused before the Pixelblaze's own compiler sees it.
+- **PC sound:** the automatic level no longer boosts sparse sounds (a click, a lone kick drum) until they clip,
+  which made loud and soft hits look the same; `spectralFlux` reads alike for loud and quiet music.
+- **Firmware 4 backup archives (.pbb):** download one and restore one as its own page does (restore replaces
+  everything on the Pixelblaze), and drop one anywhere on the window to restore it. The app's own backup stays
+  for moving patterns between firmware 3 and 4.
+- **A Pixelblaze that follows a leader** shows as firmware 4 shows it: no Patterns, Playlist or Palettes, and
+  Edit becomes View.
+- **The emulator answers like a Pixelblaze:** firmware 4 mode refuses what firmware 4's compiler refuses (let,
+  const, do-while, **, comma expressions, wrong argument counts) in its words; pins with a pull-up read high;
+  sensor values at rest match the board's documentation; prngSeed, setPerlinWrap, transforms and particle
+  proximity follow the language reference.
+- **Smaller matches with firmware 4:** drop a pattern file anywhere to open it; the render mode in the header;
+  click the Edit preview to take it again; Save Changes; 10 autosaves; Vars Watch; LED type names; playlist
+  minimums; upgrade and restore notes; expander first pixel up to 65535 with a per-output warning.
+- **The Controls tab edits a firmware 4 Pixelblaze, as its own page does:**
+  - add, change and remove buttons, analog inputs, touch pads (with Calibrate) and rotary encoders, on any free
+    pin;
+  - give each input, remote key and OSC address bindings (power, brightness, speed, sequencer, palette, or the
+    playing pattern's sliders, toggles, buttons and colours);
+  - place inputs on the map by dragging pins;
+  - add remotes heard nearby;
+  - add custom OSC addresses.
+
+  Every change saves half a second later, in exactly the bytes firmware 4's page writes (checked against it on a
+  real unit), and live readings show as on its page.
+- **One statement above Patterns Sequencer says what is going on** (playing or paused, which pattern, where it came
+  from, what comes next and when), replacing three separate lines; the Patterns tab fills the window, with
+  dividers to share it.
+- **The Playlist tab** has no message line, as on firmware 4; results and errors show as a short note at the
+  bottom right.
+- **Settings > Pixels** keeps a typed count on an older Pixelblaze (it used to go back to the old number).
+- **Picking and playing work as on firmware 4, for the emulator and every Pixelblaze** (checked button by button
+  on a firmware 4.0 unit): clicking a saved pattern, or its Edit button, pauses a running playlist and leaves it on
+  its entry; clicking a playlist entry plays it and keeps playing or paused as it was; Play goes back to the
+  playlist's entry and gives it its full time again. The line under the buttons says why it's paused and what
+  plays ("Paused: playing "…", picked from Saved Patterns. Play goes back to entry 5 of 16, "…"."). On the
+  Playlist tab, clicking a clip plays that entry, and opening a song leaves the playhead where it was.
+- **Firmware 4 look, last gaps:** the Patterns tab's three columns can be widened or narrowed by dragging their
+  borders; the Playlist tab shows each pattern on the map (not as a strip); the Mapper's Current Pattern / Rainbow
+  switch works for a Pixelblaze too; Settings' Time zone is a drop-down list; the header has firmware 4's
+  brightness panel (click ☀: what decides the brightness, the limit and the output) and status menu (▾ at the
+  right: firmware, memory, storage, expansion, group sync, other Pixelblazes, Support Pixelblaze).
+- **WiFi on firmware 2.x:** the WiFi tab says how to change it (setup mode, from the unit's button), since the
+  firmware has no WiFi page while it's on your network.
+- **What a Pixelblaze plays shows at once:** the Patterns and Playlist tabs follow the pattern changes, pauses and
+  playlist moves the Pixelblaze announces, instead of a check every 15 seconds. A "Playing" or "Paused" word sits
+  next to the playback buttons, and the playing playlist entry has firmware 4's thin bar that runs down with its
+  time. Pause and Play show as soon as they're clicked, and Play goes back to the playlist if a pattern outside it
+  was picked meanwhile (on the emulator too). The emulator's Pause now holds the entry's time instead of starting
+  it again.
+- **Several quick playlist duration changes on a Pixelblaze** all stick (only the last one used to).
+- **A firmware 2.29 Pixelblaze** is no longer said to have no playlist, and Map from videos asks for firmware 2.29
+  or later, not 3.5.
+- **A Pixelblaze that turns a connection away** (its few connections taken, for example by its own page in a
+  browser) now says so in plain words.
+- **A pattern that stops itself on older firmware** on purpose (such as "Music Sequencer - for V3 ONLY") is no
+  longer said to use a function the firmware lacks.
+- **The network search no longer lists this computer** as a Pixelblaze that "couldn't be reached" (with WiFi and
+  Ethernet both connected), and a Pixelblaze that answers slowly once is asked again before it's called unreachable.
 
 ## 0.5.1 (2026-12-08)
 

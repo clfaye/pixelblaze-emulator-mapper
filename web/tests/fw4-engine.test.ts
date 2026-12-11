@@ -29,7 +29,7 @@ test('firmware 4 numbers are float32: no 16.16 wrapping, rounding to float32', (
   assert.equal(ev('1 / 65536 / 4'), 1 / 262144) // far below 16.16's smallest step
   assert.equal(ev('1 / 3'), Math.fround(1 / 3))
   assert.equal(ev('-7 % 3'), -1)
-  assert.equal(ev('2 ** 3'), 8)
+  assert.equal(ev('pow(2, 3)'), 8) // '**' doesn't compile on firmware 4 (see the syntax test below)
 })
 
 test('firmware 4 division by zero gives 0 (measured on 4.0); overflow goes to Infinity like float32', () => {
@@ -210,18 +210,19 @@ test('sound: agc, spectralFlux and a tempo from regular beats', () => {
     export var frequencyData = array(32), energyAverage = 0, spectralFlux = array(32)
     export var t = 0, c = 0, g = 0
     export function beforeRender(d) { t = tempo(); c = beatConfidence(); g = agc() }`)
-  // 50 frames a second, a beat every 20 frames: 150 BPM.
+  // The sensor's 40 frames a second, a beat every 16 frames: 150 BPM.
   for (let f = 1; f <= 400; f++) {
-    emu.sound = beats(f, 20)
-    emu.renderFrame(20)
+    emu.sound = beats(f, 16)
+    emu.renderFrame(25)
   }
   assert.ok(Math.abs((emu.getVar('t') as number) - 150) < 3, `tempo ${emu.getVar('t')}`)
   assert.ok((emu.getVar('c') as number) > 0.8)
   const g = emu.getVar('g') as number
   assert.ok(g > 1, `agc ${g}`)
+  // spectralFlux is scaled by agc, so it reads alike for loud and quiet music.
   // The last frame was a hit after a quiet one.
   const flux = emu.getVar('spectralFlux') as number[]
-  assert.ok(flux[0] > 0.3 && flux[20] < 0.01)
+  assert.ok(flux[0] > 0.3 * g && flux[20] < 0.01 * g, `flux ${flux[0]} ${flux[20]}`)
 })
 
 const round3 = (a: ArrayLike<number>) => Array.from(a).map((v) => Math.round(v * 1000) / 1000)
@@ -345,4 +346,120 @@ test('switching number mode reloads the pattern', () => {
   assert.equal(emu.getVar('out'), 32768)
   emu.setNumberMode('fw3')
   assert.equal(emu.getVar('out'), -32768)
+})
+
+test('firmware 4 refuses what its own compiler refuses, with its words', () => {
+  const fails = (src: string, msg: RegExp) =>
+    assert.throws(() => new PixelblazeEmulator({ numberMode: 'fw4' }).compile(src), msg, src)
+  fails('export function render(i) { var a = 2 ** 3 }', /operator '\*\*' is unsupported; use 'pow'/)
+  fails('let a = 1\nexport function render(i) {}', /'let' declarations are unsupported; use 'var'/)
+  fails('const a = 1\nexport function render(i) {}', /'const' declarations are unsupported/)
+  fails(
+    'var a = 1\nexport function render(i) { do { a-- } while (a > 0) }',
+    /unsupported statement \(DoWhileStatement\)/
+  )
+  fails('var a, b\nexport function render(i) { a = 1, b = 2 }', /comma \(sequence\) expressions are unsupported/)
+  // Measured on a 4.0 unit: these don't compile ("D14").
+  fails('var r = random()\nexport function render(i) {}', /'random' expects 1 argument\(s\), got 0/)
+  fails(
+    'export function beforeRender(d) { scale(2) }\nexport function render(i) {}',
+    /import 'scale' expects 2 argument\(s\), got 1/
+  )
+  fails(
+    'export function beforeRender(d) { scale3D(2) }\nexport function render(i) {}',
+    /import 'scale3D' expects 3 argument\(s\), got 1/
+  )
+  fails('var a = array(3)\nexport function render(i) { a.forEach() }', /'arrayForEach' expects 2 argument\(s\), got 1/)
+})
+
+test('details the documentation gives: prngSeed, setPerlinWrap, transforms, pins, proximity', () => {
+  // prngSeed returns the old seed (firmware 3 and 4).
+  const e3 = new PixelblazeEmulator({ numberMode: 'fw3' })
+  e3.load('export var a, b\na = prngSeed(5)\nb = prngSeed(7)')
+  assert.equal(e3.getVar('a'), 0)
+  assert.equal(e3.getVar('b'), 5)
+  // An idle input with a pull-up reads HIGH; a plain input LOW; an output reads back what was written.
+  const pins = run4(
+    'export var up, plain, out\npinMode(32, INPUT_PULLUP)\npinMode(33, INPUT)\npinMode(2, OUTPUT)\ndigitalWrite(2, HIGH)\n' +
+      'up = digitalRead(32)\nplain = digitalRead(33)\nout = digitalRead(2)'
+  )
+  assert.deepEqual([pins.getVar('up'), pins.getVar('plain'), pins.getVar('out')], [1, 0, 1])
+  // Up to 31 transforms: the 32nd and later are left out (40 small moves add up to 31 of them).
+  const moved = (n: number) => {
+    const e = run4(
+      `export var x\nexport function beforeRender(d) { resetTransform(); for (var k = 0; k < ${n}; k++) translate(0.01, 0) }\n` +
+        'export function render2D(i, a, b) { x = a }',
+      1,
+      [
+        [0, 0],
+        [1, 1],
+      ]
+    )
+    e.renderFrame(16)
+    return e.getVar('x') as number
+  }
+  assert.ok(Math.abs(Math.abs(moved(40) - moved(0)) - 0.31) < 1e-4, String(moved(40) - moved(0)))
+  // Proximity is the nearest particle's falloff.
+  const pr = run4(
+    'export var near\nvar p = particlesCreate(2, 1)\nparticlesX(p)[0] = 0.5; particlesRadius(p)[0] = 1\n' +
+      'particlesX(p)[1] = 0.6; particlesRadius(p)[1] = 0.2\nparticlesBuild(p)\nnear = particlesProximity(p, 0.62)'
+  )
+  assert.ok(Math.abs((pr.getVar('near') as number) - (1 - 0.0004 / 0.04)) < 1e-4, String(pr.getVar('near')))
+  // A board at rest: 1 g is 0.020 on z; an office's light about 0.06.
+  const sb = run4('export var light = -1, accelerometer = array(3)\nexport function render(i) {}')
+  sb.applySound({ frequencyData: new Array(32).fill(0), energyAverage: 0, maxFrequency: 0, maxFrequencyMagnitude: 0 })
+  assert.ok(Math.abs((sb.getVar('light') as number) - 0.06) < 1e-6)
+  assert.ok(Math.abs((sb.getVar('accelerometer') as number[])[2]! - 0.02) < 1e-6)
+})
+
+test('Inputs: a connected sensor board without sound, its readings, a Pico+ six-axis and input pins', () => {
+  const emu = run4(`
+    export var light = -1, accelerometer = array(3), analogInputs = array(5), sixAxis = array(6), frequencyData = array(32)
+    export var d = 0, a = 0, t = 0, pu = 0
+    export function beforeRender(delta) {
+      pinMode(4, INPUT_PULLUP); pinMode(33, ANALOG)
+      d = digitalRead(4); a = analogRead(33); t = touchRead(13); pu = digitalRead(5)
+    }`)
+  emu.renderFrame(16)
+  assert.equal(emu.getVar('light'), -1) // no sound, board on auto: not connected
+  emu.hardware.board = true
+  emu.hardware.light = 0.5
+  emu.hardware.analog = [0.1, 0.2, 0.3, 0.4, 0.5]
+  emu.hardware.sixAxis = [0, 0, 1, 10, 0, -20]
+  emu.hardware.pins.set(4, { digital: 0 }) // a button pressed to ground
+  emu.hardware.pins.set(33, { analog: 0.25 })
+  emu.hardware.pins.set(13, { touch: 0.75 })
+  emu.renderFrame(16)
+  assert.ok(Math.abs((emu.getVar('light') as number) - 0.5) < 1e-6)
+  assert.deepEqual(
+    (emu.getVar('analogInputs') as number[]).map((v) => Math.round(v * 10) / 10),
+    [0.1, 0.2, 0.3, 0.4, 0.5]
+  )
+  assert.deepEqual(emu.getVar('sixAxis'), [0, 0, 1, 10, 0, -20])
+  assert.equal(emu.getVar('d'), 0)
+  assert.equal(emu.getVar('a'), 0.25)
+  assert.equal(emu.getVar('t'), 0.75)
+  assert.equal(emu.getVar('pu'), 0) // pin 5 never set up: 0
+  // Without a board, a Pico+ fills the accelerometer from its own sensor at the board's scale.
+  emu.hardware.board = false
+  emu.renderFrame(16)
+  assert.ok(Math.abs((emu.getVar('accelerometer') as number[])[2] - 0.0202) < 1e-6)
+})
+
+test('the pattern sequencer functions reach the app’s sequencer', () => {
+  let next = 0
+  let pos = 2
+  const emu = run4(`
+    export var m = 0, p = 0, n = 0
+    export function beforeRender(delta) { m = sequencerGetMode(); p = playlistGetPosition(); n = playlistGetLength()
+      if (p == 2) { playlistSetPosition(0); sequencerNext() } }`)
+  emu.sequencer = {
+    next: () => next++,
+    mode: () => 2,
+    position: () => pos,
+    setPosition: (k) => (pos = k),
+    length: () => 5,
+  }
+  emu.renderFrame(16)
+  assert.deepEqual([emu.getVar('m'), emu.getVar('p'), emu.getVar('n'), pos, next], [2, 2, 5, 0, 1])
 })

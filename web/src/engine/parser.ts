@@ -165,7 +165,8 @@ export class Parser {
 
   varDecl(noSemi = false): Node {
     const line = this.cur.line
-    this.p++ // var / let / const
+    const kind = this.cur.v // var / let / const (firmware 4 and 3 refuse let and const: codegen.ts)
+    this.p++
     const decls: { name: string; init: Node | null }[] = []
     do {
       const name = this.ident()
@@ -173,7 +174,7 @@ export class Parser {
       decls.push({ name, init })
     } while (this.eat(','))
     if (!noSemi) this.semi()
-    return { k: 'Var', line, decls, exported: false }
+    return { k: 'Var', line, decls, exported: false, kind }
   }
 
   params(): string[] {

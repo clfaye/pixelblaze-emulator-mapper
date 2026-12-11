@@ -68,8 +68,7 @@ function row(d: DeviceInfo, connected: boolean, k: KnownDevices): DeviceRow {
     detail = `firmware ${d.firmware}: can't connect`
     usable = false
     problem = true
-  } else if (!d.supported) detail = `firmware ${d.firmware}: no playlist`
-  else detail = `firmware ${d.firmware}`
+  } else detail = `firmware ${d.firmware}`
   if (connected) {
     if (d.activeProgramName) detail += `, playing ${d.activeProgramName}`
     if (k.connectedError) {

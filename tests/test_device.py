@@ -114,7 +114,7 @@ def test_unsupported_page_says_what_to_do():
 
 
 def test_discovery_packets():
-    pkt = p.beacon_packet("192.168.1.20", 123)
+    pkt = p.beacon_packet("192.0.2.20", 123)
     assert p.parse_discovery(pkt) == p.BEACON
     assert p.parse_discovery(struct.pack("<III", p.TIME_SYNC, 1, 2)) == p.TIME_SYNC
     assert p.parse_discovery(b"\x01\x00\x00\x00" + bytes(8)) is None and p.parse_discovery(b"x") is None
@@ -638,20 +638,20 @@ class _FakeUdp:
 def test_search_leaves_out_this_computer_and_its_own_probe(monkeypatch):
     from pbmapper.device import client as dc
 
-    monkeypatch.setattr(dc, "_local_ip", lambda: "192.168.1.20")  # WiFi
-    monkeypatch.setattr(dc, "_local_ips", lambda: {"192.168.1.20", "192.168.1.30"})  # and Ethernet
+    monkeypatch.setattr(dc, "_local_ip", lambda: "192.0.2.20")  # WiFi
+    monkeypatch.setattr(dc, "_local_ips", lambda: {"192.0.2.20", "192.0.2.30"})  # and Ethernet
     monkeypatch.setattr(dc.socket, "socket", _FakeUdp)
     sync = struct.pack("<III", p.TIME_SYNC, 1, 2)
     _FakeUdp.sent = []
     _FakeUdp.answers = [
-        (lambda: _FakeUdp.sent[0], "192.168.1.30"),  # our probe, back over the other connection
-        (lambda: _FakeUdp.sent[0], "192.168.1.99"),  # our probe again, relayed from elsewhere
-        (lambda: sync, "192.168.1.125"),  # a Pixelblaze
-        (lambda: sync, "192.168.1.20"),
-        (lambda: struct.pack("<III", p.BEACON, 0, 0), "192.168.1.7"),  # a Pixelblaze's own beacon
-        (lambda: b"junk", "192.168.1.8"),
+        (lambda: _FakeUdp.sent[0], "192.0.2.30"),  # our probe, back over the other connection
+        (lambda: _FakeUdp.sent[0], "192.0.2.99"),  # our probe again, relayed from elsewhere
+        (lambda: sync, "192.0.2.125"),  # a Pixelblaze
+        (lambda: sync, "192.0.2.20"),
+        (lambda: struct.pack("<III", p.BEACON, 0, 0), "192.0.2.7"),  # a Pixelblaze's own beacon
+        (lambda: b"junk", "192.0.2.8"),
     ]
-    assert dc.discover(0.3) == ["192.168.1.7", "192.168.1.125"]
+    assert dc.discover(0.3) == ["192.0.2.7", "192.0.2.125"]
     assert len(_FakeUdp.sent) == 1 and p.parse_discovery(_FakeUdp.sent[0]) == p.BEACON
 
 
@@ -659,9 +659,9 @@ def test_local_addresses_include_the_outgoing_one(monkeypatch):
     from pbmapper.device import client as dc
 
     monkeypatch.setattr(dc, "_local_ip", lambda: "10.1.2.3")
-    monkeypatch.setattr(dc.socket, "getaddrinfo", lambda *_a: [(2, 2, 17, "", ("192.168.1.30", 0))])
-    monkeypatch.setattr(dc.socket, "gethostbyname_ex", lambda _h: ("pc", [], ["192.168.1.20"]))
-    assert dc._local_ips() == {"10.1.2.3", "192.168.1.20", "192.168.1.30"}
+    monkeypatch.setattr(dc.socket, "getaddrinfo", lambda *_a: [(2, 2, 17, "", ("192.0.2.30", 0))])
+    monkeypatch.setattr(dc.socket, "gethostbyname_ex", lambda _h: ("pc", [], ["192.0.2.20"]))
+    assert dc._local_ips() == {"10.1.2.3", "192.0.2.20", "192.0.2.30"}
 
 
 class _SlowOnce:
@@ -682,7 +682,7 @@ class _SlowOnce:
 def test_search_asks_a_slow_unit_twice(monkeypatch):
     import pbmapper.bridge as bridge
 
-    monkeypatch.setattr(bridge, "discover", lambda: ["192.168.1.125"])
+    monkeypatch.setattr(bridge, "discover", lambda: ["192.0.2.125"])
     _SlowOnce.tries = 0
     monkeypatch.setattr(bridge, "Pixelblaze", _SlowOnce)
     got = Api().device_find()
@@ -707,7 +707,7 @@ def test_search_does_not_ask_twice_when_refused(monkeypatch):
             tries.append(1)
             raise DeviceError("Couldn't reach a Pixelblaze at x (refused).") from ConnectionRefusedError()
 
-    monkeypatch.setattr(bridge, "discover", lambda: ["192.168.1.5"])
+    monkeypatch.setattr(bridge, "discover", lambda: ["192.0.2.5"])
     monkeypatch.setattr(bridge, "Pixelblaze", Refuses)
     assert "refused" in Api().device_find()[0]["error"] and len(tries) == 1
 
@@ -1351,6 +1351,41 @@ def test_firmware_2_has_a_shuffle_only_sequencer(fake):
     assert fake.config["sequencerEnable"] is False
 
 
+def test_a_slow_playlist_on_2_29_is_not_taken_for_no_playlist(fake):
+    # 2.29 has a playlist; when it doesn't arrive in time, say so instead of "this firmware has none".
+    fake.ver = "2.29"  # the fake sends no playlist on 2.x: here, one that didn't come in time
+    fake.config |= {"sequencerEnable": True}
+    with pytest.raises(DeviceError, match="in time"):
+        fake.client().playlist()
+
+
+def test_sending_a_map_waits_for_the_device_to_serve_it_back(fake, monkeypatch):
+    import pbmapper.bridge as bridge
+
+    monkeypatch.setattr(bridge, "MAP_CHECK_WAITS", (0.0, 0.0, 0.0, 0.0))
+    reads: list[int] = []
+    real = Pixelblaze.map_blob
+
+    def slow(self):  # the first two read-backs: nothing yet, then the old map
+        reads.append(1)
+        return None if len(reads) == 1 else b"old" if len(reads) == 2 else real(self)
+
+    monkeypatch.setattr(Pixelblaze, "map_blob", slow)
+    monkeypatch.setattr(bridge, "Pixelblaze", lambda address: fake.client())
+    assert Api().device_send_map("x", [[0, 0, 0], [1, 1, 1]], "fill", "[[0,0,0],[1,1,1]]") == 2
+    assert len(reads) == 3
+
+
+def test_a_map_that_cant_be_read_back_is_not_called_lost(fake, monkeypatch):
+    import pbmapper.bridge as bridge
+
+    monkeypatch.setattr(bridge, "MAP_CHECK_WAITS", (0.0, 0.0))
+    monkeypatch.setattr(Pixelblaze, "map_blob", lambda self: None)
+    monkeypatch.setattr(bridge, "Pixelblaze", lambda address: fake.client())
+    with pytest.raises(DeviceError, match="couldn't be checked"):
+        Api().device_send_map("x", [[0, 0, 0], [1, 1, 1]], "fill", "[[0,0,0],[1,1,1]]")
+
+
 def test_firmware_2_takes_maps_in_its_older_format(fake, monkeypatch):
     fake.ver = "2.23"
     fake.config |= {"sequencerEnable": False}
@@ -1475,3 +1510,147 @@ def test_osc_and_dmx_settings_are_checked(fake):
     for bad in ({"oscPort": 70000}, {"dmxProtocol": 3}, {"dmxStartChannel": 0}, {"dmxPersonality": 3}):
         with pytest.raises(ValueError):
             pb.set_settings(bad)
+
+
+def test_program_news_follows_the_announcements() -> None:
+    from pbmapper.device.live import program_news
+
+    # As firmware 4 sends it to every open connection when the playlist moves on (seen on the yard unit).
+    news = program_news(
+        {
+            "activeProgram": {"name": "Spinning plane (3D)", "activeProgramId": "kdM2"},
+            "sequencerMode": 2,
+            "runSequencer": True,
+            "playlist": {"position": 2, "id": "_defaultplaylist_", "ms": 90000, "remainingMs": 89993},
+        }
+    )
+    assert news == {
+        "activeProgramId": "kdM2",
+        "activeProgramName": "Spinning plane (3D)",
+        "mode": 2,
+        "running": True,
+        "position": 2,
+        "remainingMs": 89993.0,
+    }
+    # Frame-rate status and the getConfig settings answer say nothing about it.
+    assert program_news({"fps": 60.0, "mem": 100}) is None
+    assert program_news({"name": "PB", "pixelCount": 700, "sequencerMode": 2, "runSequencer": False}) is None
+    # Firmware 2.x: shuffling on or off.
+    assert program_news({"sequencerEnable": False}) == {"running": False}
+
+
+def test_a_full_older_pixelblaze_says_so() -> None:
+    from websockets.exceptions import InvalidMessage
+
+    from pbmapper.device.client import turned_away
+
+    try:
+        try:
+            raise EOFError("connection closed while reading HTTP status line")
+        except EOFError as cause:
+            raise InvalidMessage("did not receive a valid HTTP response") from cause
+    except InvalidMessage as e:
+        assert turned_away(e)
+    assert not turned_away(TimeoutError("timed out"))
+
+
+# The yard unit's Controls files as firmware 4.0 sent them (two analogs, a touch pad, a rotary, the board button's
+# binding), and the same after its own page added a Slider binding to Analog 0.
+_CONTROLS_FILES = {
+    11: "03",
+    12: "01",
+    13: "0101011001000000090000010000000000000000",
+    14: "0102020c01210000030032000010000001220000030032000010000003010c010000000d0032000010000004010401020402",
+}
+_ROUTES_WITH_SLIDER = "0101021001000000090000010000000000000000030000001200000000000000003f0000"
+
+
+def test_controls_files_round_trip_byte_for_byte() -> None:
+    from pbmapper.device import inputs
+
+    frames = {t: bytes.fromhex(h) for t, h in _CONTROLS_FILES.items()}
+    m = inputs.model(frames)
+    assert m["problems"] == []
+    assert m["inputs"]["analogs"][0]["source1"] == 33 and m["inputs"]["rotaries"][0]["source2"] == 4
+    assert inputs.pack(m) == frames
+    routes = bytes.fromhex(_ROUTES_WITH_SLIDER)
+    assert inputs.pack({"routes": inputs.model_routes(routes)})[13] == routes
+
+
+def test_controls_edits_are_written_as_the_page_writes_them() -> None:
+    from pbmapper.device import inputs
+
+    m = inputs.model({t: bytes.fromhex(h) for t, h in _CONTROLS_FILES.items()})
+    # A Slider binding on Analog 0 (source kind 3, method 18, value 0.5 as float32): the bytes firmware 4's page wrote.
+    m["routes"]["rows"].append(
+        {
+            "source": {"kind": 3, "key": 0, "slot": 0},
+            "method": {"kind": 18, "n": 0, "compOrOp": 0, "flags": 0},
+            "value": list(bytes.fromhex("0000003f0000")),
+        }
+    )
+    assert inputs.pack({"routes": m["routes"]})[13].hex() == _ROUTES_WITH_SLIDER
+    # The board button (button slot 0) is never written; a button in slot 1 leaves slot 0 as zeros.
+    m["inputs"]["buttons"] = [
+        None,
+        {
+            "sourceType": 1,
+            "source1": 13,
+            "invert": True,
+            "pullUp": True,
+            "pullDown": False,
+            "debounceMs": 30,
+            "holdMs100": 10,
+            "threshold": 0.5,
+        },
+    ]
+    body = inputs.pack({"inputs": m["inputs"]})[14]
+    assert body[:4] == bytes([1, 1, 2, 6]) and body[4:10] == bytes(6) and body[10:16] == bytes([1, 13, 3, 30, 10, 128])
+    # Empty remote slots in the middle keep their place; trailing ones are dropped.
+    rem = inputs.pack({"remotes": [None, {"mac": "aa:bb:cc:dd:ee:ff", "type": 1, "flags": 0}, None]})[12]
+    assert rem == bytes([1]) + bytes(8) + bytes.fromhex("aabbccddeeff") + bytes([1, 0])
+
+
+def test_firmware_4_archives_are_made_and_restored_as_its_page_does() -> None:
+    import base64
+
+    from pbmapper.device import archive
+
+    class Fake:
+        address = "pb"
+
+        def __init__(self) -> None:
+            self.files = {"/config.json": b"{}", "/x/abc": b"\x01\x02", "/index.html.gz": b"page"}
+            self.calls: list[str] = []
+
+        def _http(self, path: str, data: bytes | None = None, content_type: str | None = None) -> bytes:
+            self.calls.append(path)
+            if path == "/list":
+                return "".join(f"{n}\t{len(b)}\n" for n, b in self.files.items()).encode()
+            if path.startswith("/delete?path="):
+                import urllib.parse
+
+                self.files.pop(urllib.parse.unquote(path.split("=", 1)[1]), None)
+                return b""
+            if path == "/reboot":
+                return b""
+            return self.files[path]
+
+        def _upload(self, path: str, data: bytes) -> None:
+            self.calls.append(f"write {path}")
+            self.files[path] = data
+
+    pb = Fake()
+    a = archive.make_archive(pb)  # type: ignore[arg-type]
+    assert set(a["files"]) == {"/config.json", "/x/abc"}  # never the device's own pages
+    assert archive.check_archive(a) == {"kind": "pbb", "files": 2, "patterns": 1, "bytes": 4}
+    pb.files["/x/old"] = b"gone"
+    a["files"]["/x/new"] = base64.b64encode(b"new").decode()
+    archive.restore_archive(pb, a)  # type: ignore[arg-type]
+    assert "/x/old" not in pb.files and pb.files["/x/new"] == b"new" and pb.files["/config.json"] == b"{}"
+    assert "/delete?path=%2Fconfig.json" not in pb.calls  # config.json is kept until it is overwritten
+    assert pb.calls[-1] == "/reboot"
+    import pytest
+
+    with pytest.raises(ValueError, match=r"no /config.json"):
+        archive.check_archive({"files": {"/x/a": ""}})

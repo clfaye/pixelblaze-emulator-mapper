@@ -1,13 +1,13 @@
-// The "Pixelblaze preview" above the "Emulator preview" on the Patterns, Edit and Mapper tabs: the connected
-// Pixelblaze's live LEDs on its own map (or as a strip when it has none), drawn the way the emulator's are. Both
-// previews show at once, so there is nothing to switch and nothing to remember.
+// The "Pixelblaze preview" on the Patterns, Edit and Mapper tabs: the picked Pixelblaze's live LEDs on its own map
+// (or as a strip when it has none), drawn the way the emulator's are. It follows the header menu's pick
+// (target.ts): the tabs show it while a Pixelblaze is picked and the "Emulator preview" otherwise.
 
 import { CanvasView, type ViewOptions } from './canvasView.ts'
 import { connection } from './connection.ts'
 import { $, el } from './dom.ts'
 import { liveFrame } from './liveView.ts'
 import { MapPreview } from './mapPreview.ts'
-import { addPreview, updateViewButtons } from './runtime.ts'
+import { addPreview, rt, updateViewButtons } from './runtime.ts'
 
 export type PaneTab = 'patterns' | 'edit' | 'mapper'
 
@@ -108,7 +108,9 @@ export function drawDevicePreview(tab: PaneTab, opts: ViewOptions): void {
   if (!live || !g) return
   if (onMap) {
     const w = g.whole ?? { world: g.normMap!, count: g.pixels } // past the strip's end: the Unlit level
-    pane.map.draw(w.world, w.count, g.dims, g.ratio, Date.now(), live.colors)
+    // The Mapper's Rainbow switch (render.ts) shows the test rainbow on its map instead of its LEDs, as on firmware 4.
+    const rainbow = tab === 'mapper' && rt.mapShow === 'rainbow'
+    pane.map.draw(w.world, w.count, g.dims, g.ratio, Date.now(), rainbow ? undefined : live.colors)
   } else {
     pane.strip.setPoints(null, g.pixels) // the device's pixel count, in wiring order
     pane.strip.draw(live.colors, { ...opts, view: '1d' })

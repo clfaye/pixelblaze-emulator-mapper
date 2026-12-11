@@ -3,16 +3,19 @@
 // patterns to the playlist, set how long each plays, reorder, remove. Every change is written to the device
 // straight away.
 
-import { type DevicePlaylist, api, message } from './bridge.ts'
+import { type DevicePlaylist, type ProgramNews, api, message } from './bridge.ts'
 import { connection } from './connection.ts'
 import { $, el } from './dom.ts'
 import { playlistRow, setPlaylistCount } from './patternsTab.ts'
+import { pixelblazeEditorInfo, refreshStatus, setStatusSource } from './seqStatus.ts'
+import { programListeners } from './liveView.ts'
 import { PLAYLIST_MAX, moveItem } from './patternFilter.ts'
 import { setIcon } from './patternIcons.ts'
 import { onTargetChange, target } from './target.ts'
 import {
   deviceDeleteHooks,
   deviceList,
+  devicePickHooks,
   deviceListHooks,
   deviceRowExtras,
   libraryMenuExtras,
@@ -20,7 +23,7 @@ import {
   saveThere,
   setPlaylistAdder,
 } from './devicePatterns.ts'
-import { duration, sequencerLine } from './sequencerText.ts'
+import { type SequencerNow, duration } from './sequencerText.ts'
 
 export { duration }
 
@@ -31,6 +34,60 @@ let loadedFor = ''
 let loading = false
 let confirmClear = false
 let writing: Promise<unknown> = Promise.resolve()
+let readAt = 0 // when pl was last read or heard of (Date.now()): its remainingMs counts from then
+let heardAt = 0 // when the Pixelblaze last announced a change on the live view's connection
+let checkTimer = 0
+let picked: 'saved' | 'editor' | null = null // why something other than the playlist's entry plays
+
+/** Firmware 4: playing a saved pattern (picked, or opened in the editor) pauses the sequencer and leaves the
+ * playlist on its entry. Firmware 4 does that itself; older firmware doesn't, so the app pauses it. */
+async function onPick(id: string, why: 'saved' | 'editor'): Promise<void> {
+  const dev = connection.device()
+  if (!pl || !dev || pl.mode === 0) return
+  picked = pl.mode === 2 && pl.items[pl.position]?.id === id ? null : why
+  if (!pl.running) return render()
+  if (dev.level === 'v4') {
+    pl = stamp({ ...pl, running: false }) // it pauses itself; show it at once
+    return render()
+  }
+  await setSequencer(pl.noPlaylist ? { sequencerEnable: false } : { runSequencer: false }, '')
+}
+
+/** A playlist just read: note when (its remainingMs counts from then). */
+function stamp(p: DevicePlaylist): DevicePlaylist {
+  readAt = Date.now()
+  return p
+}
+
+/** The Pixelblaze announced a change (liveView.ts): follow it straight away. A new object, so the Playlist tab
+ * restarts its clock from it. */
+function hear(news: ProgramNews): void {
+  const dev = connection.device()
+  if (!pl || !dev || news.address !== dev.address) return
+  heardAt = Date.now()
+  pl = stamp({
+    ...pl,
+    mode: news.mode ?? pl.mode,
+    running: news.running ?? pl.running,
+    position: news.position ?? pl.position,
+    remainingMs: news.remainingMs ?? pl.remainingMs,
+    activeProgramId: news.activeProgramId ?? pl.activeProgramId,
+  })
+  render()
+}
+
+/** In case no announcement comes (no live view open, or a firmware that doesn't send them): read the playlist again
+ * just after the playing entry's time is up. */
+function scheduleCheck(): void {
+  window.clearTimeout(checkTimer)
+  if (!pl || !pl.running || pl.mode !== 2 || !pl.items.length || target() !== 'pixelblaze') return
+  const due = Math.max(3000, pl.remainingMs - (Date.now() - readAt) + 1500)
+  const asked = Date.now()
+  checkTimer = window.setTimeout(() => {
+    if (heardAt > asked) return // the live view told us already
+    void load().then(() => connection.refresh())
+  }, due)
+}
 
 /** Others told of what the playlist code says (the Playlist tab shows it too), and of every redraw. */
 export const devicePlaylistMessages: ((text: string, kind: '' | 'ok' | 'err') => void)[] = []
@@ -58,7 +115,7 @@ async function load(): Promise<void> {
   loading = true
   loadedFor = dev.address // also after a failure: Refresh tries again, the pattern list's updates don't
   try {
-    pl = await api().device_playlist(dev.address)
+    pl = stamp(await api().device_playlist(dev.address))
     say('')
   } catch (e) {
     say(message(e), 'err')
@@ -92,13 +149,21 @@ export function runDevicePlaylist(run: boolean): Promise<void> {
   return setSequencer({ sequencerMode: 2, runSequencer: true }, 'The Pixelblaze plays its playlist.')
 }
 
-function write(items: { id: string; ms: number }[], done: string, position?: number): Promise<unknown> {
+type Items = { id: string; ms: number }[]
+
+/** Write a list, or a change to the list (applied to the newest one when its turn comes, so quick edits in a row
+ * all stick instead of each one writing over the last from the list as it was drawn). */
+function write(items: Items | ((now: Items) => Items), done: string, position?: number): Promise<unknown> {
   const run = writing.then(async () => {
     const dev = connection.device()
     if (!dev) return
+    if (typeof items === 'function') {
+      if (!pl) return
+      items = items(pl.items)
+    }
     try {
       say('Saving the playlist on the Pixelblaze…')
-      pl = await api().device_set_playlist(dev.address, items, position ?? null)
+      pl = stamp(await api().device_set_playlist(dev.address, items, position ?? null))
       say(done, 'ok')
       await connection.refresh()
     } catch (e) {
@@ -154,8 +219,10 @@ export function addToPlaylist(id: string, name = nameOf(id) ?? 'pattern'): Promi
 async function jump(index: number): Promise<void> {
   const dev = connection.device()
   if (!dev || !pl) return
+  picked = null
   try {
-    pl = await api().device_playlist_position(dev.address, index)
+    pl = stamp(await api().device_playlist_position(dev.address, index))
+    connection.noteProgram({ address: dev.address, activeProgramId: pl.activeProgramId ?? undefined })
     say('') // the line under the buttons says what plays now
     await connection.refresh()
   } catch (e) {
@@ -168,6 +235,16 @@ async function jump(index: number): Promise<void> {
 async function setSequencer(values: Record<string, unknown>, done: string): Promise<void> {
   const dev = connection.device()
   if (!dev || !pl) return
+  // Show it at once (an older Pixelblaze takes a few seconds to answer); the read-back below corrects it.
+  const run = values.runSequencer ?? values.sequencerEnable
+  const left = pl.running ? Math.max(0, pl.remainingMs - (Date.now() - readAt)) : pl.remainingMs
+  pl = stamp({
+    ...pl,
+    mode: typeof values.sequencerMode === 'number' ? values.sequencerMode : pl.mode,
+    running: typeof run === 'boolean' ? run : pl.running,
+    remainingMs: left,
+  })
+  render()
   try {
     await api().device_set_settings(dev.address, values)
     say(done, 'ok')
@@ -180,8 +257,9 @@ async function setSequencer(values: Record<string, unknown>, done: string): Prom
 
 function setMode(mode: number): void {
   if (!pl) return
+  picked = null
   if (pl.noPlaylist) {
-    // Firmware 2.x: its sequencer only shuffles, on or off.
+    // Older firmware 2.x without a playlist: its sequencer only shuffles, on or off.
     void setSequencer(
       { sequencerEnable: mode === 1 },
       mode === 1 ? 'The Pixelblaze shuffles all its patterns.' : 'Sequencer off: it keeps playing the pattern it is on.'
@@ -229,8 +307,10 @@ async function step(dir: 1 | -1): Promise<void> {
 async function playOne(id: string): Promise<void> {
   const dev = connection.device()
   if (!dev) return
+  picked = null
   try {
     await api().device_play(dev.address, id)
+    connection.noteProgram({ address: dev.address, activeProgramId: id })
     say('')
     await connection.refresh()
   } catch (e) {
@@ -247,7 +327,6 @@ function currentIndex(p: DevicePlaylist, active: string | null | undefined): num
 
 function renderSequencer(): void {
   if (!document.getElementById('devSeqMode')) return
-  const dev = connection.device() // the heading's "on <name>" is targetLabel.ts's
   for (const b of document.querySelectorAll<HTMLButtonElement>('#devSeqMode button')) {
     const on = !!pl && Number(b.dataset.mode) === pl.mode
     b.classList.toggle('active', on)
@@ -276,19 +355,43 @@ function renderSequencer(): void {
   const fade = $<HTMLInputElement>('devFadeSecs')
   $('devFadeBox').hidden = typeof pl?.fadeSeconds !== 'number' || mode === 0
   if (document.activeElement !== fade) fade.value = String(pl?.fadeSeconds ?? 0)
-  const info = $('devSeqInfo')
-  if (!pl || !dev) {
-    info.textContent = ''
-    return
-  }
-  info.textContent = sequencerLine({
+  refreshStatus() // the statement above Patterns Sequencer (deviceStatus below)
+}
+
+/** What the Pixelblaze's sequencer is doing, for the statement above Patterns Sequencer (seqStatus.ts). Firmware 4
+ * keeps the playlist on its entry while a picked pattern plays. */
+function deviceStatus(): SequencerNow | null {
+  const dev = connection.device()
+  if (!pl || !dev || !connection.usable()) return null
+  const atEntry = pl.items[pl.position]
+  // The Pixelblaze editor's code plays: its unsaved run (an id of its own), or a name the device marks as the editor's.
+  const ed = pixelblazeEditorInfo()
+  const editorRun = !!ed?.runId && ed.runId === dev.activeProgramId
+  const editing = editorRun || /^Editor: /.test(dev.activeProgramName ?? '')
+  const next = pl.items.length ? pl.items[(pl.position + 1) % pl.items.length] : undefined
+  return {
+    who: dev.name,
     mode: pl.mode as 0 | 1 | 2,
     running: pl.running,
-    playing: dev.activeProgramName ?? '',
-    entry: currentIndex(pl, dev.activeProgramId),
+    playing: (dev.activeProgramName ?? '').replace(/^Editor: /, ''),
+    entry:
+      pl.mode === 2
+        ? atEntry && atEntry.id === dev.activeProgramId
+          ? pl.position
+          : -1
+        : currentIndex(pl, dev.activeProgramId),
     entries: pl.items.length,
     shuffleSeconds: pl.shuffleSeconds,
-  })
+    at: atEntry ? pl.position : -1,
+    atName: atEntry ? (nameOf(atEntry.id) ?? '') : '',
+    picked: editing ? 'editor' : (picked ?? undefined),
+    unsaved: editorRun ? true : editing ? ed?.unsaved : undefined,
+    nextName: next ? nameOf(next.id) : undefined,
+    leftMs:
+      pl.running && pl.mode === 2 && pl.remainingMs > 0
+        ? Math.max(0, pl.remainingMs - (Date.now() - readAt))
+        : undefined,
+  }
 }
 
 /** The Pixelblaze editor's Edit for a pattern (pbEditor.ts adds it to the pattern rows), if there is one. */
@@ -304,6 +407,7 @@ function editFor(id: string, name: string): (() => void) | null {
 let rowsMode = -1 // the sequencer mode the pattern rows were drawn for
 
 function render(): void {
+  scheduleCheck()
   for (const fn of devicePlaylistHooks) fn()
   const dev = connection.device()
   if (!dev || !connection.usable() || !document.getElementById('devPlName')) return
@@ -344,9 +448,11 @@ function render(): void {
     )
     return
   }
-  const items = pl.items
-  const activeIndex = currentIndex(pl, dev.activeProgramId)
-  const set = (next: { id: string; ms: number }[], done: string) => void write(next, done)
+  const now = pl
+  const items = now.items
+  // The entry the playlist is on stays outlined while a picked pattern plays, as on firmware 4.
+  const activeIndex = now.mode === 2 ? now.position : currentIndex(now, dev.activeProgramId)
+  const set = (change: (now: Items) => Items, done: string) => void write(change, done)
   items.forEach((item, k) => {
     const name = nameOf(item.id)
     const shown = name ?? (deviceList().length ? 'Unknown' : 'Loading…')
@@ -358,19 +464,27 @@ function render(): void {
         missing: !name,
         seconds: item.ms / 1000,
         active: k === activeIndex,
+        progress:
+          k === activeIndex && now.mode === 2
+            ? {
+                ms: item.ms,
+                remainingMs: now.running ? now.remainingMs - (Date.now() - readAt) : now.remainingMs,
+                running: now.running,
+              }
+            : undefined,
         list: box,
         onPlay: () => void jump(k),
         onSeconds: (v) =>
           set(
-            items.map((x, j) => (j === k ? { ...x, ms: Math.round(v * 1000) } : x)),
+            (now) => now.map((x, j) => (j === k && x.id === item.id ? { ...x, ms: Math.round(v * 1000) } : x)),
             `"${name ?? 'Entry'}" plays for ${duration(v * 1000)}.`
           ),
         badSeconds: () => say('Use 1 to 86400 seconds (24 hours).', 'err'),
         onEdit: name ? editFor(item.id, name) : null,
-        onMove: (from, to) => set(moveItem(items, from, to), 'Moved.'),
+        onMove: (from, to) => set((now) => moveItem(now, from, to), 'Moved.'),
         onRemove: () =>
           set(
-            items.filter((_, j) => j !== k),
+            (now) => now.filter((x, j) => !(j === k && x.id === item.id)),
             `Removed "${name ?? 'the missing pattern'}".`
           ),
       })
@@ -424,11 +538,25 @@ export function setupDevicePlaylist(): void {
   for (const b of document.querySelectorAll<HTMLButtonElement>('#devSeqMode button'))
     b.addEventListener('click', () => setMode(Number(b.dataset.mode)))
   $('devSeqPlay').addEventListener('click', () => {
-    if (pl && pl.mode !== 0)
-      void setSequencer(
-        pl.noPlaylist ? { sequencerEnable: !pl.running } : { runSequencer: !pl.running },
-        pl.running ? 'Paused: it stays on the pattern it is playing.' : 'Carrying on.'
+    if (!pl || pl.mode === 0) return
+    const starting = !pl.running
+    if (starting) picked = null
+    const dev = connection.device()
+    // As firmware 4's page does: playing again first goes back to the playlist's entry if something else plays
+    // (a picked pattern, or one open in the editor), then carries on.
+    const back =
+      starting && pl.mode === 2 && pl.items.length > 0 && !!dev && pl.items[pl.position]?.id !== dev.activeProgramId
+    const at = Math.min(pl.position, pl.items.length - 1)
+    if (back) {
+      pl = stamp({ ...pl, running: true }) // show Playing at once; the device takes a moment
+      render()
+    }
+    void (back ? jump(at) : Promise.resolve()).then(() =>
+      setSequencer(
+        pl?.noPlaylist ? { sequencerEnable: starting } : { runSequencer: starting },
+        starting ? 'Carrying on.' : 'Paused: it stays on the pattern it is playing.'
       )
+    )
   })
   $('devSeqNext').addEventListener('click', () => void step(1))
   $('devSeqPrev').addEventListener('click', () => void step(-1))
@@ -484,4 +612,7 @@ export function setupDevicePlaylist(): void {
     render() // the periodic check moves the "playing" mark
   })
   onTargetChange(() => render())
+  programListeners.push(hear)
+  setStatusSource('pixelblaze', deviceStatus)
+  devicePickHooks.push(onPick)
 }

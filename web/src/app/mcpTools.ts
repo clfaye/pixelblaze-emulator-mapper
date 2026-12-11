@@ -12,6 +12,7 @@
 // no tool takes a WiFi password (the user types it in the window). Deleting a pattern the AI didn't add asks too. A
 // map change by the AI can be undone from the Mapper.
 
+import { deviceScan } from './devicePanel.ts'
 import { api, message } from './bridge.ts'
 import { connection, deviceKey } from './connection.ts'
 import { syncControlInputs, controlKey } from './controls.ts'
@@ -22,6 +23,7 @@ import { reloadDevicePlaylist } from './devicePlaylist.ts'
 import { $, el } from './dom.ts'
 import { code, runEditor, setStatus, updateEditTitle, loadIntoEditor } from './editTab.ts'
 import { emuMode, setEmuFw4 } from './emuFirmware.ts'
+import { isTesting } from './patternKinds.ts'
 import { fw4Extras } from './fw4Controls.ts'
 import { liveFrame, reloadLiveMap, setSource } from './liveView.ts'
 import { paletteArg, paletteText, speedArg } from './mcpArgs.ts'
@@ -68,6 +70,7 @@ function patternInfo(p: SavedPattern): Record<string, unknown> {
     const x = t(p)
     if (x) tags.push(tagText(x))
   }
+  if (isTesting(p.name)) tags.push('Testing')
   return {
     id: p.id,
     name: p.name,
@@ -368,7 +371,9 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
   async check_pattern(a) {
     const source = str(a, 'source', true)
     const seconds = Math.max(0.1, Math.min(60, Number(a.seconds) || 3))
-    const scratch = new PixelblazeEmulator()
+    // The language of what it will run on: a firmware 4 Pixelblaze picked, or the emulator's mode.
+    const fw4 = onPixelblaze() ? connection.device()?.level === 'v4' : emuMode() === 'fw4'
+    const scratch = new PixelblazeEmulator({ numberMode: fw4 ? 'fw4' : 'fw3' })
     scratch.setPixelCount(state.settings.pixelCount)
     scratch.setMapMode(state.mapMode)
     scratch.setMap(rt.map)
@@ -633,6 +638,23 @@ const tools: Record<string, (a: Args) => Answer | Promise<Answer>> = {
     await api().device_run(dev.address, bytecode, p.name)
     await connection.refresh()
     return { text: `${dev.name} is playing "${p.name}" (not saved there).` }
+  },
+
+  async start_scan(a) {
+    const dev = device(true)
+    const px = a.pixels === undefined ? undefined : Math.round(Number(a.pixels))
+    if (px !== undefined && !(px >= 1 && px <= 20000)) fail('pixels must be a whole number from 1 to 20000.')
+    await mustAllow(
+      'device-play',
+      `Play the mapping scan pattern on ${dev.name}?`,
+      'The AI connector wants to start the Map from videos scan loop on your Pixelblaze (not saved there), so it can be filmed.'
+    )
+    return { text: await deviceScan.start(px) }
+  },
+
+  async stop_scan() {
+    device(true)
+    return { text: await deviceScan.stop() }
   },
 
   async save_to_device(a) {

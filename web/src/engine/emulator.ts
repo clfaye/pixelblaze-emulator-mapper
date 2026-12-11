@@ -10,6 +10,7 @@ import { overrideColor, paletteAt, paletteSet } from './palettes.ts'
 import { Parser } from './parser.ts'
 import { Particles } from './particles.ts'
 import { Perlin } from './perlin.ts'
+import type { BeatInfo } from './beatTracker.ts'
 import { SoundAnalysis } from './soundAnalysis.ts'
 
 /** A value inside a running pattern: a 16.16 number, an array, or a function (patterns are dynamically typed). */
@@ -28,8 +29,54 @@ interface CompiledPattern {
 
 export type PixelMap = number[][]
 
-const BOARD_LIGHT = 0.5
-const BOARD_ACCEL = [0, 0, 0.03]
+// A sensor board at rest in a lit room, as its documentation gives the units: light 300 lux (an office) reads about
+// 0.06; the accelerometer reads about 0.020 per g, so lying flat is 0.020 on z.
+const BOARD_LIGHT = 0.06
+const BOARD_ACCEL = [0, 0, 0.02]
+/** The sensor board's accelerometer reads about 0.020 per g (its documentation: 1 g 0.020, 3 g 0.057, 12 g 0.243). */
+export const BOARD_PER_G = 0.0202
+const SILENT_SOUND: SoundSensors = {
+  frequencyData: new Array<number>(32).fill(0),
+  energyAverage: 0,
+  maxFrequencyMagnitude: 0,
+  maxFrequency: 0,
+}
+
+/** What the emulated hardware gives patterns besides the sound (the Inputs tab sets these). */
+export interface EmuHardware {
+  /** The sensor board: 'auto' is connected while sound comes in (the PC's audio), as before the Inputs tab. */
+  board: 'auto' | boolean
+  /** The board's light sensor, 0..1 (300 lux reads about 0.06). */
+  light: number
+  /** The board's accelerometer in its own units (about 0.020 per g), x, y, z. */
+  accel: number[]
+  /** The board's analog inputs A0..A4, 0..1 (0 to 3.3 V). */
+  analog: number[]
+  /** A Pico+'s six-axis sensor: acceleration x, y, z in g, then rotation x, y, z in degrees per second; null: none. */
+  sixAxis: number[] | null
+  /** What input pins read: a digital level, an analog level (analogRead) and a touch level (touchRead). */
+  pins: Map<number, { digital?: number; analog?: number; touch?: number }>
+}
+
+export function defaultHardware(): EmuHardware {
+  return {
+    board: 'auto',
+    light: BOARD_LIGHT,
+    accel: [...BOARD_ACCEL],
+    analog: [0, 0, 0, 0, 0],
+    sixAxis: null,
+    pins: new Map(),
+  }
+}
+
+/** The app's sequencer, for the pattern sequencer functions (sequencerNext(), playlistGetPosition() ...). */
+export interface SequencerHost {
+  next(): void
+  mode(): number
+  position(): number
+  setPosition(n: number): void
+  length(): number
+}
 
 /** Sound values from a sensor board (or the PC's audio), as patterns see them. */
 export interface SoundSensors {
@@ -37,6 +84,8 @@ export interface SoundSensors {
   energyAverage: number
   maxFrequencyMagnitude: number
   maxFrequency: number // Hz
+  /** Beats the app's beat model (Beat This! Live) found in this frame's sound; absent without it. */
+  beat?: BeatInfo | null
 }
 
 export interface ControlInfo {
@@ -120,6 +169,10 @@ export class PixelblazeEmulator {
   renderFn: 'render3D' | 'render2D' | 'render' | null = null
   /** Like a connected sensor board: when set, exported sound variables get these each frame. */
   sound: SoundSensors | null = null
+  /** The rest of the emulated hardware: sensor board readings, a Pico+'s six-axis sensor, input pins. */
+  hardware: EmuHardware = defaultHardware()
+  /** The app's sequencer, when there is one (the functions return 0 without). */
+  sequencer: SequencerHost | null = null
   /** How numbers work ('fw3' 16.16 fixed point, 'fw4' float32); takes effect at the next load(). */
   numberMode: NumberMode
   /** Firmware 4 mode: global speed (0.2..5), scaling time() and the phasors. Ignored in firmware 3 mode. */
@@ -129,6 +182,9 @@ export class PixelblazeEmulator {
    * control: null off, -1 cycling through the enabled palettes, n the palette with id n (palettes.ts paletteSet).
    */
   paletteOverride: number | null = null
+  /** Firmware 4 mode: a palette's stops to recolour paint() and hsv() with instead of the override (the Palettes
+   * tab's preview tries palettes this way without touching the palette set or the pattern's controls). */
+  paletteStops: number[] | null = null
   /** Firmware 4's sound helpers (agc, tempo, beatConfidence, spectralFlux), updated each frame in fw4 mode. */
   readonly soundAnalysis = new SoundAnalysis()
   /** Firmware 4's placed inputs (buttons, analog, touch, rotary), fed by the page's Controls tab. */
@@ -150,10 +206,13 @@ export class PixelblazeEmulator {
   private patternMs = 0
   private frameNo = 0
   private phasors = new Map<number, { phase: number; at: number; sec: number }>()
-  private beatPhase = 0
-  private beatCount = 0
   private particles = new Particles()
   private prngSeedValue = 0
+  private xformCount = 0 // transforms applied since the last resetTransform (at most 31)
+  /** Pins as the pattern set them: mode (pinMode) and the level last written (digitalWrite). */
+  private pins = new Map<number, { mode: number; level: number }>()
+  /** Which read functions the pattern calls on each pin (for the Input emulator's Pins section). */
+  private pinReads = new Map<number, Set<'digital' | 'analog' | 'touch'>>()
 
   constructor(opts: EmulatorOptions = {}) {
     this.mapMode = opts.mapMode ?? 'contain'
@@ -184,6 +243,27 @@ export class PixelblazeEmulator {
     if (mode === this.numberMode && mode === this.loadedMode) return
     this.numberMode = mode
     if (this.source) this.load(this.source)
+  }
+
+  /** Pins as the pattern set them (for the Inputs tab): mode (pinMode) and the level last written. */
+  get pinStates(): ReadonlyMap<number, { mode: number; level: number }> {
+    return this.pins
+  }
+
+  /** How the running pattern reads each pin it has read so far: digitalRead, analogRead, touchRead. */
+  get pinReadsSeen(): ReadonlyMap<number, ReadonlySet<'digital' | 'analog' | 'touch'>> {
+    return this.pinReads
+  }
+
+  private notePinRead(pin: number, how: 'digital' | 'analog' | 'touch'): void {
+    let s = this.pinReads.get(pin)
+    if (!s) this.pinReads.set(pin, (s = new Set()))
+    s.add(how)
+  }
+
+  /** The code of the running pattern (as last loaded). */
+  get sourceCode(): string {
+    return this.source
   }
 
   /** The mode the running pattern was compiled for. */
@@ -236,10 +316,11 @@ export class PixelblazeEmulator {
     this.patternMs = 0
     this.frameNo = 0
     this.phasors.clear()
-    this.beatPhase = 0
-    this.beatCount = 0
     this.particles.reset()
     this.prngSeedValue = 0
+    this.xformCount = 0
+    this.pins.clear()
+    this.pinReads.clear()
     this.soundAnalysis.reset()
     this.inputs.resetEvents()
   }
@@ -334,7 +415,9 @@ export class PixelblazeEmulator {
     const one = fw4 ? 1 : ONE
     if (fw4) this.advanceFw4(deltaMs)
     try {
-      if (this.sound) this.applySound(this.sound)
+      const h = this.hardware
+      if (h.board === true || (h.board === 'auto' && this.sound)) this.applySound(this.sound ?? SILENT_SOUND)
+      this.applySixAxis(h.board === true || (h.board === 'auto' && !!this.sound))
       if (this.exportedFuncs.includes('beforeRender') && funcs.beforeRender) funcs.beforeRender(toNum(deltaMs))
       const fnName = this.renderFn
       if (!fnName) {
@@ -399,18 +482,10 @@ export class PixelblazeEmulator {
     this.frameNo++
     this.inputs.frame(this.timeMs)
     const speed = Math.max(SPEED_MIN, Math.min(SPEED_MAX, this.speed || 1))
-    const dtS = (deltaMs * speed) / 1000
     this.patternMs += deltaMs * speed
     const a = this.soundAnalysis
     a.update(this.sound, this.timeMs / 1000, deltaMs / 1000)
-    this.beatPhase += (dtS * a.tempo) / 60
-    // Line the beat up with the music once the tempo is trusted: an onset near a beat starts the beat there.
-    if (a.onset && a.confidence >= 0.5 && (this.beatPhase % 1 < 0.25 || this.beatPhase % 1 > 0.75))
-      this.beatPhase = Math.round(this.beatPhase)
-    while (this.beatPhase >= 1) {
-      this.beatPhase -= 1
-      this.beatCount++
-    }
+    a.advanceBeat(deltaMs / 1000) // the beat follows the music, not Speed
   }
 
   /**
@@ -484,11 +559,23 @@ export class PixelblazeEmulator {
     // Firmware 4: onset strength per bin.
     if (this.loadedMode === 'fw4' && vars.spectralFlux) vars.spectralFlux.set(this.soundAnalysis.flux.map(X))
     // The rest of the board. Many patterns check for a board with `export var light = -1` and
-    // `light != -1`, so a connected board must set these too: a medium-lit room, lying flat
-    // (about 1 g on z in the board's units) and nothing on the analog inputs.
-    if (vars.light) vars.light.set(X(BOARD_LIGHT))
-    if (vars.accelerometer) vars.accelerometer.set(BOARD_ACCEL.map(X))
-    if (vars.analogInputs) vars.analogInputs.set([0, 0, 0, 0, 0])
+    // `light != -1`, so a connected board must set these too: a lit room, lying flat (1 g on z) and nothing on the
+    // analog inputs. (The emulator counts a board as connected while it hears the PC's sound.)
+    const h = this.hardware
+    if (vars.light) vars.light.set(X(h.light))
+    if (vars.accelerometer) vars.accelerometer.set(h.accel.slice(0, 3).map(X))
+    if (vars.analogInputs) vars.analogInputs.set(h.analog.slice(0, 5).map(X))
+  }
+
+  /** A Pico+'s six-axis sensor, before each beforeRender(): sixAxis (g and degrees per second), and the
+   * accelerometer var at the sensor board's scale when no board is connected (its documentation). */
+  private applySixAxis(boardConnected: boolean): void {
+    const six = this.hardware.sixAxis
+    const vars = this.mod?.vars
+    if (!six || !vars) return
+    const { X } = conv(this.loadedMode)
+    if (vars.sixAxis) vars.sixAxis.set(six.slice(0, 6).map(X))
+    if (!boardConnected && vars.accelerometer) vars.accelerometer.set(six.slice(0, 3).map((g) => X(g * BOARD_PER_G)))
   }
 
   setVar(name: string, value: number | number[]): void {
@@ -609,6 +696,9 @@ export class PixelblazeEmulator {
     }
     const num = (v: PbValue): number => (typeof v === 'number' ? v : 0)
     const pushX = (m: Mat) => {
+      // "Up to 31 transformations can be applied" (the documentation): later ones are left out.
+      if (self.xformCount >= 31) return
+      self.xformCount++
       self.xform = matMul(m, self.xform)
     }
     const prng = () => {
@@ -699,8 +789,11 @@ export class PixelblazeEmulator {
       random: (max = one) => X(Math.random() * F(max)),
       prng: (max = one) => X(prng() * F(max)),
       prngSeed: (seed = 0) => {
+        // Returns the old seed, as the documentation says (firmware 3 and 4).
+        const old = self.prngSeedValue
+        self.prngSeedValue = seed
         self.prngState = seed | 0 || 0x2545f491
-        return 0
+        return old
       },
       // waveforms and time
       time: (interval = 0) => {
@@ -723,7 +816,8 @@ export class PixelblazeEmulator {
       perlinTurbulence: (x = 0, y = 0, z = 0, lac = 0, gain = 0, oct = 0) =>
         X(fbm(F(x), F(y), F(z), F(lac), F(gain), F(oct), 'turb')),
       setPerlinWrap: (x = 0, y = 0, z = 0) => {
-        const w = (v: number) => Math.max(1, Math.min(256, Math.floor(F(v)) || 256))
+        // Whole numbers from 2 to 256, as the documentation gives them (0 means no wrapping: 256).
+        const w = (v: number) => Math.max(2, Math.min(256, Math.floor(F(v)) || 256))
         self.perlin.wrap = [w(x), w(y), w(z)]
         return 0
       },
@@ -813,6 +907,7 @@ export class PixelblazeEmulator {
       },
       // 2D / 3D map transforms (applied to coordinates passed to render2D / render3D)
       resetTransform: () => {
+        self.xformCount = 0
         self.xform = ident()
         return 0
       },
@@ -889,18 +984,55 @@ export class PixelblazeEmulator {
       clockSecond: () => X(new Date().getSeconds()),
       clockWeekday: () => X(new Date().getDay() + 1),
       nodeId: () => 0,
-      pinMode: () => 0,
-      digitalWrite: () => 0,
-      digitalRead: () => 0,
-      analogRead: () => 0,
-      touchRead: () => 0,
-      sequencerNext: () => 0,
-      sequencerGetMode: () => 0,
-      playlistGetPosition: () => 0,
-      playlistSetPosition: () => 0,
-      playlistGetLength: () => 0,
+      // Pins with nothing wired to them: an input with a pull-up reads HIGH (1), as on the device (a button between
+      // the pin and ground reads LOW only while pressed); a pull-down or plain input reads LOW (0); an output reads
+      // back what was last written.
+      pinMode: (pin = 0, mode = 0) => {
+        const p = Math.trunc(F(pin))
+        self.pins.set(p, { mode: Math.trunc(F(mode)), level: self.pins.get(p)?.level ?? 0 })
+        return 0
+      },
+      digitalWrite: (pin = 0, v = 0) => {
+        const p = Math.trunc(F(pin))
+        const was = self.pins.get(p) ?? { mode: 0, level: 0 }
+        self.pins.set(p, { ...was, level: F(v) !== 0 ? 1 : 0 })
+        return 0
+      },
+      digitalRead: (pin = 0) => {
+        const p = Math.trunc(F(pin))
+        self.notePinRead(p, 'digital')
+        const st = self.pins.get(p)
+        if (st && st.mode & 2) return st.level ? one : 0 // OUTPUT
+        // What drives it: the Input emulator, or an input on that pin (its pull set up by the controller, as on
+        // firmware 4, even if the pattern never called pinMode).
+        const wired = self.hardware.pins.get(p)?.digital
+        if (wired !== undefined) return wired ? one : 0
+        if (!st) return 0
+        return st.mode & 4 ? one : 0 // PULLUP
+      },
+      analogRead: (pin = 0) => {
+        const p = Math.trunc(F(pin))
+        self.notePinRead(p, 'analog')
+        return X(clamp01(self.hardware.pins.get(p)?.analog ?? 0))
+      },
+      touchRead: (pin = 0) => {
+        const p = Math.trunc(F(pin))
+        self.notePinRead(p, 'touch')
+        return X(clamp01(self.hardware.pins.get(p)?.touch ?? 0))
+      },
+      sequencerNext: () => {
+        self.sequencer?.next()
+        return 0
+      },
+      sequencerGetMode: () => X(self.sequencer?.mode() ?? 0),
+      playlistGetPosition: () => X(self.sequencer?.position() ?? 0),
+      playlistSetPosition: (n = 0) => {
+        self.sequencer?.setPosition(Math.trunc(F(n)))
+        return 0
+      },
+      playlistGetLength: () => X(self.sequencer?.length() ?? 0),
     }
-    if (!fw4) return base
+    if (!fw4) return { ...base, readAdc: () => 0 } // firmware 2's analog read (nothing wired: 0)
     return { ...base, ...this.fw4Builtins(setColor, clamp01) }
   }
 
@@ -920,7 +1052,10 @@ export class PixelblazeEmulator {
     const ffrac = (v: number) => v - Math.floor(v)
     const rgbTmp = [0, 0, 0]
     /** The palette override's colour at v, or null when it's off. Cycling runs on real time (not the speed). */
-    const override = (v: number) => overrideColor(self.paletteOverride, self.timeMs, ffrac(v), rgbTmp)
+    const override = (v: number) =>
+      self.paletteStops
+        ? paletteAt(self.paletteStops, ffrac(v), rgbTmp)
+        : overrideColor(self.paletteOverride, self.timeMs, ffrac(v), rgbTmp)
     // Override in hsv(): hue picks the palette position, saturation blends from gray (white at full value) toward
     // the palette colour, value dims it.
     const hsvOver = (h: number, s: number, v: number): boolean => {
@@ -1019,10 +1154,9 @@ export class PixelblazeEmulator {
       phasorSec: (s: number, sec = 0, scale?: PbValue, phase?: PbValue) => site(s, per(sec), scale, phase),
       phasorMin: (s: number, min = 0, scale?: PbValue, phase?: PbValue) => site(s, per(min * 60), scale, phase),
       phasorHr: (s: number, hr = 0, scale?: PbValue, phase?: PbValue) => site(s, per(hr * 3600), scale, phase),
-      phasorBeat: (scale?: PbValue, phase?: PbValue) => phasor(scale, phase, self.beatPhase),
-      beat: (scale?: PbValue, phase?: PbValue) => phasor(scale, phase, self.beatPhase),
-      phasorBar: (scale?: PbValue, phase?: PbValue) =>
-        phasor(scale, phase, ((self.beatCount % 4) + self.beatPhase) / 4),
+      phasorBeat: (scale?: PbValue, phase?: PbValue) => phasor(scale, phase, self.soundAnalysis.beatPhase),
+      beat: (scale?: PbValue, phase?: PbValue) => phasor(scale, phase, self.soundAnalysis.beatPhase),
+      phasorBar: (scale?: PbValue, phase?: PbValue) => phasor(scale, phase, self.soundAnalysis.barPhase()),
       // sound
       agc: () => fr(self.soundAnalysis.agc),
       tempo: () => fr(self.soundAnalysis.tempo),

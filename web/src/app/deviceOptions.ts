@@ -2,18 +2,19 @@
 
 export type Opt = [string | number, string]
 
+// Firmware 4's names and order (its Settings > LEDs); 10 and 11 are firmware 4's only.
 export const LED_TYPES: Opt[] = [
   [0, 'No LEDs'],
+  [1, 'APA102 / SK9822 / DotStar - HDR'],
+  [7, 'NS108 - HDR'],
   [2, 'WS2812 / SK6812 / NeoPixel'],
-  [6, 'WS2816 HDR'],
-  [8, 'UCS5603 HDR'],
-  [9, 'UCS7604 8-bit with gamma'],
-  [1, 'APA102 / SK9822 / DotStar HDR'],
-  [7, 'NS108 HDR'],
+  [10, 'WS2812 alt driver (I2S, test)'],
+  [6, 'WS2816 - HDR'],
+  [8, 'UCS5603 - HDR'],
+  [9, 'UCS7604 8-bit w/ gamma'],
   [3, 'WS2801'],
   [5, 'Pixelblaze Output Expander'],
-  [10, 'WS2812 alt driver (I2S, test; firmware 4)'],
-  [11, 'Pixelblaze Output Expander v4, SPI (firmware 4)'],
+  [11, 'Pixelblaze Output Expander v4 - SPI'],
 ]
 export const COLOR_ORDERS = ['RGB', 'RBG', 'GRB', 'GBR', 'BRG', 'BGR', 'RGBW', 'GRBW', 'WRGB', 'WGRB']
 const CLOCKED_SPEEDS: Opt[] = [

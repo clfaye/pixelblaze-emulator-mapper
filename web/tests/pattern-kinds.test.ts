@@ -23,3 +23,22 @@ test('sound-reactive patterns use the sensor board variables', () => {
   assert.ok(!matchesKind(['1D'], '3D'))
   assert.ok(matchesKind([], 'All'))
 })
+
+test('Testing: test patterns by name (inputs and sensors, axes, the map, colours, the scan, pin finders)', async () => {
+  const { isTesting } = await import('../src/app/patternKinds.ts')
+  for (const n of [
+    'Input test - Buttons',
+    'Sensor test - Six-axis (Pico+)',
+    'Axis sweep test',
+    'Map coverage',
+    'Map Alignment Diagnostic',
+    'Mapper scan loop (700 px)',
+    'Test Pattern 2D',
+    'White test',
+    'Solid green (colour test)',
+    'Analog Wiggle Finder',
+  ])
+    assert.ok(isTesting(n), n)
+  for (const n of ['Aurora bands', 'Synchronized Random Numbers', 'Fast Palette Blending', 'Pride Progress', 'Contest'])
+    assert.ok(!isTesting(n), n)
+})

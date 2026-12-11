@@ -6,7 +6,9 @@
 import { deviceList } from './devicePatterns.ts'
 import { $, el } from './dom.ts'
 import { codeEditor, loadIntoEditor } from './editTab.ts'
-import { editOnDevice, pbEditorPreview, resizePbEditor } from './pbEditor.ts'
+import { editOnDevice, pbEditorPreview, resizePbEditor, retakePbPreview } from './pbEditor.ts'
+import { queuePreview } from './thumbs.ts'
+import { toast } from './toast.ts'
 import { activate, rt } from './runtime.ts'
 import { patternById, state } from './state.ts'
 import { onDevice, onTargetChange } from './target.ts'
@@ -87,6 +89,19 @@ function setupSearch(): void {
   })
 }
 
+/** Firmware 4: clicking the Preview picture takes it again. */
+function setupRetake(): void {
+  const emuSwatch = $('editSwatch')
+  emuSwatch.title = "The pattern's preview; click to take it again"
+  emuSwatch.addEventListener('click', () => {
+    if (rt.editingId) queuePreview(rt.editingId)
+    else toast('Save the pattern first: its preview is made when it is saved.', 'err')
+  })
+  const pbSwatch = $('pbEditSwatch')
+  pbSwatch.title = "The pattern's preview; click to take it again from the Pixelblaze's LEDs"
+  pbSwatch.addEventListener('click', () => void retakePbPreview())
+}
+
 const swatchUrls: Record<string, string> = {}
 function setSwatch(id: string, url: string): void {
   if (swatchUrls[id] === url) return
@@ -105,6 +120,7 @@ function updateBar(): void {
 }
 
 export function setupEditV4(): void {
+  setupRetake()
   setupSearch()
   // Ace needs telling when its box changes size (the window, the divider, a bar above it showing or hiding).
   const ro = new ResizeObserver(() => {

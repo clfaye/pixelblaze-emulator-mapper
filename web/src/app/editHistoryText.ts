@@ -12,7 +12,7 @@ export interface Draft {
   dismissed?: boolean // the user said no to restoring it
 }
 
-export const MAX_DRAFTS = 30
+export const MAX_DRAFTS = 10 // as firmware 4: "the last 10 auto-saves"
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR

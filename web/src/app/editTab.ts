@@ -53,7 +53,7 @@ export function updateEditTitle(): void {
   $('editTitle').textContent = p
     ? `${p.name}${rt.editDirty ? ' (unsaved)' : ''}`
     : `New Pattern${rt.editDirty ? ' (unsaved)' : ''}`
-  $('saveBtn').textContent = p ? 'Save' : 'Save New'
+  $('saveBtn').textContent = p ? 'Save Changes' : 'Save New'
   $('saveNewBtn').hidden = !p
 }
 
@@ -161,10 +161,14 @@ $('exportBtn').addEventListener('click', () => {
   )
 })
 $('openFile').addEventListener('click', () => $<HTMLInputElement>('fileInput').click())
-$<HTMLInputElement>('fileInput').addEventListener('change', async (e) => {
+$<HTMLInputElement>('fileInput').addEventListener('change', (e) => {
   const f = (e.target as HTMLInputElement).files?.[0]
   ;(e.target as HTMLInputElement).value = ''
-  if (!f) return
+  if (f) void openPatternFile(f)
+})
+
+/** Open a pattern file (.epe, .pbp, .js, .txt) in the emulator's editor, unsaved, and play it. */
+export async function openPatternFile(f: File): Promise<void> {
   let file
   try {
     file = await readPatternFile(f)
@@ -179,4 +183,4 @@ $<HTMLInputElement>('fileInput').addEventListener('change', async (e) => {
   updateEditTitle()
   emit(editorEvents.loaded)
   runEditor()
-})
+}

@@ -8,7 +8,7 @@
 import { connection } from './connection.ts'
 import { CanvasView } from './canvasView.ts'
 import { $, download, el } from './dom.ts'
-import { deviceList, deviceListHooks, devicePreview } from './devicePatterns.ts'
+import { deviceList, deviceListHooks, deviceMapThumb, devicePreview } from './devicePatterns.ts'
 import {
   devicePlaylistHooks,
   devicePlaylistLimit,
@@ -45,8 +45,9 @@ import {
   starts,
   totalMs,
 } from './playlistModel.ts'
-import { sequencerRunning, setSequencerPaused } from './patternsTab.ts'
+import { emulatorMapThumb, jumpToEntry, sequencerRunning, setSequencerPaused } from './patternsTab.ts'
 import { renderAll } from './render.ts'
+import { toast } from './toast.ts'
 import { activate, emu, previewMap, rt } from './runtime.ts'
 import { patternById, save, state } from './state.ts'
 import { onDevice, onTargetChange } from './target.ts'
@@ -186,10 +187,10 @@ let draft: Clip[] | null = null
 let plSeen: unknown = null
 let plSeenAt = 0
 
+/** As on firmware 4, there is no message line on this tab: results of what the user did and errors show as a short
+ * note at the bottom right; plain progress ("Reading …") isn't shown. */
 function say(text: string, kind: '' | 'ok' | 'err' = ''): void {
-  const m = $('pl4Msg')
-  m.textContent = text
-  m.className = 'small pl4-msg ' + (kind || 'muted')
+  if (kind) toast(text, kind)
 }
 
 const saveMarkers = () => storeJson(MARKERS_KEY, markers)
@@ -422,6 +423,17 @@ function followSong(): void {
   rt.seqStartedAt = performance.now() - at.offsetMs // so the sequencer's own timer agrees
 }
 
+/** Firmware 4's click on a clip: that entry plays now and the playhead and song go to its start; the sequencer
+ * keeps playing or stays paused, whichever it was. */
+function clickClip(index: number): void {
+  const list = clips()
+  if (!list[index]) return
+  headMs = starts(list)[index]!
+  song.seekMs(headMs)
+  if (onDevice()) void jumpDevicePlaylist(index)
+  else jumpToEntry(index)
+}
+
 function seek(ms: number): void {
   headMs = Math.max(0, ms)
   song.seekMs(headMs)
@@ -521,9 +533,7 @@ function renderClips(): void {
     block.style.width = `${Math.max(2, xOf(c.ms))}px`
     const name = nameOf(c.id)
     block.title = `${name}: ${clipSeconds(c.ms)}`
-    const url = previewOf(c.id)
-    const thumb = el('div', { cls: 'pl4-thumb' })
-    if (url) thumb.style.backgroundImage = `url("${url}")`
+    const thumb = mapThumb(c.id) ?? stripThumb(c.id)
     if (xOf(c.ms) < 90) thumb.style.width = `${Math.max(0, Math.min(64, xOf(c.ms) - 8))}px`
     const text = el(
       'div',
@@ -570,8 +580,23 @@ function renderBars(): void {
   $<HTMLButtonElement>('pl4Fit').disabled = !selected.size || !markers.length
   const name = $<HTMLInputElement>('pl4Name')
   if (document.activeElement !== name) name.value = loadJson<string>(nameKey(), '')
-  $('pl4AudioName').textContent = songName ? songName + (songHeard ? '' : ' (open it again to hear it)') : ''
+  $('pl4AudioName').textContent = songName ? songName + (songHeard ? '' : ' (open again to hear it)') : ''
   $('pl4AudioName').title = songHeard ? '' : 'Restored from an imported file: open the song again to hear it'
+}
+
+/** A pattern's picture on the target's map, as firmware 4's Playlist tab shows them (null: no 2D/3D map). */
+function mapThumb(id: string): HTMLElement | null {
+  const t = onDevice() ? deviceMapThumb(id) : emulatorMapThumb(id)
+  t?.classList.add('pl4-thumb')
+  return t
+}
+
+/** The strip picture (a 1D map, or a picture not made yet). */
+function stripThumb(id: string): HTMLElement {
+  const thumb = el('div', { cls: 'pl4-thumb' })
+  const url = previewOf(id)
+  if (url) thumb.style.backgroundImage = `url("${url}")`
+  return thumb
 }
 
 let listSig = ''
@@ -590,10 +615,7 @@ function renderPatternList(force = false): void {
   for (const p of pats) {
     const row = el('div', { cls: 'pl4-row' + (p.id === active ? ' active' : ''), title: 'Add it to the playlist' })
     row.draggable = true
-    const thumb = el('div', { cls: 'pl4-thumb' })
-    const url = previewOf(p.id)
-    if (url) thumb.style.backgroundImage = `url("${url}")`
-    row.append(thumb, el('span', { cls: 'pl4-rowname', textContent: p.name }))
+    row.append(mapThumb(p.id) ?? stripThumb(p.id), el('span', { cls: 'pl4-rowname', textContent: p.name }))
     row.addEventListener('click', () => addAt(p.id, clips().length))
     row.addEventListener('dragstart', (e) => {
       e.dataTransfer?.setData(DRAG_TYPE, p.id)
@@ -860,7 +882,8 @@ timeline.addEventListener('pointermove', (e) => {
   }
   if (!draft) return
   if (d.kind === 'resize') draft = resizeTo(draft, d.index, ms, snapPoints(), within, minMs())
-  else if (d.kind === 'roll') draft = rollTo(draft, d.index, ms, snapPoints(), within, minMs())
+  else if (d.kind === 'roll')
+    draft = rollTo(draft, d.index, ms, snapPoints(), within, Math.max(minMs(), 500)) // Alt-drag: 0.5 s at least (firmware 4)
   else if (d.kind === 'move') {
     if (!d.moved && Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 4) return
     d.moved = true
@@ -911,6 +934,7 @@ function endDrag(e: PointerEvent): void {
   const same = before.length === next.length && before.every((c, k) => c.id === next[k]!.id && c.ms === next[k]!.ms)
   if (same) {
     draft = null
+    if (d.kind === 'move' && !d.moved && !e.shiftKey && !e.ctrlKey && !e.metaKey) clickClip(d.index)
     render()
     return
   }
@@ -1008,8 +1032,7 @@ async function openSong(file: File): Promise<void> {
     const buffer = await song.load(await file.arrayBuffer())
     peaks = computePeaks(buffer.getChannelData(0), buffer.duration * 1000)
     songName = file.name
-    songHeard = true
-    headMs = 0
+    songHeard = true // the playhead stays where it was, as on firmware 4
     say(`${file.name}: ${clock(buffer.duration * 1000)}. Play it with ▷; add markers with m.`, 'ok')
   } catch {
     say(`Couldn’t read ${file.name} as audio. Try an MP3, WAV, OGG or M4A file.`, 'err')
@@ -1048,6 +1071,9 @@ async function importFile(file: File): Promise<void> {
   for (const it of f.items) {
     const id = ids.has(it.id) ? it.id : it.name ? byName.get(it.name.toLowerCase()) : undefined
     if (id) next.push({ id, ms: Math.max(minMs(), it.ms) })
+    // On a Pixelblaze an entry whose pattern isn't there stays, shown as "Unknown", as firmware 4 imports it; the
+    // emulator can only hold patterns it has.
+    else if (onDevice() && it.id) next.push({ id: it.id, ms: Math.max(minMs(), it.ms) })
     else missing.push(it.name ?? it.id)
   }
   const cut = next.length > limit() ? next.length - limit() : 0
@@ -1145,8 +1171,9 @@ export function setupPlaylistTab(): void {
   deviceListHooks.push(() => {
     if (onDevice()) render()
   })
+  // Only the Pixelblaze playlist code's errors (a failed save, say); its other messages belong to the Patterns tab.
   devicePlaylistMessages.push((text, kind) => {
-    if (onDevice() && text) say(text, kind)
+    if (onDevice() && text && kind === 'err' && rt.currentTab === 'playlist') say(text, kind)
   })
   requestAnimationFrame(tick)
 }

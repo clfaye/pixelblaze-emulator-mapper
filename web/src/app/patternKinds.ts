@@ -25,3 +25,10 @@ export function patternKinds(source: string): Kind[] {
 
 /** Does a pattern with these kinds show under this filter? ('All' shows everything.) */
 export const matchesKind = (kinds: Kind[], filter: Kind | 'All'): boolean => filter === 'All' || kinds.includes(filter)
+
+/** Patterns for testing a setup rather than for show: the Input emulator's tests, axis and map checks, test patterns,
+ * colour and white tests, the mapper's scan loop, pin finders. From the name, so a pattern of the user's joins by
+ * having "test" in its name. */
+const TESTING = /\btests?\b|\btesting\b|diagnostic|calibrat|scan loop|axis sweep|map coverage|wiggle finder|pin finder/i
+
+export const isTesting = (name: string): boolean => TESTING.test(name)

@@ -2,7 +2,7 @@
 // to keep open (Python makes a short connection per command), so "connected" means: this is the
 // device we use, and we last heard from it at refresh time. The choice is remembered.
 
-import { type DeviceInfo, api, message } from './bridge.ts'
+import { type DeviceInfo, type ProgramNews, api, message } from './bridge.ts'
 import { compileWithDevice } from './deviceCompiler.ts'
 import { compileProblem } from './firmwareText.ts'
 
@@ -94,6 +94,19 @@ export const connection = {
     lastError = ''
     window.clearInterval(poll)
     store(AUTO_KEY, '0') // don't reconnect by itself next time
+    emit()
+  },
+
+  /** The device announced a new playing pattern on the live view's connection: show it straight away instead of
+   * at the next 15-second check. */
+  noteProgram(news: ProgramNews): void {
+    if (!current || news.address !== current.address || !news.activeProgramId) return
+    if (current.activeProgramId === news.activeProgramId) return
+    current = {
+      ...current,
+      activeProgramId: news.activeProgramId,
+      activeProgramName: news.activeProgramName ?? nameOf?.(news.activeProgramId) ?? null,
+    }
     emit()
   },
 

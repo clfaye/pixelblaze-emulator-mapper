@@ -1,10 +1,17 @@
 // Redrawing the parts of the page that depend on what's playing.
 
-import { sequencerLine } from './sequencerText.ts'
+import type { SequencerNow } from './sequencerText.ts'
+import { refreshStatus, setStatusSource } from './seqStatus.ts'
 import { $, el } from './dom.ts'
 import { controlKey, rebuildAllControls } from './controls.ts'
-import { code } from './editTab.ts'
-import { kindsOf, renderPatternList, renderPlaylist, renderSeq, sequencerRunning } from './patternsTab.ts'
+import {
+  pickedBy,
+  renderPatternList,
+  renderPreviewPanel,
+  renderPlaylist,
+  renderSeq,
+  sequencerRunning,
+} from './patternsTab.ts'
 import { emu, rt } from './runtime.ts'
 import { patternById, state } from './state.ts'
 
@@ -40,31 +47,18 @@ $<HTMLInputElement>('mapShowRainbow').addEventListener('change', (e) => {
 let lastControlsSig = ''
 export function renderAll(): void {
   $('nowName').textContent = (rt.running ? '▶ ' : '⏸ ') + (rt.liveName || 'Nothing playing')
-  // The playing pattern's 1D / 2D / 3D / Sound tags at the left end of the row, as on the Pixelblaze's row above.
-  const source = rt.editorLive ? code.value : (patternById(state.activeId)?.source ?? '')
+  // The render mode in use (1D / 2D / 3D), as firmware 4's header shows the Pixelblaze's: which render function
+  // the emulator calls on this map.
+  const mode = emu.renderFn === 'render3D' ? '3D' : emu.renderFn === 'render2D' ? '2D' : emu.renderFn ? '1D' : ''
   const tags = $('emuNowTags')
-  tags.textContent = ''
-  for (const k of source ? kindsOf(source) : []) tags.append(el('span', { cls: 'tag kind k' + k, textContent: k }))
-  renderMapShow()
-  const mode = state.seqMode === 'off' ? 0 : state.seqMode === 'shuffle' ? 1 : 2
-  // The playlist position follows what plays (after a restart, or a pattern picked from the library), so the
-  // highlighted row, this line and Next agree.
-  if (!rt.editorLive && state.playlist[rt.playlistPos]?.id !== state.activeId) {
-    const at = state.playlist.findIndex((x) => x.id === state.activeId)
-    if (at >= 0) rt.playlistPos = at
+  if (tags.textContent !== mode) {
+    tags.textContent = ''
+    if (mode) tags.append(el('span', { cls: 'tag kind k' + mode, textContent: mode }))
   }
-  const pos = state.playlist[rt.playlistPos]?.id === state.activeId ? rt.playlistPos : -1
-  const seqText = sequencerLine({
-    mode,
-    running: sequencerRunning(),
-    playing: rt.editorLive ? '' : rt.liveName,
-    entry: rt.editorLive ? -1 : pos >= 0 ? pos : state.playlist.findIndex((x) => x.id === state.activeId),
-    entries: state.playlist.length,
-    shuffleSeconds: state.shuffleSeconds,
-    held: rt.editorLive ? 'the emulator editor’s code plays until you pick a pattern' : undefined,
-  })
-  $('seqInfo').textContent = seqText
+  renderMapShow()
+  refreshStatus() // the statement above Patterns Sequencer (emulatorStatus below)
   renderSeq()
+  renderPreviewPanel() // the Playing now headings (Patterns and Input emulator), whichever tab is open
   if (rt.currentTab === 'patterns') {
     renderPatternList()
     renderPlaylist()
@@ -75,3 +69,41 @@ export function renderAll(): void {
     rebuildAllControls()
   }
 }
+
+/** What the emulator's sequencer is doing, for the statement above Patterns Sequencer (seqStatus.ts). As on firmware
+ * 4, the playlist stays on its entry while a pattern picked from Saved Patterns (or the editor) plays, and Play
+ * goes back to the entry. */
+function emulatorStatus(): SequencerNow {
+  const mode = state.seqMode === 'off' ? 0 : state.seqMode === 'shuffle' ? 1 : 2
+  const atEntry = state.playlist[rt.playlistPos]
+  const pos = !rt.editorLive && atEntry?.id === state.activeId ? rt.playlistPos : -1
+  const running = sequencerRunning()
+  const elapsed = performance.now() - rt.seqStartedAt
+  const next = state.playlist.length ? state.playlist[(rt.playlistPos + 1) % state.playlist.length] : undefined
+  const leftMs =
+    !running || rt.editorLive
+      ? undefined
+      : mode === 2 && atEntry
+        ? atEntry.seconds * 1000 - elapsed
+        : mode === 1
+          ? state.shuffleSeconds * 1000 - elapsed
+          : undefined
+  return {
+    who: 'The emulator',
+    mode,
+    running,
+    playing: rt.editorLive ? '' : rt.liveName,
+    entry: mode === 2 ? pos : rt.editorLive ? -1 : state.playlist.findIndex((x) => x.id === state.activeId),
+    entries: state.playlist.length,
+    shuffleSeconds: state.shuffleSeconds,
+    held: rt.editorLive ? 'the emulator editor’s code plays; the sequencer waits until you pick a pattern' : undefined,
+    at: atEntry ? rt.playlistPos : -1,
+    atName: atEntry ? (patternById(atEntry.id)?.name ?? '') : '',
+    picked: pickedBy() ?? undefined,
+    editorName: rt.editorLive ? rt.liveName.replace(/^Editor: /, '') : undefined,
+    unsaved: rt.editorLive || pickedBy() === 'editor' ? rt.editDirty : undefined,
+    nextName: next ? (patternById(next.id)?.name ?? '') : undefined,
+    leftMs: leftMs !== undefined ? Math.max(0, leftMs) : undefined,
+  }
+}
+setStatusSource('emulator', emulatorStatus)

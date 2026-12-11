@@ -10,11 +10,17 @@ board's fixed-point code does, and values handed to patterns as fractions of 655
 ``LoopbackListener`` records what the default speaker is playing (WASAPI loopback, via the
 ``soundcard`` package), so the patterns follow the music playing on the PC. Nothing is recorded
 to disk or sent anywhere.
+
+``LiveBeats`` runs Beat This! Live (``pbmapper.beats``) on the same sound for firmware 4's beat
+functions: each frame sent to the page carries the beats found since the last one (``beat``).
+Without PyTorch the frames carry none and the emulator's built-in tracker takes over.
 """
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import queue
 import threading
 import warnings
 from collections.abc import Callable
@@ -82,21 +88,133 @@ class AutoLevel:
 
     The loudest recent level (fast to rise, ~10 s to fall back) is scaled so loud passages reach
     about ``TARGET_ENERGY`` energyAverage, roughly what a sensor board on line-in reads at full
-    volume. Near-silence isn't boosted beyond ``MAX_GAIN``, so hiss doesn't fill the bands.
+    volume. Near-silence isn't boosted beyond ``MAX_GAIN``, so hiss doesn't fill the bands. Nor is
+    anything boosted past the point where its recent peaks would clip: sparse sounds (a click, a kick
+    drum alone) have a low average, and clipping them would make loud and soft hits look the same.
     """
 
     TARGET_ENERGY = 0.06
     MAX_GAIN = 40.0
     RELEASE = 0.9975  # per frame (~39 a second): about 10 s to fall back
 
+    HEADROOM = 0.95  # the loudest recent sample may reach this much of full scale
+
     def __init__(self) -> None:
         self.peak = 0.0
+        self.sample_peak = 0.0
 
     def update(self, block: np.ndarray) -> float:
-        level = float(np.abs(np.asarray(block, dtype=np.float64)).mean())  # mean |sample|, 0..1
+        x = np.abs(np.asarray(block, dtype=np.float64))
+        level = float(x.mean())  # mean |sample|, 0..1
         self.peak = max(level, self.peak * self.RELEASE)
+        self.sample_peak = max(float(x.max(initial=0.0)), self.sample_peak * self.RELEASE)
         target = self.TARGET_ENERGY * 65536 / FULL_SCALE  # the same level as a 0..1 sample average
-        return float(np.clip(target / max(self.peak, 1e-6), 1.0 / self.MAX_GAIN, self.MAX_GAIN))
+        gain = min(target / max(self.peak, 1e-6), self.HEADROOM / max(self.sample_peak, 1e-6))
+        return float(np.clip(gain, 1.0 / self.MAX_GAIN, self.MAX_GAIN))
+
+
+class LiveBeats:
+    """Beat This! Live on a stream of mono sound at ``rate``: ``add`` sound, ``take`` the beats found.
+
+    Times count seconds of sound added. ``take(now)`` reports each new beat as how long before ``now``
+    it fell (``ago``), so the page can line its beat clock up however late the frame arrives.
+    """
+
+    def __init__(self, rate: int) -> None:
+        import soxr
+
+        from pbmapper.beats.live import RATE as MODEL_RATE
+        from pbmapper.beats.live import BeatStream
+
+        self.stream = BeatStream()
+        self._resample = soxr.ResampleStream(rate, MODEL_RATE, 1, dtype="float32")
+        self._lock = threading.Lock()
+        self._found: list[dict[str, Any]] = []
+
+    def add(self, mono: np.ndarray, end: float | None = None) -> None:
+        """Add sound; ``end`` is when it ends on the caller's clock (default: seconds of sound added)."""
+        from pbmapper.beats.live import RATE as MODEL_RATE
+
+        y = self._resample.resample_chunk(np.asarray(mono, dtype=np.float32))
+        beats = self.stream.feed(y)
+        # The model's clock counts the sound it was fed; line it up with the caller's at the end of this block
+        # (sound skipped while loading or dropped when behind would otherwise put the beats late).
+        offset = 0.0 if end is None else end - self.stream.fed / MODEL_RATE
+        with self._lock:
+            self._found += [
+                {
+                    "t": b.time + offset,
+                    "down": b.downbeat,
+                    "strength": round(b.strength, 3),
+                    "downStrength": round(b.down_strength, 3),
+                }
+                for b in beats
+            ]
+
+    def take(self, now: float) -> dict[str, Any]:
+        with self._lock:
+            found, self._found = self._found, []
+        return {
+            "events": [
+                {
+                    "ago": round(max(0.0, now - e["t"]), 4),
+                    "down": e["down"],
+                    "strength": e["strength"],
+                    "downStrength": e["downStrength"],
+                }
+                for e in found
+            ],
+            "prob": round(self.stream.beat_prob, 3),
+        }
+
+
+class BeatWorker:
+    """``LiveBeats`` on its own thread, so the model never holds up the sound frames.
+
+    The model loads in the background (PyTorch takes a second or two); until then, or if it can't
+    load, ``take`` returns None and the emulator uses its built-in tracker.
+    """
+
+    def __init__(self, rate: int) -> None:
+        self._rate = rate
+        self._queue: queue.Queue[tuple[np.ndarray, float] | None] = queue.Queue(maxsize=200)
+        self._beats: LiveBeats | None = None
+        self.error = ""
+        self._thread = threading.Thread(target=self._run, name="beat-this-live", daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        from pbmapper.beats.live import available
+
+        why = available()
+        if why:
+            self.error = f"Using the built-in beat tracker: {why}"
+            log.warning("%s", self.error)
+            return
+        try:
+            beats = LiveBeats(self._rate)
+        except Exception as e:  # a broken install: fall back
+            self.error = f"Using the built-in beat tracker: the beat model didn't load ({e})"
+            log.warning("%s", self.error)
+            return
+        log.info("beat tracker: Beat This! Live")
+        self._beats = beats
+        while (item := self._queue.get()) is not None:
+            beats.add(*item)
+
+    def add(self, mono: np.ndarray, end: float) -> None:
+        """Sound that ends at ``end`` seconds on the listener's clock."""
+        if self._beats is None:
+            return  # still loading (sound before that is skipped) or unavailable
+        # If the PC can't keep up, drop sound rather than fall ever further behind.
+        with contextlib.suppress(queue.Full):
+            self._queue.put_nowait((mono, end))
+
+    def take(self, now: float) -> dict[str, Any] | None:
+        return self._beats.take(now) if self._beats is not None else None
+
+    def stop(self) -> None:
+        self._queue.put(None)
 
 
 Feed = Callable[[dict[str, Any]], None]
@@ -116,6 +234,7 @@ class LoopbackListener:
         self.auto_gain = 1.0
         self.device = ""
         self.error = ""
+        self.beat_error = ""
 
     @property
     def running(self) -> bool:
@@ -137,6 +256,8 @@ class LoopbackListener:
     def _run(self) -> None:
         analyzer = SensorAnalyzer()
         leveller = AutoLevel()
+        beats = BeatWorker(self.CAPTURE_RATE)
+        captured = 0  # samples recorded, for the beats' timing
         keep = int(NEEDED * self.CAPTURE_RATE / RATE) + self.BLOCK  # ~80 ms of 48 kHz audio, plus a block
         while not self._stop.is_set():
             try:
@@ -158,10 +279,18 @@ class LoopbackListener:
                             buf = np.concatenate([buf, mono])[-keep:]
                             audio = resample_poly(buf, 5, 12)  # 48 kHz -> 20 kHz
                             self.auto_gain = leveller.update(audio[-HIGH_N:])
-                            self._feed(analyzer.analyse(audio, self.auto_gain * self.gain))
+                            frame = analyzer.analyse(audio, self.auto_gain * self.gain)
+                            captured += len(mono)
+                            beats.add(mono, captured / self.CAPTURE_RATE)
+                            found = beats.take(captured / self.CAPTURE_RATE)
+                            if found is not None:
+                                frame["beat"] = found
+                            self.beat_error = beats.error
+                            self._feed(frame)
             except Exception as e:  # device gone, no output device, driver trouble: retry
                 self.error = f"Can't listen to the PC's audio: {e}"
                 log.warning("%s", self.error)
                 self._stop.wait(2.0)
+        beats.stop()
         log.info("stopped listening")
         self.device = ""

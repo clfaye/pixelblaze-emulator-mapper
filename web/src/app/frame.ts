@@ -13,7 +13,17 @@ import { updateReadouts } from './controls.ts'
 import { setStatus } from './editTab.ts'
 import { tickSequencer } from './patternsTab.ts'
 import { renderAll } from './render.ts'
-import { editMapPreview, emu, mapPreview, patMapPreview, previewMap, rt, updateViewButtons, views } from './runtime.ts'
+import {
+  editMapPreview,
+  emu,
+  inpMapPreview,
+  mapPreview,
+  patMapPreview,
+  previewMap,
+  rt,
+  updateViewButtons,
+  views,
+} from './runtime.ts'
 import { state } from './state.ts'
 
 let last = performance.now()
@@ -60,7 +70,7 @@ export function frame(now: number): void {
   }
   const src = emu.colors
   if (display.length !== src.length) display = new Float32Array(src.length)
-  const k = state.brightness * state.settings.maxBrightness
+  const k = rt.power ? state.brightness * state.settings.maxBrightness : 0
   const from = rt.fadeFrom
   const t = from ? (now - rt.fadeStart) / (1000 * (state.fadeSeconds ?? 0)) : 1
   if (from && (t >= 1 || from.length !== src.length || !Number.isFinite(t))) rt.fadeFrom = null
@@ -77,13 +87,15 @@ export function frame(now: number): void {
   }
   // Every map point; those past the strip's end show at the Unlit level (Preview settings).
   const { world: mapWorld, count: mapCount } = previewMap()
-  if (rt.currentTab === 'edit' || rt.currentTab === 'patterns') {
+  if (rt.currentTab === 'edit' || rt.currentTab === 'patterns' || rt.currentTab === 'inputs') {
     // The emulator preview: a 2D/3D map shows like the device (the Mapper's renderer and camera, with the
     // pattern's colors); otherwise a strip.
     const [mapBox, stripBox, preview, strip] =
       rt.currentTab === 'edit'
         ? ['editMapBox', 'editStripBox', editMapPreview, views.edit]
-        : ['patMapBox', 'patStripBox', patMapPreview, views.patterns]
+        : rt.currentTab === 'inputs'
+          ? ['inpMapBox', 'inpStripBox', inpMapPreview, views.inputs]
+          : ['patMapBox', 'patStripBox', patMapPreview, views.patterns]
     const onMap = mapCount > 0 && emu.mapDims >= 2 && opts.view !== '1d'
     if ($(mapBox).hidden === onMap) {
       $(mapBox).hidden = !onMap
@@ -92,7 +104,7 @@ export function frame(now: number): void {
     }
     if (onMap) preview.draw(mapWorld, mapCount, emu.mapDims, rt.mapRatio, Date.now(), display)
     else strip.draw(display, opts)
-    drawDevicePreview(rt.currentTab, opts) // and the Pixelblaze's own LEDs above it
+    if (rt.currentTab !== 'inputs') drawDevicePreview(rt.currentTab, opts) // and the Pixelblaze's own LEDs above it
   } else if (rt.currentTab === 'videos') {
     drawScanPreview(Date.now()) // the map just built, on its own
   } else if (rt.currentTab === 'mapper') {

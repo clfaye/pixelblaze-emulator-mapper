@@ -25,6 +25,9 @@ def main() -> None:
 
     import PyInstaller.__main__
 
+    sep = ";" if sys.platform == "win32" else ":"
+    beats = ROOT / "src" / "pbmapper" / "beats"
+
     PyInstaller.__main__.run(
         [
             str(ROOT / "packaging" / "launch.py"),
@@ -36,7 +39,14 @@ def main() -> None:
             "--paths",
             str(ROOT / "src"),
             "--add-data",
-            f"{ui}{';' if sys.platform == 'win32' else ':'}ui",
+            f"{ui}{sep}ui",
+            # Beat This! Live: the ONNX model, its spectrogram filter and its licence, next to pbmapper/beats/live.py.
+            "--add-data",
+            f"{beats / 'beat_this_live.onnx'}{sep}pbmapper/beats",
+            "--add-data",
+            f"{beats / 'beat_this_live_mel.npz'}{sep}pbmapper/beats",
+            "--add-data",
+            f"{beats / 'LICENSE-beat_this.txt'}{sep}pbmapper/beats",
             "--collect-all",
             "webview",
             "--collect-all",

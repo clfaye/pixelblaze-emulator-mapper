@@ -5,7 +5,7 @@ Pixelblaze Emulator Mapper is a Python desktop app whose window shows a web UI.
 ```mermaid
 flowchart LR
   subgraph Window["Window (pywebview, WebView2 on Windows)"]
-    UI["web/src/app: emulator UI<br/>Patterns · Edit · Mapper · Settings<br/>· Map from videos"]
+    UI["web/src/app: the UI, laid out like firmware 4's page<br/>Patterns · Playlist · Palettes · Edit · Mapper<br/>· Controls · Settings · WiFi · Map from videos"]
     ENG["web/src/engine<br/>Pixelblaze language + runtime"]
     UI --> ENG
   end
@@ -108,17 +108,20 @@ two-view overlaps, with scale from the LED spacing, would remove this limit (see
 
 ## Talking to the Pixelblaze
 
-`device/` (protocol details in `protocol.py`, network in `client.py`), driven from the Mapper's *Connect* section
-(`web/src/app/devicePanel.ts`):
+`device/` (protocol details in `protocol.py`, network in `client.py`), driven from the header's upper-left menu
+(`web/src/app/header.ts`, `deviceBar.ts`, `deviceList.ts`; see *The UI* below):
 
 - **Finding it**: a UDP broadcast probe on port 1889, which every Pixelblaze answers, plus listening for their own
-  beacons. Then a websocket on port 81 for settings (`getConfig`), the pattern list and commands. Each operation
+  beacons. Every address of this computer is left out (with WiFi and Ethernet both up, the probe comes back on the
+  other one), and a unit that doesn't answer the first read in time is asked once more before it is listed as
+  unreachable. Then a websocket on port 81 for settings (`getConfig`), the pattern list and commands. Each operation
   uses its own short connection; holding one open for long upset the device in testing.
 - **Playing the scan pattern**: a Pixelblaze runs *bytecode*, made by the compiler inside its own web page. The app
   downloads that page (`/index.html.gz`), pulls out the compiler and runs it **in a sandboxed iframe**
   (`deviceCompiler.ts`: scripts only, no access to the app, its storage or the Python bridge). The bytecode is
   sent as `setCode` + `putByteCode` frames and runs without being saved, so the device's saved patterns are
-  untouched and *Stop scan* simply switches back. Needs firmware 3.5+ (the page layout the extraction expects).
+  untouched and *Stop scan* simply switches back. Firmware 2.x and 4 keep their compilers in their pages
+  differently (see *Firmware levels* below and AGENTS.md).
 - **Saved patterns**: listed with `listPrograms`; each is a "PBP" file at `/p/<id>` (`device/pbp.py`): a 36-byte
   header, then name, preview JPEG, bytecode, and the source as `{"main": ...}` compressed with LZString (our own
   implementation, byte-identical with the JavaScript library and with what the device stores). Saving sends
@@ -156,15 +159,16 @@ two-view overlaps, with scale from the LED spacing, would remove this limit (see
   pattern switch) steps down only briefly; a level that fails twice in 60 s is held off for 60 s, doubling to 5
   minutes. The page warns that the WiFi is slow 5 s after the first real step down, until the stream has run cleanly
   for 10 s. At 1 fps and still struggling for 15 s, or after 3 dropped connections in a minute, it pauses: it tries
-  again on its own every 3 minutes (`PAUSED_RETRY`), from the bottom, and the Resume button tries at once. While any other request runs (`client.busy()`) it asks for nothing. One websocket stays open only while a preview
-  shows the device. The preview draws those
+  again on its own every 3 minutes (`PAUSED_RETRY`), from the bottom, and the Resume button tries at once. While any
+  other request runs (`client.busy()`) it asks for nothing. The stream runs only while the Pixelblaze is picked in the
+  header menu (`liveView.ts`); with the emulator picked, only the 15-second status check talks to it. The preview draws those
   colours on the device's own map (its Mapper source, or the stored map if there is none; normalized with its Fill /
   Contain exactly as the emulator does the app's map), re-read after a map is sent, or as a strip with no map.
 - **One request at a time** (`client._turn`): every websocket and HTTP request to a device waits for the one
   before (a Pixelblaze has a small web server and a few websocket slots; several conversations at once knocked one
   off a weak WiFi link for 10-18 s). After connecting, the page loads the pattern previews (kept on disk per device
   under `device-patterns/`; a kept copy is used while the pattern keeps its name, Refresh downloads all again), then the map, then starts the live view (`web/src/app/deviceStartup.ts`, which also
-  drives the status line under the top bar).
+  drives the status line under the header).
 - **Connection log** (`device/connlog.py`): every websocket and HTTP request to a device gets a numbered log line
   when it ends: what it was for, time to connect, how long it lasted, how it ended, and how many other
   connections to the same device were open. A Pixelblaze has only a few websocket slots; this shows who used them.
@@ -178,12 +182,16 @@ two-view overlaps, with scale from the LED spacing, would remove this limit (see
   is `{"upgradeVersion": "check" | "update", "getUpgradeState": true}` (`upgradeState.code`: 1 checking, 2/7
   updating, 3 failed, 4 up to date, 5 update available, 6 done); status messages carry `fps`, `mem`, `exp`
   (expansion boards), `uptime` and storage, which the live view passes on.
-- **Firmware levels** (`DeviceInfo.level`): *full* for 3.5+; *basic* for 2.x (checked on 2.23). On 2.x the page
+- **Firmware levels** (`DeviceInfo.level`): *v4* for firmware 4 (everything, with its own pattern format; see
+  `AGENTS.md` and `docs/V4_PORT_PLAN.md` for what differs on the wire); *full* for 3.5 to 3.x; *basic* for 2.x
+  (checked on 2.23 and 2.29). On 2.x the page
   holds its compiler too, laid out differently (constants written plainly, no `hardwareVariant`: it is always an
   ESP8266; `protocol.compiler_env` handles both); saved patterns are the same PBP format, live code the same
   `setCode` + bytecode frames; maps are format 1 (`encode_map_v1`: one byte per coordinate, each axis stretched,
-  no Contain), sent as a type-8 frame and kept with `savePixelMap` (the device writes `/pixelmap.dat` itself). It
-  has no playlist (only `sequencerEnable`, shuffling all) and no `/wifistatus`, so those parts say they need 3.5.
+  no Contain), sent as a type-8 frame and kept with `savePixelMap` (the device writes `/pixelmap.dat` itself). 2.23
+  sends no playlist (only `sequencerEnable`, shuffling all); 2.29 answers `getPlaylist` like 3.x, accepts a new one
+  and plays it, so the app uses it. There is no `/wifistatus`, so WiFi changes and whole-device backups say they
+  need 3.5.
   Older units have very few websocket slots: the live view and one request at a time fit, a third connection
   doesn't.
 
@@ -208,17 +216,61 @@ app window.
   particles with a spatial grid (`particles.ts`) and placed inputs (none placed). Global speed and the palette
   override are kept per pattern like the device's reserved `__speed` / `__palette` controls (`app/fw4Controls.ts`).
   Firmware 3 mode is the default and bit-identical to before (`tests/fw3-regression.test.ts` hashes every built-in,
-  stock and example pattern's output). The top bar's Firmware 3 / 4 switch follows a connecting Pixelblaze
+  stock and example pattern's output). Firmware 4 mode's maths were checked against a real 4.0 unit
+  (`web/tests/fw4-measured.test.ts`: range and precision, rounding, bitwise, shifts, division by zero, phasors). The
+  header's Firmware 3 / 4 menu follows a connecting Pixelblaze, and a mode picked there by hand stays
   (`app/emuFirmware.ts`, `app/firmwareFollow.ts`); *Port to firmware 4…* on the Patterns tab (`app/portPanel.ts`,
   `app/portCheck.ts`) checks library patterns statically and by running them both ways.
 
-`web/src/app` is the UI. The desktop-only parts talk to Python through `bridge.ts`; the connected device is
-`connection.ts` (shown by `deviceBar.ts`, used by `devicePatterns.ts`, `deviceMaps.ts` and `devicePanel.ts`). There is one module per tab, `runtime.ts` holds the shared emulator and session state
-(`rt`), `state.ts` holds what is saved (localStorage), and `desktop.ts` is the Map from videos tab. Patterns, Edit
-and Mapper show the emulator and the connected Pixelblaze side by side: `devicePreviews.ts` draws the Pixelblaze
-preview above each emulator preview (from `liveView.ts`, which streams whenever a Pixelblaze is connected and one of
-those tabs is open), `pbEditor.ts` is the Pixelblaze editor and `deviceMaps.ts` the Pixelblaze pixel mapper. The Mapper
-preview (`mapPreview.ts`) reimplements the device's own preview renderer and camera.
+## The UI
+
+`web/src/app` is the UI, laid out like a Pixelblaze firmware 4 page: its header, its tabs and its daisyUI dark
+colours (the stylesheet is in `web/src/index.html`, a place for each tab). The desktop-only parts talk to Python
+through `bridge.ts`; `runtime.ts` holds the shared emulator and session state (`rt`), `state.ts` what is saved
+(localStorage; in the desktop app the library file too,
+`libraryFile.ts`), and `main.ts` wires the modules up.
+
+**The target.** A firmware 4 page shows its own device; this app has the emulator plus any Pixelblazes on the
+network, so the header's name is a menu that picks one, and every tab shows the one picked. `target.ts` holds that
+choice (`'emulator' | 'pixelblaze'`, with `onTargetChange` listeners) and has no page, so it is tested on its own.
+The app works on one Pixelblaze at a time: `connection.ts` is the connected one, and picking another disconnects it.
+
+- `header.ts`: the header (the name menu, the strip, brightness; a firmware 4 Pixelblaze's Speed and Palette). It
+  picks the Pixelblaze when a new one connects, and the emulator when the connection goes.
+- `deviceBar.ts`: the menu's Pixelblaze rows, *Find on this network* (also when the menu opens, at most once a
+  minute), the address box and *Disconnect*. `pickPixelblaze()` connects if needed and picks it; the AI connector's
+  `set_target` uses it too. `deviceList.ts` builds the rows (connected, found, seen this session, last used) and
+  their plain-words details, without a page.
+- `tabs.ts`: the tab list and switching. CSS hides the other target's parts (`.emu-only` / `.dev-only`, from
+  `body[data-target]`).
+
+**One module per tab**, each following the target:
+
+| Tab | Modules |
+|---|---|
+| Patterns | `patternsTab.ts` (sequencer, Saved Patterns and playlist: the emulator's side and the shared rows); `devicePatterns.ts`, `devicePlaylist.ts` (the Pixelblaze's side, the send icon, Select and send, the "on Pixelblaze, same / different" tag; logic in `librarySend.ts`); `patternFilter.ts` (search); `patternPreviews.ts` with `previewStore.ts` (previews on the map, kept between sessions in IndexedDB under a size cap); `patternShare.ts` (Share); `portPanel.ts` (Port to firmware 4); `playlistSync.ts` |
+| Playlist | `playlistTab.ts` (the timeline, the song and its markers); `playlistModel.ts` (its arithmetic and firmware 4's playlist file) |
+| Palettes | `palettesTab.ts`; `paletteList.ts` (the list, gradient bar, stop editor rules and SVG import). A firmware 4 Pixelblaze's list is read and written whole (`device/palettes.py`) |
+| Edit | `editTab.ts` (the emulator's editor), `pbEditor.ts` (the Pixelblaze's), `editV4.ts` (firmware 4's layout, Switch pattern), `editHistory.ts` (autosave drafts), `editGuards.ts`, `reference.ts` (the Preview / Reference side panel: ElectroMage's docs read from electromage.com by `src/pbmapper/docs.py`; `referenceLinks.ts`), `previewSettings.ts` |
+| Mapper | `mapperTab.ts` (the map editor and examples), `mapperViews.ts` (Default / Layout / Coordinates), `mapTables.ts`, `deviceMaps.ts` (the Pixelblaze's map), `mapPreview.ts`, `pixelWarning.ts` |
+| Controls | `controlsTab.ts`: the emulator's placed inputs, or a Pixelblaze's inputs, bindings, remotes, OSC and DMX (read by `device/inputs.py`, described by `deviceControls.ts`) |
+| Settings | `settingsTab.ts` (the emulator's settings and the App sub-tab); `deviceSettings.ts`, `deviceExtras.ts` (the Pixelblaze's) |
+| WiFi | `wifiTab.ts` |
+| Map from videos | `desktop.ts`; `devicePanel.ts` (its Pixelblaze steps); `scanPreview.ts`, `scanReport.ts` |
+
+`editMapperV4.ts` sets up the Edit and Mapper parts once at start. `v4sections.ts` gives the Settings and Controls
+tabs firmware 4's sub-tabs over one long column (a bar that sticks under the header; a click scrolls to a section,
+and scrolling lights the sub-tab of the section at the top) and its field layout (label above, grey hint below).
+
+**Firmware 4 parts:** `emuFirmware.ts` and `firmwareFollow.ts` (the emulator's mode), `fw4Controls.ts` (Speed and
+the palette override, kept per pattern as the reserved `__speed` / `__palette` controls), `portCheck.ts` and
+`portPanel.ts`, `fwBadges.ts` (which modes a library pattern compiles in), `paletteList.ts`, and for a Pixelblaze
+`pbControls.ts` (its Speed and Palette, with its controls) and `pbStrip.ts` (its power button).
+
+**The Pixelblaze's live LEDs** come from `liveView.ts`, streaming only while the Pixelblaze is picked; `pbStrip.ts`
+draws them in the header and `devicePreviews.ts` in the tabs' previews, on its own map. After connecting,
+`deviceStartup.ts` loads its pattern previews, then its map, then starts the live view, and drives the status line.
+The map preview (`mapPreview.ts`) reimplements the device's own preview renderer and camera.
 
 ## The AI connector
 
@@ -230,7 +282,10 @@ on/off, port and token). It checks the Host header, refuses browser Origins and 
 The tools run in the page, where the library, emulator and device connection live: `bridge.py` calls
 `window.pbMcp.call(id, name, args)` and waits for `mcp_result(id, json)`. `web/src/app/mcpTools.ts` implements them,
 including the in-window question before anything changes the Pixelblaze, the undo for its map changes, and the
-Settings card. `tests/test_mcp.py` checks the protocol, the HTTP gatekeeping and that every listed tool
+Settings card. The tools follow the target: `set_target` picks the Emulator or a Pixelblaze as the upper-left menu
+does (`pickPixelblaze()` in `deviceBar.ts`), `show_tab` opens any tab, and `capture_preview`, `get_pixel_colors`,
+`list_palettes` and `set_speed_palette` work on the picked one; `set_emulator_firmware` sets the emulator's mode.
+Tools that play a library pattern switch the app to the emulator first, where the user sees it. `tests/test_mcp.py` checks the protocol, the HTTP gatekeeping and that every listed tool
 has a handler.
 
 ## Testing

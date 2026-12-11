@@ -133,6 +133,35 @@ STAT_KEYS = ("fps", "mem", "exp", "renderType", "uptime", "storageSize", "storag
 OUTBOX_MAX = 20  # messages waiting to go out on the live connection (older ones are dropped first)
 
 
+def program_news(data: dict[str, Any]) -> dict[str, Any] | None:
+    """What a status message says about the playing pattern and the sequencer, or None if nothing.
+
+    A Pixelblaze tells every open connection when the pattern changes, the sequencer pauses or carries on, or the
+    playlist moves on (seen on firmware 4: ``{"activeProgram": {...}, "sequencerMode", "runSequencer", "playlist":
+    {"position", "remainingMs", ...}}``), so the page can follow it without asking. Keys: ``activeProgramId``,
+    ``activeProgramName``, ``mode``, ``running``, ``position``, ``remainingMs`` (only those the message has)."""
+    out: dict[str, Any] = {}
+    active = data.get("activeProgram")
+    if isinstance(active, dict) and active.get("activeProgramId"):
+        out["activeProgramId"] = str(active["activeProgramId"])
+        if isinstance(active.get("name"), str):
+            out["activeProgramName"] = active["name"]
+    if not out and "pixelCount" in data:
+        return None  # the settings answer to getConfig: the page reads those itself
+    if isinstance(data.get("sequencerMode"), int | float):
+        out["mode"] = int(data["sequencerMode"])
+    if isinstance(data.get("runSequencer"), bool):
+        out["running"] = data["runSequencer"]
+    elif isinstance(data.get("sequencerEnable"), bool):  # firmware 2.x: shuffling on or off
+        out["running"] = data["sequencerEnable"]
+    pl = data.get("playlist")
+    if isinstance(pl, dict) and isinstance(pl.get("position"), int | float):
+        out["position"] = int(pl["position"])
+        if isinstance(pl.get("remainingMs"), int | float):
+            out["remainingMs"] = float(pl["remainingMs"])
+    return out or None
+
+
 def preview_colors(frame: bytes) -> bytes | None:
     """The RGB bytes of a preview frame, or None if this isn't one."""
     if len(frame) < 4 or frame[0] != PREVIEW_FRAME:
@@ -434,11 +463,15 @@ class LiveView:
         on_status: StatusFeed | None = None,
         on_vars: VarsFeed | None = None,
         on_readouts: VarsFeed | None = None,
+        on_program: VarsFeed | None = None,
+        on_controls: VarsFeed | None = None,
     ) -> None:
         self._feed = feed
         self._on_status = on_status
         self._on_vars = on_vars
         self._on_readouts = on_readouts  # the playing pattern's showNumber / gauge values ({"getControls": "*"})
+        self._on_program = on_program  # the playing pattern and the sequencer changed (program_news)
+        self._on_controls = on_controls  # the Controls tab's live readings (inputStatus, remoteStatus, dmxStatus)
         # What the Pixelblaze says about itself in its status messages (fps, pattern memory, expansion boards,
         # uptime, storage), for the page's status line.
         self.device_stats: dict[str, Any] = {}
@@ -575,7 +608,12 @@ class LiveView:
             except Exception as e:  # unreachable, refused, dropped
                 outcome = f"failed: {e!r}"
                 failures += 1
-                self.error = f"Can't see the Pixelblaze's LEDs: {e}"
+                self.error = (
+                    "Can't see the Pixelblaze's LEDs: it turned the connection away (probably busy with another "
+                    "program, such as its own web page; a Pixelblaze takes only a few connections at once)."
+                    if device_client.turned_away(e)
+                    else f"Can't see the Pixelblaze's LEDs: {e}"
+                )
                 if (why := self.rate.dropped(time.monotonic())) is not None:
                     log.warning("live view of %s: %s", self.address, why)
             finally:
@@ -729,6 +767,12 @@ class LiveView:
                 readouts = (data.get("controls") or {}).get("*") if isinstance(data.get("controls"), dict) else None
                 if isinstance(readouts, dict) and self._on_readouts is not None:
                     self._on_readouts(readouts)
+                if self._on_controls is not None:
+                    got = {k: data[k] for k in ("inputStatus", "remoteStatus", "dmxStatus") if k in data}
+                    if got:
+                        self._on_controls({**got, "address": self.address})
+                if self._on_program is not None and (news := program_news(data)) is not None:
+                    self._on_program({**news, "address": self.address})
 
     def _judge(self, now: float) -> None:
         r = self.rate

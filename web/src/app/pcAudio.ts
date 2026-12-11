@@ -6,6 +6,7 @@
 import { api, isDesktop, message } from './bridge.ts'
 import { el } from './dom.ts'
 import { emu } from './runtime.ts'
+import { setBeatError, soundValuesPanel } from './soundValues.ts'
 import type { SoundSensors } from '../engine/emulator.ts'
 
 const ON_KEY = 'pbmapper:pcAudio'
@@ -62,15 +63,18 @@ async function setListening(next: boolean): Promise<void> {
   }
   refreshLabels()
   if (next) {
-    // The device name and any problem are known once recording has started.
-    window.setTimeout(() => {
-      void api()
-        .audio_status()
-        .then((st) => {
-          device = st.device
-          problem = st.error
-        })
-    }, 1500)
+    // The device name and any problem are known once recording has started; the beat model takes a few seconds
+    // longer to load.
+    for (const ms of [1500, 6000])
+      window.setTimeout(() => {
+        void api()
+          .audio_status()
+          .then((st) => {
+            device = st.device
+            problem = st.error
+            setBeatError(st.beatError ?? '')
+          })
+      }, ms)
   }
 }
 
@@ -116,10 +120,9 @@ export function audioTick(): void {
       ? problem
       : !on
         ? 'PC audio off: sound-reactive patterns use their own defaults, as with no sensor board.'
-        : `${patternHears ? 'This pattern hears' : 'Listening to'} the PC’s audio${where}` +
-          (patternHears ? '' : ' (this pattern doesn’t use sound)') +
-          // The changing reading on a line of its own, so the line above doesn't jump around.
-          (s.maxFrequency ? `\nPeak ${Math.round(s.maxFrequency)} Hz` : '\nSilent')
+        : // Two lines: where the sound comes from, then whether this pattern uses it (readings: Sound values).
+          `${patternHears ? 'This pattern hears' : 'Listening to'} the PC’s audio${where}` +
+          (patternHears ? '' : '\n(this pattern doesn’t use sound)')
     b.label.className = 'small ' + (problem ? 'err' : 'muted')
     b.label.style.whiteSpace = 'pre-line'
   }
@@ -152,7 +155,8 @@ export function setupPcAudio(): void {
     host.append(
       canvas,
       el('div', { cls: 'audiorow' }, toggle, el('span', { cls: 'small muted', textContent: 'Sensitivity' }), slider),
-      label
+      label,
+      soundValuesPanel()
     )
     host.hidden = false
     bars.push({ canvas, label, toggle, slider })

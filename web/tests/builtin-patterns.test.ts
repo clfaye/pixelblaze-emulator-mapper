@@ -10,8 +10,10 @@ import type { SoundSensors } from '../src/engine/emulator.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const bundle = JSON.parse(readFileSync(join(here, '../src/app/builtinPatterns.json'), 'utf8')) as {
-  patterns: { id: string; name: string; source: string }[]
+  patterns: { id: string; name: string; source: string; set?: string }[]
 }
+/** The original built-ins (the Input emulator's test patterns are tested in input-test-patterns.test.ts). */
+const looks = bundle.patterns.filter((p) => !p.set)
 
 // A test map: N points spread evenly over a unit sphere (golden-angle spiral), y up.
 const N = 300
@@ -64,8 +66,8 @@ test('the bundled patterns are exactly the files in patterns/builtin', () => {
 })
 
 test('every built-in pattern runs on a 3D map and lights it', () => {
-  assert.equal(bundle.patterns.length, 6)
-  for (const p of bundle.patterns) {
+  assert.equal(looks.length, 6)
+  for (const p of looks) {
     const emu = new PixelblazeEmulator()
     emu.setPixelCount(N)
     emu.setMap(MAP)

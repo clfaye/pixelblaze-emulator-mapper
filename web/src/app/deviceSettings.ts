@@ -5,7 +5,7 @@
 // straight away, as its own page does; changes that take control away from this app ask first. Its WiFi is on the
 // WiFi tab (wifiTab.ts).
 
-import { type BackupSummary, type DeviceInfo, api, message } from './bridge.ts'
+import { type ArchiveSummary, type BackupSummary, type DeviceInfo, api, message } from './bridge.ts'
 import { connection, needsNewerFirmware } from './connection.ts'
 import { $, el } from './dom.ts'
 import { state } from './state.ts'
@@ -401,6 +401,18 @@ function control(f: Field, ask: HTMLElement): HTMLElement {
     })
     return s
   }
+  if (f.kind === 'timezone') {
+    // A drop-down list of the time zones, as on firmware 4 (blank: none set).
+    const intl = Intl as unknown as { supportedValuesOf?: (k: string) => string[] }
+    const zones = intl.supportedValuesOf?.('timeZone') ?? []
+    const s = el('select', { id })
+    s.append(el('option', { value: '', textContent: '' }))
+    for (const z of zones) s.append(el('option', { value: z, textContent: z }))
+    if (v && !zones.includes(String(v))) s.append(el('option', { value: String(v), textContent: String(v) }))
+    s.value = String(v ?? '')
+    s.addEventListener('change', () => save(f, s.value, ask))
+    return s
+  }
   const input = el('input', { id })
   if (f.kind === 'number' || f.kind === 'percent') {
     input.type = 'number'
@@ -410,10 +422,6 @@ function control(f: Field, ask: HTMLElement): HTMLElement {
   } else if (f.kind === 'time') input.type = 'time'
   else {
     input.type = 'text'
-    if (f.kind === 'timezone') {
-      input.setAttribute('list', 'devTimezones')
-      input.placeholder = 'e.g. America/Chicago'
-    }
   }
   if (f.placeholder) input.placeholder = f.placeholder
   input.value = String(v ?? '')
@@ -510,7 +518,11 @@ function buildSections(): void {
   }
 }
 
+/** Told whenever the Pixelblaze's settings were read or changed (followerMode.ts follows leaderId). */
+export const settingsListeners: (() => void)[] = []
+
 function renderForm(): void {
+  for (const fn of settingsListeners) fn()
   const connected = Object.keys(values).length > 0
   for (const [, , fields] of SECTIONS)
     for (const f of fields) {
@@ -559,6 +571,62 @@ function busy(on: boolean): void {
   for (const b of $('devBackupCard').querySelectorAll('button')) b.disabled = on
 }
 
+/** Firmware 4's restore of an archive (.pbb): everything on the device is replaced, as its page does it. */
+export function showArchiveRestore(dev: DeviceInfo, sum: ArchiveSummary): void {
+  const slot = $('devBackupSlot')
+  slot.textContent = ''
+  const box = el('div', { cls: 'backupsum v4box' })
+  const name = sum.path.split(/[\\/]/).pop() ?? sum.path
+  box.append(
+    el('div', {
+      textContent: `${name}: ${sum.files} files, ${sum.patterns} pattern${sum.patterns === 1 ? '' : 's'}, ${Math.round(sum.bytes / 1024).toLocaleString()} KB.`,
+    }),
+    el('p', {
+      cls: 'v4hint warn',
+      textContent:
+        `Every pattern and setting on ${dev.name} is deleted and replaced with the archive's. Do not power the ` +
+        'device off while this runs; the device restarts when it is done.',
+    }),
+    el('p', {
+      cls: 'v4hint',
+      textContent:
+        'WiFi credentials are not in an archive, so the device may need to be put back on the network afterwards.',
+    })
+  )
+  if (dev.level !== 'v4')
+    box.append(
+      el('p', { cls: 'v4hint err', textContent: `Archives are firmware 4's; ${dev.name} runs ${dev.firmware}.` })
+    )
+  const go = el('button', { cls: 'btn danger', type: 'button', textContent: 'Delete everything and restore' })
+  go.disabled = dev.level !== 'v4'
+  const cancel = el('button', { cls: 'btn', type: 'button', textContent: 'Close' })
+  cancel.addEventListener('click', () => (slot.textContent = ''))
+  go.addEventListener('click', async () => {
+    const ok = await confirmInline(
+      box,
+      `Really delete everything on ${dev.name} and restore ${name}?`,
+      'Delete everything'
+    )
+    if (!ok) return
+    busy(true)
+    progressBar!.hidden = false
+    try {
+      await api().device_archive_restore(dev.address)
+      progressText!.textContent = `Restored. ${dev.name} is restarting; it comes back in a few seconds.`
+      progressText!.className = 'small ok'
+      slot.textContent = ''
+    } catch (e) {
+      progressText!.textContent = `Restore stopped: ${message(e)}`
+      progressText!.className = 'small err'
+    } finally {
+      progressBar!.hidden = true
+      busy(false)
+    }
+  })
+  box.append(el('div', { cls: 'v4btns' }, go, cancel))
+  slot.append(box)
+}
+
 function showRestore(dev: DeviceInfo, sum: BackupSummary): void {
   const slot = $('devBackupSlot')
   slot.textContent = ''
@@ -584,7 +652,7 @@ function showRestore(dev: DeviceInfo, sum: BackupSummary): void {
       'patterns',
       convert
         ? `Patterns (${sum.patterns.length}), made for ${family(!!sum.patternsFw4)}: compiled again for ${dev.name} (${family(isFw4)}), then added or replaced; nothing is deleted`
-        : `Patterns (${sum.patterns.length}), added or replaced; nothing is deleted`,
+        : `Patterns (${sum.patterns.length}), added or replaced; nothing is deleted (unlike a firmware 4 archive's restore, which replaces everything)`,
     ],
   ]
   const ticks: Record<string, HTMLInputElement> = {}
@@ -672,22 +740,49 @@ function renderBackup(dev: DeviceInfo): void {
     )
     return
   }
+  // Firmware 4: its own archive (.pbb), as its page makes it; this app's backup (every firmware, and the one that can
+  // move patterns between firmware 3 and 4) as a second choice.
+  const fw4 = dev.level === 'v4'
   const backup = el('button', { cls: 'btn primary', type: 'button', textContent: 'Download backup archive' })
+  const appBackup = el('button', { cls: 'btn', type: 'button', textContent: 'Download app backup (.json)' })
+  appBackup.hidden = !fw4
   const restore = el('button', { cls: 'btn danger', type: 'button', textContent: 'Restore from backup' })
   progressText = el('span', { cls: 'small muted' })
   progressBar = el('progress', { cls: 'devprogress', max: 1, value: 0, hidden: true })
   card.append(
-    el('div', { cls: 'v4btns' }, backup, restore, progressText),
+    el('div', { cls: 'v4btns' }, backup, appBackup, restore, progressText),
     progressBar,
     el('p', {
       cls: 'v4hint',
-      textContent:
-        'An archive holds every pattern, the map and its settings (never WiFi details), and can be written back to ' +
-        'this device or to another one.',
+      textContent: fw4
+        ? 'An archive (.pbb) holds every pattern and setting, and can be written back to this device or to another ' +
+          'one; WiFi credentials are not in it. The app backup (.json) holds the patterns, map and settings in a form ' +
+          'that can also go to a firmware 3 Pixelblaze. Restore from backup opens either.'
+        : 'An archive holds every pattern, the map and its settings (never WiFi details), and can be written back to ' +
+          'this device or to another one.',
     }),
     el('div', { id: 'devBackupSlot' })
   )
+  const save = async (archive: boolean) => {
+    busy(true)
+    progressText!.className = 'small muted'
+    progressText!.textContent = 'Choose where to save…'
+    progressBar!.hidden = false
+    try {
+      const path = archive ? await api().device_archive(dev.address) : await api().device_backup(dev.address)
+      progressText!.textContent = path ? `Saved ${path}` : ''
+      progressText!.className = 'small ok'
+    } catch (e) {
+      progressText!.textContent = `Backup stopped: ${message(e)}`
+      progressText!.className = 'small err'
+    } finally {
+      progressBar!.hidden = true
+      busy(false)
+    }
+  }
+  appBackup.addEventListener('click', () => void save(false))
   backup.addEventListener('click', async () => {
+    if (fw4) return void save(true)
     busy(true)
     progressText!.className = 'small muted'
     progressText!.textContent = 'Choose where to save…'
@@ -709,7 +804,8 @@ function renderBackup(dev: DeviceInfo): void {
     progressText!.textContent = ''
     try {
       const sum = await api().device_backup_open()
-      if (sum) showRestore(dev, sum)
+      if (sum?.kind === 'pbb') showArchiveRestore(dev, sum)
+      else if (sum) showRestore(dev, sum)
     } catch (e) {
       progressText!.textContent = message(e)
       progressText!.className = 'small err'
@@ -723,11 +819,6 @@ export function setupDeviceSettings(): void {
   const OFF_TEXT = $('devSettingsOff').textContent.trim()
   buildSections()
   renderForm()
-
-  const zones = el('datalist', { id: 'devTimezones' })
-  const intl = Intl as unknown as { supportedValuesOf?: (k: string) => string[] }
-  for (const z of intl.supportedValuesOf?.('timeZone') ?? []) zones.append(el('option', { value: z }))
-  document.body.append(zones)
 
   window.pbDevice = {
     progress(frac, msg) {

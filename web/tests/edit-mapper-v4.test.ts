@@ -11,15 +11,6 @@ import {
   tableMapPoints,
   tableStatus,
 } from '../src/app/mapTables.ts'
-import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
-import { dirname, join } from 'node:path'
-
-const here = dirname(fileURLToPath(import.meta.url))
-const docs = JSON.parse(readFileSync(join(here, '../src/app/referenceDocs.json'), 'utf8')) as {
-  language: string
-  mapper: string
-}
 
 test('Layout: each LED index sits at its column and row', () => {
   const t = parseLayout('0\t1\n\t2')
@@ -120,19 +111,28 @@ test('autosave history: the draft offered back', () => {
   )
 })
 
-test('the bundled Reference: every table-of-contents link has its heading', () => {
-  for (const html of [docs.language, docs.mapper]) {
-    const ids = new Set([...html.matchAll(/id="([^"]+)"/g)].map((m) => m[1]))
-    const links = [...html.matchAll(/href="#([^"]+)"/g)].map((m) => m[1])
-    assert.ok(links.length > 5)
-    for (const l of links) assert.ok(ids.has(l), `#${l}`)
-    assert.ok(
-      [...ids].every((i) => i.startsWith('pbref-')),
-      'ids are prefixed so they cannot clash with the app'
-    )
-  }
-  assert.match(docs.language, /Pixelblaze looks for a few exported functions/)
-  assert.match(docs.mapper, /Pixel Mapping System Overview/)
+test('Reference links to ElectroMage’s documentation, the fitting firmware first, and the Pixelblaze’s own page', async () => {
+  const { referenceLinks } = await import('../src/app/referenceLinks.ts')
+  const fw4 = referenceLinks('language', { fw4: true, device: null })
+  assert.deepEqual(
+    fw4.links.map((l) => l.href),
+    ['https://electromage.com/docs/language-reference', 'https://electromage.com/docs/language-reference-v3']
+  )
+  const fw3 = referenceLinks('language', { fw4: false, device: { name: 'PB', address: '10.0.0.2' } })
+  assert.deepEqual(
+    fw3.links.map((l) => l.href),
+    [
+      'https://electromage.com/docs/language-reference-v3',
+      'https://electromage.com/docs/language-reference',
+      'http://10.0.0.2/',
+    ]
+  )
+  const map = referenceLinks('mapper', { fw4: true, device: null })
+  assert.equal(map.title, 'Pixel Mapper Reference')
+  assert.deepEqual(
+    map.links.map((l) => l.href),
+    ['https://electromage.com/docs/intro-to-mapping']
+  )
 })
 
 test("New Pattern puts firmware 4's example in the editor, which history doesn't keep", async () => {

@@ -15,6 +15,8 @@ export const emu = new PixelblazeEmulator()
 
 /** Session state shared by the tabs (not saved; see state.ts for what is). */
 export const rt = {
+  /** The emulator's power (firmware 4's power on/off): off shows no light, the brightness stays. */
+  power: true,
   /** The parsed live map (null for a plain strip), and how it should be shown. */
   map: null as number[][] | null,
   mapView: '1d' as '1d' | '2d' | '3d',
@@ -46,6 +48,7 @@ export const rt = {
 export const views = {
   edit: new CanvasView($<HTMLCanvasElement>('editView')),
   patterns: new CanvasView($<HTMLCanvasElement>('patView')),
+  inputs: new CanvasView($<HTMLCanvasElement>('inpView')),
 }
 // The Mapper preview is drawn the way the device draws its own (see mapPreview.ts).
 export const mapPreview = new MapPreview($<HTMLCanvasElement>('mapView'))
@@ -54,6 +57,8 @@ export const mapPreview = new MapPreview($<HTMLCanvasElement>('mapView'))
 export const editMapPreview = new MapPreview($<HTMLCanvasElement>('editMapView'))
 // And the Patterns tab's preview, for trying patterns quickly.
 export const patMapPreview = new MapPreview($<HTMLCanvasElement>('patMapView'))
+// And the Input emulator tab's, to see what the inputs do to the running pattern.
+export const inpMapPreview = new MapPreview($<HTMLCanvasElement>('inpMapView'))
 /** Each map preview with its view buttons' box and the dimensions of the map it shows. */
 export const previews: [string, MapPreview, () => number][] = []
 /** Register a map preview: wire its Front / Back / Top / Bottom / Left / Right / Spin buttons (down the right side). */
@@ -72,6 +77,7 @@ for (const [box, preview] of [
   ['viewBtns', mapPreview],
   ['editViewBtns', editMapPreview],
   ['patViewBtns', patMapPreview],
+  ['inpViewBtns', inpMapPreview],
 ] as [string, MapPreview][])
   addPreview(box, preview, () => emu.mapDims)
 

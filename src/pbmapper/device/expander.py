@@ -79,8 +79,8 @@ def validate(channels: list[dict[str, Any]]) -> list[dict[str, Any]]:
         start = int(c.get("start", 0))
         if not 0 <= pixels <= MAX_PIXELS:
             raise ValueError(f"Board {cid >> 3} output {cid & 7}: use 0 to {MAX_PIXELS} pixels.")
-        if not 0 <= start < 32000:
-            raise ValueError(f"Board {cid >> 3} output {cid & 7}: the first pixel must be 0 to 31999.")
+        if not 0 <= start <= 65535:  # a 16-bit number, as firmware 4's page stores it
+            raise ValueError(f"Board {cid >> 3} output {cid & 7}: the first pixel must be 0 to 65535.")
         clean.append({"channel": cid, "type": kind, "colorOrder": order, "pixels": pixels, "start": start})
     return clean
 

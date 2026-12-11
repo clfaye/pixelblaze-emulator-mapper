@@ -12,7 +12,7 @@ import { activate, emu, rt } from './runtime.ts'
 import { type PlaylistItem, type SavedPattern, type State, patternById, save, state, uid } from './state.ts'
 import { showTab } from './tabs.ts'
 import { hash, queuePreview, thumbKey } from './thumbs.ts'
-import { KINDS, type Kind, matchesKind, patternKinds } from './patternKinds.ts'
+import { KINDS, type Kind, isTesting, matchesKind, patternKinds } from './patternKinds.ts'
 import { compileBadge, compilesIn } from './fwBadges.ts'
 import { type IconName, fillIcons, iconButton, moreMenu, setIcon } from './patternIcons.ts'
 import { PLAYLIST_MAX, dropIndex, matchesSearch, moveItem } from './patternFilter.ts'
@@ -64,14 +64,16 @@ export const libraryListHooks: (() => void)[] = []
 /** The Playing now panel's heading: the pattern the emulator plays. */
 export function renderPreviewPanel(): void {
   const p = rt.editorLive ? undefined : patternById(state.activeId)
-  $('patPrevName').textContent = p ? p.name : rt.liveName ? `${rt.liveName} (from the editor)` : ''
+  const name = p ? p.name : rt.liveName ? `${rt.liveName} (from the editor)` : ''
+  $('patPrevName').textContent = name
+  $('inpPrevName').textContent = name // the Input emulator tab's preview too
 }
 
 // ── Search and the kind chips (shared by the emulator's and the Pixelblaze's lists) ──
 
 const FILTER_KEY = 'pbmapper:libFilter'
-export type Filter = Kind | 'All'
-const FILTERS: Filter[] = ['All', ...KINDS]
+export type Filter = Kind | 'All' | 'Testing'
+const FILTERS: Filter[] = ['All', ...KINDS, 'Testing']
 let libFilter: Filter = 'All'
 try {
   const f = localStorage.getItem(FILTER_KEY) as Filter | null
@@ -100,6 +102,7 @@ export function kindsOf(source: string): Kind[] {
 export function shownBySearch(name: string, source: string | undefined, f: Filter = libFilter): boolean {
   if (!matchesSearch(name, source, query)) return false
   if (f === 'All') return true
+  if (f === 'Testing') return isTesting(name)
   return source !== undefined && matchesKind(kindsOf(source), f)
 }
 
@@ -107,6 +110,7 @@ const FILTER_LABEL: Partial<Record<Filter, string>> = { Sound: 'Sound reactive' 
 const FILTER_TITLE: Partial<Record<Filter, string>> = {
   All: 'Show every pattern',
   Sound: 'Patterns with sound input',
+  Testing: 'Patterns for testing a setup: inputs and sensors, axes and the map, colours, the mapper’s scan',
 }
 
 /** The kind chips under the search box, with how many of the shown target's patterns each has. */
@@ -248,8 +252,10 @@ export function confirmDeleteParts(question: string, yes: () => void, no: () => 
   return [q, go, cancel]
 }
 
-export const kindTags = (source: string | undefined): HTMLElement[] =>
-  source ? kindsOf(source).map((k) => el('span', { cls: 'tag kind k' + k, textContent: k })) : []
+export const kindTags = (source: string | undefined, name = ''): HTMLElement[] => [
+  ...(source ? kindsOf(source).map((k) => el('span', { cls: 'tag kind k' + k, textContent: k })) : []),
+  ...(isTesting(name) ? [el('span', { cls: 'tag kind kTesting', textContent: 'Testing' })] : []),
+]
 
 /**
  * A Playlist row, as on firmware 4: drag handle, seconds box, name, then edit, move to the start and remove.
@@ -269,6 +275,11 @@ export function playlistRow(o: {
   onMove: (from: number, to: number) => void
   onRemove: () => void
   badSeconds: () => void
+  /** The shortest time an entry may play, in seconds (0.1 on the emulator as on firmware 4's timeline; 1 on a
+   * Pixelblaze). */
+  minSeconds?: number
+  /** The playing entry's time left, as firmware 4 shows it: a thin bar along the row's foot that shrinks. */
+  progress?: { remainingMs: number; ms: number; running: boolean }
 }): HTMLElement {
   const row = el('div', { cls: 'pt-row pt-prow' + (o.active ? ' active' : '') })
   row.setAttribute('role', 'button')
@@ -284,9 +295,10 @@ export function playlistRow(o: {
   })
   const grip = iconButton('grip', `Reorder ${o.name}: drag, or arrow keys to move`, () => {}, { cls: 'pt-grip' })
   sortable(grip, row, o.list, o.index, o.count, o.onMove)
+  const least = o.minSeconds ?? 1
   const secs = el('input', {
     type: 'number',
-    min: '1',
+    min: String(least),
     max: '86400',
     step: 'any',
     value: String(Math.round(o.seconds * 10) / 10),
@@ -297,7 +309,7 @@ export function playlistRow(o: {
   secs.addEventListener('keydown', (e) => e.stopPropagation())
   secs.addEventListener('change', () => {
     const v = Number(secs.value)
-    if (!(v >= 1 && v <= 86400)) {
+    if (!(v >= least && v <= 86400)) {
       secs.value = String(o.seconds)
       o.badSeconds()
       return
@@ -319,7 +331,20 @@ export function playlistRow(o: {
     rowButton('dash', `Remove ${o.name} from the playlist`, o.onRemove)
   )
   row.append(grip, secs, label, acts)
+  if (o.progress && o.progress.ms > 0) row.append(progressBar(o.progress))
   return row
+}
+
+/** Firmware 4's playlist progress bar: starts at the share of the entry left and shrinks to nothing as it runs out;
+ * stands still while the sequencer is paused. */
+export function progressBar(p: { remainingMs: number; ms: number; running: boolean }): HTMLElement {
+  const bar = el('span', { cls: 'playlist-progress' })
+  const left = Math.max(0, p.remainingMs)
+  bar.style.setProperty('--playlist-remaining', String(Math.min(1, left / p.ms)))
+  bar.style.animationDuration = `${left}ms`
+  bar.style.animationPlayState = p.running ? 'running' : 'paused'
+  bar.setAttribute('aria-hidden', 'true')
+  return bar
 }
 
 /** Drag a playlist row by its handle (or move it with the arrow keys) to reorder. */
@@ -401,6 +426,14 @@ export function emulatorGeometry(): PreviewGeometry | null {
 }
 
 /** A library pattern's preview: its picture on the emulator's map, live when it is the one playing. */
+/** A library pattern's picture on the emulator's map, for other tabs (the Playlist tab's list and clips); null when
+ * the map is 1D (they keep their strip pictures then). */
+export function emulatorMapThumb(id: string): HTMLElement | null {
+  const p = patternById(id)
+  const g = emulatorGeometry()
+  return p && g ? libraryThumb(p, false, g) : null
+}
+
 function libraryThumb(p: SavedPattern, playing: boolean, g: PreviewGeometry | null): HTMLElement {
   if (!p.preview || p.previewKey !== thumbKey(p)) queuePreview(p.id) // the strip preview, rebuilt in the background
   return previewThumb({
@@ -416,7 +449,7 @@ function libraryThumb(p: SavedPattern, playing: boolean, g: PreviewGeometry | nu
 }
 
 function editLibrary(p: SavedPattern): void {
-  activate(p.id, { keepEditor: true })
+  pickSaved(p.id, 'editor', { keepEditor: true })
   loadIntoEditor(p)
   showTab('edit')
 }
@@ -465,7 +498,7 @@ export function renderPatternList(): void {
   const playlistMode = state.seqMode === 'playlist'
   for (const p of shown) {
     const isActive = p.id === state.activeId && !rt.editorLive
-    const tags = kindTags(p.source)
+    const tags = kindTags(p.source, p.name)
     // Which emulator modes it compiles in, and whether it's a firmware 4 copy (portPanel.ts).
     const badge = compileBadge(compilesIn(p.source))
     tags.push(el('span', { cls: 'tag fw', textContent: badge.text, title: badge.title }))
@@ -565,7 +598,7 @@ export function renderPatternList(): void {
         picked,
         note: libraryRowNotes.map((n) => n(p)).find((n) => n?.text) ?? null,
         playLabel: picking ? `${picked ? 'Untick' : 'Tick'} ${p.name}` : undefined,
-        onPlay: (e) => (picking ? pick(p.id, e.shiftKey) : activate(p.id)),
+        onPlay: (e) => (picking ? pick(p.id, e.shiftKey) : pickSaved(p.id, 'saved')),
       })
     )
   }
@@ -607,9 +640,14 @@ export function addToEmulatorPlaylist(p: SavedPattern): void {
 }
 
 /** Play entry ``k`` of the emulator's playlist now. */
-function jumpTo(k: number): void {
+/** Play entry ``k`` of the emulator's playlist now (the playlist moves there; playing or paused stays as it was). */
+export const jumpToEntry = (k: number): void => jumpTo(k)
+
+/** Play playlist entry k (the Restart button, OSC's /seq/pos, DMX's pattern channel). */
+export function jumpTo(k: number): void {
   const item = state.playlist[k]
   if (!item) return
+  picked = null
   rt.playlistPos = k
   rt.seqStartedAt = performance.now()
   activate(item.id)
@@ -668,6 +706,14 @@ export function renderPlaylist(): void {
         name: p.name,
         seconds: item.seconds,
         active: k === activeIndex,
+        progress:
+          k === activeIndex && state.seqMode === 'playlist' && !rt.editorLive
+            ? {
+                ms: item.seconds * 1000,
+                remainingMs: item.seconds * 1000 - entryElapsed(seqPaused ? pausedAt : performance.now()),
+                running: !seqPaused,
+              }
+            : undefined,
         list: box,
         onPlay: () => jumpTo(k),
         onSeconds: (v) =>
@@ -675,7 +721,8 @@ export function renderPlaylist(): void {
             items.map((x, j) => (j === k ? { ...x, seconds: v } : x)),
             `"${p.name}" plays for ${span(v)}.`
           ),
-        badSeconds: () => plSay('Use 1 to 86400 seconds (24 hours).', 'err'),
+        badSeconds: () => plSay('Use 0.1 to 86400 seconds (24 hours).', 'err'),
+        minSeconds: 0.1,
         onEdit: () => editLibrary(p),
         onMove: (from, to) => {
           // The entry playing stays the one playing.
@@ -723,14 +770,46 @@ $('plClear').addEventListener('click', () => {
 
 /** Firmware 4's Pause holds the sequencer on its pattern (the pattern keeps running). */
 let seqPaused = false
+let pausedAt = 0 // when the sequencer was paused (performance.now()), for the playlist entry's time bar
+let picked: 'saved' | 'editor' | null = null // why something other than the playlist's entry plays
+
+/** Why the emulator plays something other than its playlist's entry (render.ts says so under the buttons). */
+export const pickedBy = (): 'saved' | 'editor' | null => picked
+
+/** Play a saved pattern picked from the list (or opened in the editor). As on firmware 4, this pauses a running
+ * sequencer and leaves the playlist on its entry; Play goes back to it. */
+function pickSaved(id: string, why: 'saved' | 'editor', opts: { keepEditor?: boolean } = {}): void {
+  if (state.seqMode !== 'off') {
+    if (!seqPaused) pausedAt = performance.now()
+    seqPaused = true
+    picked = state.seqMode === 'playlist' && state.playlist[rt.playlistPos]?.id === id ? null : why
+  }
+  activate(id, opts)
+}
 /** Is the emulator's sequencer moving on by itself (not paused)? */
 export const sequencerRunning = (): boolean => rt.running && !seqPaused
 /** Pause or carry on the emulator's sequencer (the Playlist tab's play button uses this too). */
 export function setSequencerPaused(paused: boolean): void {
   if (paused === seqPaused) return
   seqPaused = paused
-  if (!paused) rt.seqStartedAt = performance.now()
+  holdClock(paused)
   renderAll()
+}
+
+/** How long the playing entry has played, up to ``at`` (0 if it started later, e.g. picked while paused). */
+function entryElapsed(at: number): number {
+  return Math.max(0, at - rt.seqStartedAt)
+}
+
+/** Pausing stops the entry's clock (its time bar stands still); carrying on gives the entry its full time again,
+ * as firmware 4 does. */
+function holdClock(paused: boolean): void {
+  const now = performance.now()
+  if (paused) pausedAt = now
+  else {
+    rt.seqStartedAt = now
+    picked = null
+  }
 }
 
 export function renderSeq(): void {
@@ -762,6 +841,7 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('#seqMode button'))
   b.addEventListener('click', () => {
     state.seqMode = b.dataset.mode as State['seqMode']
     seqPaused = false
+    picked = null
     rt.seqStartedAt = performance.now()
     if (state.seqMode === 'playlist' && state.playlist.length) {
       rt.playlistPos = 0
@@ -780,6 +860,7 @@ $('fadeSecs').addEventListener('change', () => {
   save()
 })
 export function step(dir: 1 | -1): void {
+  picked = null
   if (state.seqMode === 'playlist' && state.playlist.length) {
     rt.playlistPos = (rt.playlistPos + dir + state.playlist.length) % state.playlist.length
     activate(state.playlist[rt.playlistPos].id)
@@ -804,11 +885,11 @@ $('seqPrev').addEventListener('click', () => step(-1))
 $('seqNext').addEventListener('click', () => step(1))
 $('seqPlay').addEventListener('click', () => {
   seqPaused = !seqPaused
+  holdClock(seqPaused)
   if (!seqPaused) {
     // Playing again in Playlist mode goes back to the playlist's entry if something else was picked meanwhile.
     const entry = state.playlist[rt.playlistPos]
-    if (state.seqMode === 'playlist' && entry && entry.id !== state.activeId) jumpTo(rt.playlistPos)
-    rt.seqStartedAt = performance.now()
+    if (state.seqMode === 'playlist' && entry && (entry.id !== state.activeId || rt.editorLive)) jumpTo(rt.playlistPos)
   }
   renderAll()
 })

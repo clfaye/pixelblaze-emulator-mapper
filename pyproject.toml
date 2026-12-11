@@ -22,6 +22,9 @@ dependencies = [
   "pywebview>=5.1",
   "websockets>=13",
   "soundcard>=0.4.3",
+  # Beat This! Live (the emulator's beat tracker, src/pbmapper/beats), exported to ONNX; soxr resamples the sound.
+  "onnxruntime>=1.18",
+  "soxr>=0.3",
 ]
 
 [project.optional-dependencies]
@@ -56,6 +59,8 @@ markers = ["slow: renders and decodes synthetic video (deselect with -m 'not slo
 line-length = 120
 target-version = "py311"
 src = ["src", "tests", "packaging"]
+# Beat This! Live's model code, copied as published (for tools/export_beat_onnx.py): not reformatted.
+extend-exclude = ["tools/beat_this_model"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "NPY", "PERF", "C4", "PIE", "RET"]
@@ -76,5 +81,5 @@ strict = true
 warn_unreachable = true
 # Third-party libraries without type information.
 [[tool.mypy.overrides]]
-module = ["cv2.*", "scipy.*", "webview.*", "PyInstaller.*", "soundcard.*"]
+module = ["cv2.*", "scipy.*", "webview.*", "PyInstaller.*", "soundcard.*", "soxr.*", "onnxruntime.*"]
 ignore_missing_imports = true

@@ -24,6 +24,18 @@ export interface DevicePanel {
   mapReady(points: number[][], text: string): void
 }
 
+/** Start and stop the scan pattern on the connected Pixelblaze, as the panel's buttons do (the AI connector's
+ * start_scan / stop_scan). Each resolves with what the panel then says, or throws with the problem. */
+export const deviceScan: {
+  start(pixels?: number): Promise<string>
+  stop(): Promise<string>
+  playing(): boolean
+} = {
+  start: () => Promise.reject(new Error('The Map from videos page isn’t ready yet.')),
+  stop: () => Promise.reject(new Error('The Map from videos page isn’t ready yet.')),
+  playing: () => false,
+}
+
 export function setupDevicePanel(hooks: DeviceHooks): DevicePanel {
   let scanId: string | null = null // our scan pattern, while it plays
   let previous: { id: string; name: string } | null = null // what was playing before it
@@ -38,7 +50,7 @@ export function setupDevicePanel(hooks: DeviceHooks): DevicePanel {
       status.textContent = 'Not connected. You can also do these steps by hand.'
       status.className = 'devstatus small muted'
     } else if (!usable) {
-      status.textContent = `${dev.name} has firmware ${dev.firmware}; controlling it needs 3.5 or later, so do these steps by hand.`
+      status.textContent = `${dev.name} has firmware ${dev.firmware}; this app can't control it (it needs firmware 2.0 or later), so do these steps by hand.`
       status.className = 'devstatus small err'
     } else {
       status.textContent = `Connected to ${dev.name} (${dev.address}), ${dev.pixelCount} pixels.`
@@ -68,9 +80,9 @@ export function setupDevicePanel(hooks: DeviceHooks): DevicePanel {
     if (previous) stop.textContent = `Stop scan (back to "${previous.name}")`
   }
 
-  async function startScan(): Promise<void> {
+  async function startScan(): Promise<string> {
     const dev = connection.device()
-    if (!dev) return
+    if (!dev) throw new Error('No Pixelblaze is connected.')
     const n = hooks.pixelCount()
     const msg = $('devScanMsg')
     const btn = $<HTMLButtonElement>('devScanStart')
@@ -94,28 +106,42 @@ export function setupDevicePanel(hooks: DeviceHooks): DevicePanel {
           ? 'The scan pattern is playing. Film it now.'
           : `Playing, but the Pixelblaze is set to ${now.pixelCount} pixels and the scan to ${n}; match them first.`
       await connection.refresh()
+      return msg.textContent
     } catch (e) {
       msg.textContent = message(e)
       msg.classList.add('err')
+      throw e
     } finally {
       btn.disabled = false
       render()
     }
   }
 
-  async function stopScan(): Promise<void> {
+  async function stopScan(): Promise<string> {
     const dev = connection.device()
-    if (!dev || !previous) return
+    if (!dev) throw new Error('No Pixelblaze is connected.')
+    if (!previous) throw new Error('No scan started from this app is playing, so there is nothing to go back to.')
     try {
       await api().device_play(dev.address, previous.id)
-      $('devScanMsg').textContent = `Back to "${previous.name}".`
+      const said = `Back to "${previous.name}".`
+      $('devScanMsg').textContent = said
       scanId = null
       await connection.refresh()
+      return said
     } catch (e) {
       $('devScanMsg').textContent = message(e)
+      throw e
+    } finally {
+      render()
     }
-    render()
   }
+
+  deviceScan.start = (pixels?: number) => {
+    if (pixels !== undefined) hooks.setPixelCount(pixels)
+    return startScan()
+  }
+  deviceScan.stop = stopScan
+  deviceScan.playing = () => !!scanId
 
   async function setDevicePixels(n: number): Promise<void> {
     const dev = connection.device()
@@ -143,8 +169,8 @@ export function setupDevicePanel(hooks: DeviceHooks): DevicePanel {
     e.stopPropagation()
     openDeviceMenu()
   })
-  $('devScanStart').addEventListener('click', () => void startScan())
-  $('devScanStop').addEventListener('click', () => void stopScan())
+  $('devScanStart').addEventListener('click', () => void startScan().catch(() => undefined)) // the panel says why
+  $('devScanStop').addEventListener('click', () => void stopScan().catch(() => undefined))
   $('devUseTheirs').addEventListener('click', () => {
     const dev = connection.device()
     if (dev) hooks.setPixelCount(dev.pixelCount)

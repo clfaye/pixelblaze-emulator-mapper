@@ -25,11 +25,29 @@ PATTERNS = [
     ("lawsonScroll", "3D audio (Lawson) - Scroll"),
     ("lawsonEnergy", "3D audio (Lawson) - Energy"),
 ]
+# The Input emulator's test patterns (their own set, so libraries that already have the patterns above get them).
+INPUT_TESTS = [
+    ("inputButtons", "Input test - Buttons"),
+    ("inputAnalog", "Input test - Analog"),
+    ("inputTouch", "Input test - Touch"),
+    ("inputRotary", "Input test - Rotary"),
+    ("inputAll", "Input test - All four"),
+    ("inputPins", "Input test - Pins"),
+    ("outputPin25", "Output test - Pin 25"),
+    ("inputControls", "Input test - Controls (OSC, DMX, remote)"),
+    ("sensorLight", "Sensor test - Light"),
+    ("sensorBubble", "Sensor test - Bubble level (accelerometer)"),
+    ("sensorAnalog", "Sensor test - Analog inputs"),
+    ("sensorSixAxis", "Sensor test - Six-axis (Pico+)"),
+]
 
 
 def main() -> None:
     patterns = [
         {"id": pid, "name": name, "source": (SRC / f"{pid}.js").read_bytes().decode("utf-8")} for pid, name in PATTERNS
+    ] + [
+        {"id": pid, "name": name, "source": (SRC / f"{pid}.js").read_bytes().decode("utf-8"), "set": "inputs"}
+        for pid, name in INPUT_TESTS
     ]
     OUT.write_text(
         json.dumps({"patterns": patterns}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n"

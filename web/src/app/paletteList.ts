@@ -290,3 +290,9 @@ function colourAt(s: { pos: number; rgb: [number, number, number] }[], at: numbe
 /** Is this file one to import (by type or name)? */
 export const looksLikeSvg = (type: string, name: string): boolean => type.includes('svg') || /\.svg$/i.test(name)
 export const NOT_SVG = 'That doesn’t look like an SVG gradient file — cpt-city’s own thumbnails are PNGs.'
+
+/** Does the code colour through paint() or hsv() (the only colours a palette override changes)? */
+export function usesPalette(source: string): boolean {
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+  return /\b(paint|hsv)\s*\(/.test(code)
+}

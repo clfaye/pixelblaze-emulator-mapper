@@ -111,3 +111,28 @@ def test_build_map_gives_weak_spot_pictures(tmp_path):
     assert api.weak_spot_image(99) == ""
     assert api.save_weak_spots(str(tmp_path / "spots")) == str(tmp_path / "spots")
     assert len(list((tmp_path / "spots").glob("*.jpg"))) == len(out["weak"])
+
+
+def test_a_settings_change_forgets_the_last_device_reading(monkeypatch):
+    # The routine check may answer from its last reading; after a change it must read the device again, or the
+    # Settings tab puts the old pixel count back (seen on firmware 2.29).
+    import pbmapper.bridge as bridge
+
+    class Fake:
+        def __init__(self, address: str) -> None:
+            pass
+
+        def set_settings(self, values):
+            return set(values)
+
+        def set_pixel_count(self, n):
+            pass
+
+    monkeypatch.setattr(bridge, "Pixelblaze", Fake)
+    api = Api()
+    api._infos["10.0.0.9"] = (0.0, {"pixelCount": 196})
+    api.device_set_settings("10.0.0.9", {"pixelCount": 197})
+    assert "10.0.0.9" not in api._infos
+    api._infos["10.0.0.9"] = (0.0, {"pixelCount": 197})
+    api.device_set_pixels("10.0.0.9", 198)
+    assert "10.0.0.9" not in api._infos

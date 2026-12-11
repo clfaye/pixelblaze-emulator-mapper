@@ -11,6 +11,18 @@ export function expanderGap(chs: ExpanderChannel[]): string {
   return ''
 }
 
+/** Outputs with more pixels than the Output Expander's documentation gives per output (800 RGB or 600 RGBW on
+ * WS2812-type LEDs, 600 on APA102): they may not keep up. One line, or ''. */
+export function expanderOverLimit(chs: ExpanderChannel[]): string {
+  const over = chs.filter((c) => {
+    const limit = c.type === 1 ? (c.colorOrder.includes('W') ? 600 : 800) : c.type === 3 ? 600 : Infinity
+    return c.pixels > limit
+  })
+  if (!over.length) return ''
+  const which = over.map((c) => `board ${c.channel >> 3} output ${(c.channel & 7) + 1} (${c.pixels})`).join(', ')
+  return `More pixels than the expander's documentation gives per output (800 RGB, 600 RGBW, 600 APA102): ${which}. They may not keep up; spread them over more outputs.`
+}
+
 /** Each output's first pixel, following on from the one before (the Pixelblaze page's Auto). */
 export function autoStarts(chs: ExpanderChannel[]): ExpanderChannel[] {
   let at = 0

@@ -13,7 +13,6 @@ import {
   sendingLine,
   toggleSelected,
 } from '../src/app/librarySend.ts'
-import { onTargetText } from '../src/app/targetLabel.ts'
 
 test('same source ignores line endings and trailing spaces, not real changes', () => {
   const a = 'export function render(index) {\n  hsv(time(.1), 1, 1)\n}\n'
@@ -71,10 +70,4 @@ test('the summary after sending several', () => {
   )
   assert.equal(sendSummary([{ name: 'A' }], 5, 'PB'), 'Stopped after 1 of 5. Saved 1 of 1 on PB.')
   assert.equal(sendSummary([], 5, 'PB'), 'Stopped: nothing was sent.')
-})
-
-test('the "on Emulator" / "on <name>" label', () => {
-  assert.equal(onTargetText('emulator', 'Pixelblaze_44FD6B'), 'on Emulator')
-  assert.equal(onTargetText('pixelblaze', 'Pixelblaze_44FD6B'), 'on Pixelblaze_44FD6B')
-  assert.equal(onTargetText('pixelblaze', null), 'on Emulator') // no device: the target falls back anyway
 })

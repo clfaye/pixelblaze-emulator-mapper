@@ -14,6 +14,10 @@ const OLDER_SYNTAX: Record<string, string> = {
 export function compileProblem(error: string, dev: { firmware: string; supported: boolean }): string {
   if (!dev.supported) {
     const sym = /Undefined symbol (\w+)/.exec(error)?.[1]
+    // A long SHOUTED_NAME isn't a function anyone forgot: authors write one on purpose so a pattern won't compile
+    // where it doesn't work (the "Music Sequencer - for V3 ONLY" pattern has BY_REMOVING_THESE_INVALID_LINES…).
+    if (sym && /^[A-Z0-9_]{16,}$/.test(sym))
+      return `This pattern stops itself from running on firmware ${dev.firmware}: its author put in the line ${sym}, which isn't code, so it won't compile here. Read the notes at the top of the pattern.`
     if (sym)
       return `This pattern uses ${sym}, which firmware ${dev.firmware} doesn't have (it came later). Change the pattern, or use a Pixelblaze 3.`
     const kind = /Unsupported type (\w+)/.exec(error)?.[1]
@@ -31,6 +35,6 @@ export function whatWorks(d: DeviceInfo): string {
   if (d.supported) return ''
   if (d.error) return `It announced itself at ${d.address} but this app couldn't reach it (${d.error}).`
   if (d.level === 'basic')
-    return `Firmware ${d.firmware}: its preview, patterns (play, edit, save, copy, delete), map, controls, settings and firmware update work here. A playlist, changing its WiFi and whole-device backups need firmware 3.5 or later (a Pixelblaze 3).`
+    return `Firmware ${d.firmware}: its preview, patterns (play, edit, save, copy, delete), playlist, map, controls, settings and firmware update work here. Changing its WiFi and whole-device backups need firmware 3.5 or later (a Pixelblaze 3).`
   return `Firmware ${d.firmware}: this app can't connect to it (it needs firmware 2.0 or later). Use its own page at http://${d.address}.`
 }

@@ -47,12 +47,34 @@ export interface DevicePlaylist {
   running: boolean
   shuffleSeconds: number // each pattern's time in Shuffle all
   fadeSeconds?: number | null // crossfade between patterns; null when the firmware has none
-  noPlaylist?: boolean // firmware 2.x: no playlist, only shuffling all patterns (on or off)
+  noPlaylist?: boolean // older firmware 2.x (2.23 in testing): no playlist, only shuffling all patterns (on or off)
   activeProgramId: string | null
+}
+
+/** What a Pixelblaze announced on the live view's connection: the playing pattern, the sequencer, the playlist's
+ * place (only the parts the message had; device/live.py program_news). */
+export interface ProgramNews {
+  address: string
+  activeProgramId?: string
+  activeProgramName?: string
+  mode?: number
+  running?: boolean
+  position?: number
+  remainingMs?: number
 }
 
 /** A pattern's control values as a Pixelblaze keeps them: a slider's number, a picker's [a, b, c]. */
 export type DeviceControls = Record<string, number | number[]>
+
+export interface ReferenceDoc {
+  slug: string
+  title: string
+  url: string
+  /** The page's article, cleaned in Python: document markup only, links absolute, ids prefixed "em-". */
+  html: string
+  fetched: number // epoch seconds
+  cached: boolean // an older copy: electromage.com couldn't be reached
+}
 
 export interface AudioStatus {
   running: boolean
@@ -61,6 +83,8 @@ export interface AudioStatus {
   gain: number
   /** The automatic level on top of the sensitivity (louder when the PC plays quietly). */
   autoGain: number
+  /** Why the beat model (Beat This! Live) isn't in use, '' when it is or not known yet. */
+  beatError: string
 }
 
 export interface OnlinePattern {
@@ -208,6 +232,12 @@ export interface PyApi {
   device_playlist_position(address: string, position: number): Promise<DevicePlaylist>
   device_map(address: string): Promise<DeviceMap>
   library_popular(limit: number): Promise<OnlinePattern[]>
+  /** Listen for OSC (a UDP port, 0 off) and DMX (Art-Net or sACN, '' off) for the emulator's Inputs tab. */
+  inputs_listen(o: { osc: number; dmx: string; universe: number }): Promise<{ osc: string; dmx: string }>
+  /** Send one OSC message (/pbmapper/test) to this PC's port over the network. */
+  inputs_test_osc(port: number): Promise<void>
+  /** One of ElectroMage's documentation pages, read from electromage.com (docs.py; a copy kept for offline use). */
+  reference_doc(slug: string): Promise<ReferenceDoc>
   audio_start(gain: number): Promise<AudioStatus>
   device_live_start(address: string): Promise<LiveStatus>
   device_live_stop(): Promise<LiveStatus>
@@ -249,6 +279,10 @@ export interface PyApi {
   device_wifi_scan(address: string): Promise<{ ssid: string; rssi: number; secure: boolean }[]>
   /** Firmware 4's Controls tab configuration, read only (device/inputs.py); see deviceControls.ts. */
   device_controls_config(address: string): Promise<DeviceControlsConfig>
+  /** Firmware 4's Controls as an editable model (controlsModel.ts ControlsModel). */
+  device_controls_model(address: string): Promise<unknown>
+  /** Save parts of that model (placements, remotes, routes, inputs); returns the parts sent. */
+  device_set_controls_config(address: string, parts: Record<string, unknown>): Promise<string[]>
   device_expander(address: string): Promise<ExpanderChannel[]>
   device_set_expander(address: string, channels: ExpanderChannel[]): Promise<ExpanderChannel[]>
   /** Firmware 4's palette list (device/palettes.py). */
@@ -261,7 +295,13 @@ export interface PyApi {
   device_backup_file_system_image(address: string): Promise<void>
   /** Returns the saved path, or null if the user cancelled. Progress arrives via window.pbDevice. */
   device_backup(address: string): Promise<string | null>
-  device_backup_open(): Promise<BackupSummary | null>
+  device_backup_open(): Promise<BackupSummary | ArchiveSummary | null>
+  /** Firmware 4's backup archive (.pbb) of every file on the device, saved where the user picks. */
+  device_archive(address: string): Promise<string | null>
+  /** Delete everything on the device, write the open archive back and restart it. */
+  device_archive_restore(address: string): Promise<void>
+  /** An archive dropped on the window: checked and kept for restoring. */
+  device_archive_load(name: string, text: string): Promise<ArchiveSummary>
   device_restore(address: string, parts: string[]): Promise<{ settings?: string[]; map?: boolean; patterns?: number }>
   /** The open backup's patterns as source code (to compile again for other firmware). */
   device_backup_sources(): Promise<{ id: string; name: string; source: string }[]>
@@ -282,7 +322,17 @@ export interface McpSettings {
   configFile: string
 }
 
+/** A firmware 4 backup archive (.pbb) that was opened: every file of a Pixelblaze. */
+export interface ArchiveSummary {
+  kind: 'pbb'
+  path: string
+  files: number
+  patterns: number
+  bytes: number
+}
+
 export interface BackupSummary {
+  kind?: undefined
   path: string
   device: { name?: string; chipId?: string | number; firmware?: string; boardType?: string }
   created: string
@@ -299,11 +349,15 @@ declare global {
     pbScan?: { progress(id: string, frac: number, msg: string): void; building?(frac: number, msg: string): void }
     pbDevice?: { progress(frac: number, msg: string): void }
     pbAudio?: { feed(frame: SoundSensors): void }
+    /** OSC messages and DMX channels the desktop app hears on the network (inputs.py), for the Inputs tab. */
+    pbInputs?: { osc(address: string, args: number[], ints: boolean[]): void; dmx(channels: number[]): void }
     pbLive?: {
       feed(rgbBase64: string): void
       status(st: LiveStatus): void
       vars?(values: Record<string, unknown>): void
       readouts?(values: Record<string, number>): void
+      program?(news: ProgramNews): void
+      controls?(status: Record<string, unknown> & { address: string }): void
     }
   }
 }

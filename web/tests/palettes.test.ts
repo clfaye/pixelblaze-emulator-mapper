@@ -161,3 +161,11 @@ test('the emulator cycles through the enabled palettes with the cycle interval a
     setPaletteSet(saved)
   }
 })
+
+test('the palette preview knows when a pattern colours through paint() or hsv()', async () => {
+  const { usesPalette } = await import('../src/app/paletteList.ts')
+  assert.ok(usesPalette('export function render(i) { hsv(i / pixelCount, 1, 1) }'))
+  assert.ok(usesPalette('export function render(i) { paint(wave(t1)) }'))
+  assert.ok(!usesPalette('export function render(i) { rgb(1, 0, 0) } // hsv(0, 1, 1) in a comment'))
+  assert.ok(!usesPalette('/* paint(x) */ export function render(i) { rgb(0, 1, 0) }'))
+})

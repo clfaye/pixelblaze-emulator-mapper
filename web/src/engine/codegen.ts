@@ -1,5 +1,6 @@
 // Generating a JavaScript closure from the syntax tree, with fixed-point semantics.
 
+import { METHOD_BUILTINS, arityProblem } from './arity.ts'
 import { PatternError } from './errors.ts'
 import { ONE, type NumberMode, literalToFixed } from './fixed.ts'
 import type { Node } from './parser.ts'
@@ -217,6 +218,7 @@ export class CodeGen {
       case 'Arr':
         return `[${n.items.map((it: Node) => this.expr(it, sc)).join(',')}]`
       case 'Seq':
+        if (this.fw4) throw new PatternError('comma (sequence) expressions are unsupported', n.line)
         return `(${n.list.map((e: Node) => this.expr(e, sc)).join(',')})`
       case 'Unary': {
         if (n.op === '-' && n.arg.k === 'Num') return String(literalToFixed(-n.arg.v))
@@ -280,6 +282,7 @@ export class CodeGen {
   }
 
   binop(op: string, l: string, r: string, line: number): string {
+    if (this.fw4 && op === '**') throw new PatternError("operator '**' is unsupported; use 'pow'", line)
     if (this.fw4) return this.floatBinop(op, l, r, line)
     switch (op) {
       case '+':
@@ -384,6 +387,8 @@ export class CodeGen {
   }
 
   assign(n: Node, sc: Scope | null): string {
+    if (this.fw4 && n.op === '**=') throw new PatternError("compound assignment '**=' is unsupported", n.line)
+    if (this.fw4 && n.op === '>>>=') throw new PatternError("assignment operator '>>>=' is unsupported", n.line)
     const tg = this.target(n.target, sc)
     const val = this.expr(n.value, sc)
     if (n.op === '=') return `(${tg.pre}${tg.set(val)})`
@@ -407,13 +412,15 @@ export class CodeGen {
     if (c.k === 'Member') {
       const helper = ARRAY_METHODS[c.prop]
       if (!helper) throw new PatternError(`Unknown method '.${c.prop}()'`, n.line)
+      const wrong = this.fw4 ? arityProblem(METHOD_BUILTINS[c.prop] ?? helper, args.length + 1) : ''
+      if (wrong) throw new PatternError(wrong, n.line)
       return `B.${helper}(${[this.expr(c.obj, sc), ...args].join(',')})`
     }
     if (c.k === 'Id') {
       const name = c.name
       if (!this.isLocal(name, sc) && !this.globals.has(name)) {
         if (this.funcs.has(name)) return `f$${name}(${args.join(',')})`
-        if (name === 'transform' && args.length !== 16) {
+        if (!this.fw4 && name === 'transform' && args.length !== 16) {
           // Same check (and wording) as the device compiler.
           throw new PatternError(
             `Incorrect number of operation arguments for transform found ${args.length} expected 16`,
@@ -421,6 +428,8 @@ export class CodeGen {
           )
         }
         if (this.builtins.has(name)) {
+          const wrong = this.fw4 ? arityProblem(name, args.length) : ''
+          if (wrong) throw new PatternError(wrong, n.line)
           if (PER_SITE_BUILTINS.has(name)) return `B.${name}(${[String(this.sites++), ...args].join(',')})`
           return `B.${name}(${args.join(',')})`
         }
@@ -455,6 +464,9 @@ export class CodeGen {
       case 'Expr':
         return `${this.expr(n.e, sc)};`
       case 'Var': {
+        // Both firmwares' compilers refuse let and const ("'let' declarations are unsupported; use 'var'").
+        if (n.kind && n.kind !== 'var')
+          throw new PatternError(`'${n.kind}' declarations are unsupported; use 'var'`, n.line)
         const parts: string[] = []
         for (const d of n.decls) {
           const ref = sc ? `l$${d.name}` : `g$${d.name}`
@@ -472,6 +484,7 @@ export class CodeGen {
       case 'While':
         return `while((${this.expr(n.test, sc)})!==0){R.tick();${this.stmt(n.body, sc)}}`
       case 'DoWhile':
+        if (this.fw4) throw new PatternError('unsupported statement (DoWhileStatement)', n.line)
         return `do{R.tick();${this.stmt(n.body, sc)}}while((${this.expr(n.test, sc)})!==0);`
       case 'For': {
         const init = n.init

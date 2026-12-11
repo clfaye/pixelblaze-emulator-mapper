@@ -18,6 +18,7 @@ import {
   deviceRowExtras,
   forgetDevicePattern,
   linked,
+  notePick,
   reloadDevicePatterns,
 } from './devicePatterns.ts'
 import { type EditHistory, createEditHistory } from './editHistory.ts'
@@ -31,6 +32,9 @@ import { type SavedPattern, patternById, save, state, uid } from './state.ts'
 import { showTab } from './tabs.ts'
 import { onDevice, setTarget } from './target.ts'
 import { queuePreview } from './thumbs.ts'
+import { captureStrip } from './previewRetake.ts'
+import { liveFrame } from './liveView.ts'
+import { setPixelblazeEditorInfo } from './seqStatus.ts'
 
 const editor = createCodeEditor($('pbCode'), { pixelblaze: true })
 let pid: string | null = null // the device pattern in the editor (null: a new one, or nothing)
@@ -67,7 +71,7 @@ const nameBox = () => $<HTMLInputElement>('pbEditName')
 function updateTitle(): void {
   const saved = pid ? nameOf(pid) : ''
   $('pbEditTitle').textContent = `${pid ? nameBox().value.trim() || saved : 'New Pattern'}${dirty ? ' (unsaved)' : ''}`
-  $('pbEditSave').textContent = pid ? 'Save' : 'Save New'
+  $('pbEditSave').textContent = pid ? 'Save Changes' : 'Save New'
 }
 
 /** Put code in the editor as a fresh editing session. */
@@ -138,7 +142,8 @@ function newPattern(): void {
   runLive(true)
 }
 
-async function openFile(f: File): Promise<void> {
+/** Open a pattern file in the Pixelblaze editor, unsaved, playing on the Pixelblaze. */
+export async function openFile(f: File): Promise<void> {
   let file
   try {
     file = await readPatternFile(f)
@@ -149,6 +154,14 @@ async function openFile(f: File): Promise<void> {
   setEditor(file.source, { id: null, name: file.name, preview: file.preview ?? '', edited: true })
   history?.remember()
   runLive()
+}
+
+/** Take the Pixelblaze editor's preview again (firmware 4: click the Preview picture), from its live LEDs. */
+export async function retakePbPreview(): Promise<void> {
+  if (!connection.device()) return
+  status(true, 'Taking the preview again from its LEDs (5 seconds)…', 'muted')
+  preview = await captureStrip(() => liveFrame()?.colors ?? null)
+  status(true, pid ? 'New preview taken; Save Changes keeps it.' : 'New preview taken; Save New keeps it.')
 }
 
 /** As firmware 4's download button: an .epe (name, id, code, preview) named after the pattern. */
@@ -257,6 +270,7 @@ async function playOnDevice(id: string): Promise<void> {
   try {
     await api().device_play(dev.address, id)
     runId = null
+    await notePick(id, 'editor')
     await connection.refresh()
   } catch (e) {
     say(message(e), 'err')
@@ -324,6 +338,10 @@ function setupHistory(): void {
 }
 
 export function setupPbEditor(): void {
+  // The "what's playing" statement names the editor's pattern when its code plays, and says if it isn't saved.
+  setPixelblazeEditorInfo(() =>
+    connection.usable() ? { name: nameBox().value || (pid ? nameOf(pid) : 'New pattern'), runId, unsaved: dirty } : null
+  )
   editor.onChange(() => {
     if (editor.getValue() === loaded) return // not typed: the text was set, or typed back to what it was
     dirty = true

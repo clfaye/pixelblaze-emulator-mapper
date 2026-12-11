@@ -23,7 +23,7 @@ A good loop for a new or changed pattern: check_pattern (compiles it in the emul
 Pixelblaze's own compiler when one is connected) -> try_pattern (plays it in the Edit tab, not saved) ->
 capture_preview (look at it) -> save_pattern.
 
-Tools that change the Pixelblaze itself (play_on_device, save_to_device, set_device_playlist,
+Tools that change the Pixelblaze itself (play_on_device, start_scan, save_to_device, set_device_playlist,
 send_map_to_device, set_speed_palette on a Pixelblaze) ask the user to allow them in the app window first, unless
 the user turned that off; if the user declines, the tool says so: don't retry it unasked. Its settings, WiFi and
 firmware (set_device_settings, set_device_wifi, device_firmware update) always ask, every time. For WiFi the user
@@ -145,7 +145,7 @@ def _tool(
 
 
 # The window's tabs, as web/src/app/tabs.ts lists them (a test checks they match).
-TABS = ("patterns", "playlist", "palettes", "edit", "mapper", "controls", "settings", "wifi", "videos")
+TABS = ("patterns", "playlist", "palettes", "edit", "mapper", "controls", "inputs", "settings", "wifi", "videos")
 
 _ID = {"type": "string", "description": "The pattern's id (from list_patterns)."}
 _SOURCE = {"type": "string", "description": "Pixelblaze pattern code."}
@@ -351,6 +351,23 @@ TOOLS: list[dict[str, Any]] = [
         device=True,
     ),
     _tool(
+        "start_scan",
+        "Start the mapping scan",
+        "Play the Map from videos scan loop on the connected Pixelblaze (compiled there, not saved), as the Start"
+        " scan button does, so its LEDs can be filmed; remembers what was playing for stop_scan. pixels sets the scan's"
+        " pixel count first (default: the app's Map from videos count). Asks the user in the window first.",
+        {"pixels": {"type": "integer", "description": "How many pixels to scan (match the Pixelblaze's count)."}},
+        device=True,
+    ),
+    _tool(
+        "stop_scan",
+        "Stop the mapping scan",
+        "Stop the scan loop started with start_scan (or the Start scan button): the Pixelblaze plays again what it"
+        " played before.",
+        {},
+        device=True,
+    ),
+    _tool(
         "save_to_device",
         "Save to the Pixelblaze",
         "Save a library pattern among the connected Pixelblaze's patterns (updates its earlier copy), as the"
@@ -482,6 +499,8 @@ TOOLS: list[dict[str, Any]] = [
 
 _DEVICE_WRITES = {
     "play_on_device",
+    "start_scan",
+    "stop_scan",
     "save_to_device",
     "send_map_to_device",
     "set_speed_palette",

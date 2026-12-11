@@ -6,7 +6,7 @@
 // only (and, if asked, to Windows Credential Manager); it is never logged or kept by the page.
 
 import { type DeviceInfo, api, message } from './bridge.ts'
-import { connection, needsNewerFirmware } from './connection.ts'
+import { connection } from './connection.ts'
 import { $, el } from './dom.ts'
 import { type WifiMode, wifiProblem } from './deviceOptions.ts'
 import { confirmInline } from './confirmInline.ts'
@@ -254,8 +254,8 @@ async function render(): Promise<void> {
     if (goneNote) card.append(hint(goneNote, 'ok'))
     card.append(
       hint(
-        'WiFi settings belong to a Pixelblaze; the emulator has none. Pick a connected Pixelblaze in the header’s ' +
-          '"- name" menu (or connect one there) to see and change its WiFi.'
+        'WiFi settings belong to a Pixelblaze; the emulator has none. Pick a Pixelblaze in the menu at the top ' +
+          'left to see and change its WiFi.'
       )
     )
     shownFor = ''
@@ -264,7 +264,13 @@ async function render(): Promise<void> {
   goneNote = ''
   if (!connection.full()) {
     card.append(
-      hint(needsNewerFirmware('changing its WiFi here') + ` Use its own page at http://${dev.address} for that.`)
+      // Firmware 2.x has no WiFi page or WiFi commands while it's on your network (checked on 2.29): it changes its
+      // WiFi only in setup mode.
+      hint(
+        `${dev.name} runs firmware ${dev.firmware}, which changes its WiFi only in setup mode, not over this ` +
+          'network. Hold its button down until it restarts as its own WiFi network ("Pixelblaze_…"), join that ' +
+          'network and pick your WiFi on the setup page it shows.'
+      )
     )
     return
   }

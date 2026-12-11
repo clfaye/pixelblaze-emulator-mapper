@@ -298,48 +298,52 @@ function updateNotice(): void {
 
 // -- Vars Watch ----------------------------------------------------------------------------------------
 
-let varsOn = true
+// As firmware 4's: off until Enable is pressed (Stop turns it off again), one row per variable and per array element
+// (name[0], name[1]…), sorted by name, read only.
+let varsOn = false
 let varsAsked = 0
 
 function varsBox(): HTMLElement | null {
   return paneParts('edit')?.vars ?? null
 }
 
+/** The Vars Watch rows: [name, value] for each variable, each array element its own row, sorted by name. */
+export function varsRows(got: Record<string, unknown>): [string, string][] {
+  const fmt = (v: unknown) => (typeof v === 'number' ? (Math.abs(v) >= 1000 ? v.toFixed(1) : v.toFixed(4)) : String(v))
+  const rows: [string, string][] = []
+  for (const n of Object.keys(got).sort()) {
+    const v = got[n]
+    if (Array.isArray(v)) v.forEach((x, k) => rows.push([`${n}[${k}]`, fmt(x)]))
+    else rows.push([n, fmt(v)])
+  }
+  return rows
+}
+
 function renderVars(got: Record<string, unknown>): void {
   const box = varsBox()?.querySelector<HTMLElement>('.pbvarstable')
   if (!box || !varsOn) return
-  const fmt = (v: number) => (Math.abs(v) >= 1000 ? v.toFixed(1) : v.toFixed(4))
-  const names = Object.keys(got)
-  if (!names.length) {
-    box.innerHTML = '<p class="muted small">No exported variables in what the Pixelblaze plays.</p>'
+  const rows = varsRows(got)
+  if (!rows.length) {
+    box.innerHTML = '<p class="muted small">This pattern has no variables to watch.</p>'
     return
   }
-  const rows = names.map((n) => {
-    const v = got[n]
-    const text = Array.isArray(v)
-      ? `[${v.length}] ${(v as unknown[])
-          .slice(0, 8)
-          .map((x) => (typeof x === 'number' ? fmt(x) : String(x)))
-          .join(', ')}${v.length > 8 ? ', …' : ''}`
-      : typeof v === 'number'
-        ? fmt(v)
-        : String(v)
-    return `<tr><td>${n.replace(/</g, '&lt;')}</td><td>${text.replace(/</g, '&lt;')}</td></tr>`
-  })
-  box.innerHTML = `<table class="vars"><tr><th>Name</th><th>Value</th></tr>${rows.join('')}</table>`
+  const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+  box.innerHTML = `<table class="vars"><tr><th>Name</th><th>Value</th></tr>${rows
+    .map(([n, v]) => `<tr><td>${esc(n)}</td><td>${esc(v)}</td></tr>`)
+    .join('')}</table>`
 }
 
 function setupVars(): void {
   const box = varsBox()
   if (!box) return
-  const toggle = el('button', { cls: 'btn xs success', type: 'button', textContent: 'Enabled' })
+  const toggle = el('button', { cls: 'btn xs success', type: 'button', textContent: 'Enable' })
   toggle.addEventListener('click', () => {
     varsOn = !varsOn
-    toggle.textContent = varsOn ? 'Enabled' : 'Enable'
-    toggle.className = 'btn xs ' + (varsOn ? 'success' : '')
+    toggle.textContent = varsOn ? 'Stop' : 'Enable'
+    toggle.className = 'btn xs ' + (varsOn ? 'danger' : 'success')
     if (!varsOn) box.querySelector('.pbvarstable')!.textContent = ''
   })
-  const head = el('h3', { textContent: 'Pixelblaze Vars Watch ' }, toggle)
+  const head = el('h3', { textContent: 'Vars Watch ' }, toggle)
   head.style.cssText = 'display: flex; align-items: center; gap: 8px'
   box.append(head, el('div', { cls: 'pbvarstable' }))
   varsListeners.push(renderVars)

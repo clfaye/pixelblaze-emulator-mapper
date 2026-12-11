@@ -27,11 +27,9 @@ import { setupEmuFirmware, setupFirmwareFollow } from './emuFirmware.ts'
 import { setupPortPanel } from './portPanel.ts'
 import { setupHeader } from './header.ts'
 import { setupPixelWarnings } from './pixelWarning.ts'
-import { setupTargetLabels } from './targetLabels.ts'
-import { setupTargetLabels as setupHeadingLabels } from './targetLabel.ts'
-import { connection } from './connection.ts'
 import { setupPlaylistTab } from './playlistTab.ts'
 import { setupPalettesTab } from './palettesTab.ts'
+import { setupInputsTab } from './inputsTab.ts'
 import { setupControlsTab } from './controlsTab.ts'
 import { setupWifiTab } from './wifiTab.ts'
 
@@ -56,6 +54,10 @@ import { activate, rt } from './runtime.ts'
 import { state, uid } from './state.ts'
 import { type Tab, TABS, showTab } from './tabs.ts'
 import { queuePreview } from './thumbs.ts'
+import { setupHeaderPanels } from './headerPanels.ts'
+import { setupSeqStatus } from './seqStatus.ts'
+import { setupFollowerMode } from './followerMode.ts'
+import { setupFileDrop } from './fileDrop.ts'
 import { setupSplitters } from './splitters.ts'
 import { setupTips } from './tips.ts'
 
@@ -68,29 +70,29 @@ try {
 }
 boot()
 setupPalettesTab() // before the emulator's palette menu: the emulator's palettes come from the library
-setupEmuFirmware() // the emulator's Firmware 3 / 4 switch, speed and palette (top bar)
+setupEmuFirmware() // the emulator's Firmware 3 / 4 switch, speed and palette (header)
 setupPortPanel() // Patterns: Port to firmware 4…
 setupTips()
 setupSplitters()
 if (seedStockPatterns()) renderAll()
 setupMapFiles()
-setupTargetLabels() // "on Emulator" / "on <name>" at the top of each tab
 setupPixelWarnings() // the emulator's pixel count against its map (Mapper, Edit)
 setupEditMapperV4() // firmware 4's Edit and Mapper layouts: side panels, autosave history, Layout / Coordinates
 setupControlsTab() // Controls: the emulator's placed inputs, or the Pixelblaze's controls
+setupInputsTab() // Inputs: the emulator's simulated hardware, remote, OSC and DMX
 setupWifiTab() // WiFi: the Pixelblaze's (a note on the emulator)
 showTab(startTab)
 requestAnimationFrame(frame)
 
-// Desktop app only: the Pixelblaze connection (top bar, Patterns, Mapper), "Map from videos" in the
-// Mapper tab, and Settings > Support. The parts that listen to the connection are set up before the
-// top bar reconnects to the remembered device.
+// Desktop app only: the Pixelblaze connection (the header menu, and every tab's Pixelblaze side), "Map from
+// videos", and Settings > Support. The parts that listen to the connection are set up before the header
+// reconnects to the remembered device.
 whenDesktop(setupLibraryFile) // first: the other parts work on the library it loads
 whenDesktop(setupDiagnostics)
 whenDesktop(setupPcAudio)
 whenDesktop(setupDevicePreviews) // before the live view: it fills in their status lines
 whenDesktop(setupLiveView)
-whenDesktop(setupFirmwareFollow) // before the top bar reconnects: the emulator follows the Pixelblaze's firmware
+whenDesktop(setupFirmwareFollow) // before the header reconnects: the emulator follows the Pixelblaze's firmware
 whenDesktop(() => {
   setupDeviceStartup() // before the device modules: start-up order (deviceStartup.ts)
   setupDevicePatterns()
@@ -138,8 +140,7 @@ whenDesktop(() =>
 whenDesktop(setupDeviceBar)
 setupPlaylistTab() // the Playlist tab's timeline (the emulator's or the Pixelblaze's playlist)
 setupHeader() // after the connection's listeners: the header follows the picked target
-// "on Emulator" / "on <Pixelblaze name>" by the Patterns tab's headings ([data-on-target])
-setupHeadingLabels(
-  () => connection.device()?.name,
-  (fn) => void connection.onChange(fn)
-)
+setupHeaderPanels() // firmware 4's brightness panel and status menu
+setupSeqStatus() // the one statement above Patterns Sequencer
+setupFileDrop() // drop a pattern or a .pbb anywhere, as on firmware 4
+whenDesktop(setupFollowerMode) // a Pixelblaze following a leader: Patterns, Playlist, Palettes hidden; Edit is View
